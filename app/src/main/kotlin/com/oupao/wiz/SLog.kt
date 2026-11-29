@@ -9,21 +9,20 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 日志。对应原 smali 的 com.oupao.wiz.SLog。
+ * 名称：SLog —— 模块统一日志（分级 / 去重 / 节流 / 落盘）
  *
- * 行为要点（已逐一对照 1741 smali 还原）：
- *  - 级别：oupao_dbg=1 → 2(verbose)；oupao_log_quiet=1 → 0(静默)；否则 1(info)。
- *    级别结果缓存 5536ms(0x15a0)，避免每次都读文件。
- *  - 去重：同 tag + 同 msg 在 1000ms 内只输出一次（防高频 hook 刷屏）。
- *  - 落盘：/data/system/oupao.log，超过 2MB 删除重建；每 16 条 flush 一次。
- *  - [x] 用于异常限流：同一 tag 最多打 3 次。
+ * 进程/调用方：所有进程（含 system_server，落盘路径 /data/system/oupao.log）
+ * 关键点：级别：oupao_log_quiet=1 → 0(静默)，否则 2(详细)，结果缓存 5536ms；
+ *         同 tag + 同 msg 在 1s 内只输出一次；同一 tag 每 everyMs 只输出一次（r()）；
+ *         落盘超过 8MB 用截断而不是删除（删除会让其它线程持有的 writer 写进不可见的 inode）。
+ *         异常限流 x() 同一 tag 最多打 3 次。
  */
 object SLog {
 
     private const val TAG = "oupao"
     private const val LOG_PATH = "/data/system/oupao.log"
-    // 1744 起日志上限从 2MB 放宽到 4MB（对齐原 smali 的 0x400000）
-    // 3279：用户要求再放宽到 8MB（默认详细级别下 V 日志较多，4MB 太快被截断）
+    // 1744 起日志上限从 2MB 放宽到 4MB，3279 再放宽到 8MB
+    // （默认详细级别下 V 日志较多，4MB 太快被截断）
     private const val MAX_LOG_SIZE = 8 * 1024 * 1024
     private const val LEVEL_TTL = 5536L
     private const val DEDUP_WINDOW = 1000L
@@ -50,7 +49,7 @@ object SLog {
             val now = SystemClock.uptimeMillis()
             if (now - lvlTs > LEVEL_TTL) {
                 lvlTs = now
-                // 3278：**默认详细**（用户要求）；只有显式“关闭日志”才静默。
+                // 默认详细；只有显式"关闭日志"才静默
                 lvl = if (Cfg.getInt("oupao_log_quiet", 0) == 1) 0 else 2
             }
             lvl
@@ -168,6 +167,7 @@ object SLog {
             val fw = fw() ?: return
             fw.write(line(tag, msg))
             cnt++
+            // 每 16 条 flush 一次，兼顾性能与掉电丢失量
             if (cnt and 0xF == 0) fw.flush()
         } catch (_: Throwable) {
             reset()
@@ -178,12 +178,9 @@ object SLog {
     /**
      * 每线程一个 FileWriter（追加模式），日志超 8MB 先清空。
      *
-     * ★ 2949：**清空不要用 delete()**。以前这里是 `f.delete()`：文件被删掉后，
-     *   其它线程手上那份（已打开的）FileWriter 还指着「已经 unlink 的 inode」，
-     *   它们之后的日志会全部写进一个看不见的文件里 —— 表现就是**某个线程的日志整段消失**
-     *   （排查 2949 的「空闲刷新/最近应用刷新到底跑没跑」时就被这个坑了很久：
-     *   实际一直在跑，只是那几条日志落在被删掉的 inode 里）。
-     *   改成截断（保持同一个 inode），所有 writer 继续有效，日志只是从头再来。
+     * 清空不要用 delete()：文件被删掉后，其它线程手上那份（已打开的）FileWriter
+     * 还指着「已经 unlink 的 inode」，之后的日志会全部写进一个看不见的文件里 ——
+     * 表现就是某个线程的日志整段消失。改成截断（保持同一 inode），所有 writer 继续有效。
      */
     private fun fw(): FileWriter? {
         return runCatching {

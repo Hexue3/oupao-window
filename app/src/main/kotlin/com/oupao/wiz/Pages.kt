@@ -1,91 +1,163 @@
 package com.oupao.wiz
 
+import android.content.Context
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.*
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
-import top.yukonga.miuix.kmp.icon.basic.Check
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Text as MiuixText
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.itos.coui.icons.CouiIcons
+import com.itos.coui.layout.CouiPageDefaults
+import com.itos.coui.layout.Divider
+import com.itos.coui.layout.Footer
+import com.itos.coui.layout.Item
+import com.itos.coui.layout.Scaffold
+import com.itos.coui.radiobutton.CouiRadioButtonDefaults
+import com.itos.coui.radiobutton.RadioButton as CouiRadioButton
+import com.itos.coui.segmentbutton.SegmentedControl
+import com.itos.coui.sheet.BottomSheet
+import com.itos.coui.sheet.CouiSheetButton
+import com.itos.coui.switch.CouiSwitchDefaults
+import com.itos.coui.switch.Switch as CouiSwitchBase
+import com.itos.coui.text.CouiTextKind
+import com.itos.coui.theme.CouiTheme
+import com.itos.coui.topappbar.TopAppBarButton
+import com.itos.coui.topappbar.TopAppBarButtonGroup
+import com.itos.coui.topappbar.TopAppBarSearch
+import com.itos.coui.topappbar.TopAppBarSearchButton
+import com.itos.coui.topappbar.TopAppBarSurface
+import com.itos.coui.topappbar.rememberCouiTopAppBarSearchState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
- * Declarative description of a migrated settings page.
+ * 设置页的数据模型。
  *
- * The legacy View builders (`Ui.card` / `Ui.row` / `Ui.rowNav` / `mkMaster` / `Sl.*`) always had the
- * same shape: an optional master switch, then cards of keyed rows. This model keeps that shape but
- * makes a row a value, so a page becomes data and one Miuix renderer owns the visual language.
+ * 旧版 View 构建器（`Ui.card` / `Ui.row` / `mkMaster` / `Sl.*`）的形状一直是：
+ * 可选的页面总开关 + 若干张「有键的行」卡片。这里把同样的形状做成数据，
+ * 一个页面就是一份 [PageSpec]，由 [SettingsPageScreen] 统一渲染成 COUI 列表。
  *
- * Behaviour contract kept 1:1 with the legacy UI:
- * - reads use the same `Cfg` getters with the same defaults,
- * - boolean writes go through `Cfg.save(key, value)` and value writes through the exact legacy
- *   three-step (`Cfg.saveStr` → `Ev.send(CFG)` → `Cfg.push()`), because `push()` alone is what
- *   reaches system_server and `save()` is what fires the `persist.oupao.*` / JumpConfirm side
- *   channels. A bare file write would silently never apply.
+ * 行为契约与旧 UI 1:1：
+ * - 读：同一个 `Cfg` getter、同一个默认值；
+ * - 布尔写：`Cfg.save(key, value)`；数值写：`Cfg.saveStr` → `Ev.send(CFG)` → `Cfg.push()`。
+ *   只写文件不走 push，system_server 侧永远收不到，界面就会「看着开了其实没生效」。
  */
 internal enum class RowKind { SWITCH, NAV_SWITCH, NAV, SLIDER, CHOICE, ACTION }
 
-/** Option list for the legacy popup pickers (右侧/左侧/两侧, 关闭此功能/单击/双击 …). */
+/** 旧弹窗选择器的选项表（右侧/左侧/两侧、关闭此功能/单击/双击 …）。 */
 internal class ChoiceSpec(
     val labels: List<String>,
     val codes: List<String>,
-    /** Current code; "" means "this key was never written" (legacy renders a fallback label). */
+    /** 当前 code；"" 表示这个键从未写过（旧 UI 会显示兜底文案）。 */
     val current: () -> String,
     val write: (String) -> Unit,
-    /** code -> trailing text shown on the row (legacy 14sp accent label). */
+    /** code -> 行尾显示的文案。 */
     val display: (String) -> String,
+    /** code -> 非空时该项置灰不可选，文案作为提示。 */
+    val disabledHint: (String) -> String? = { null },
+    /** 2~3 个短选项：直接做成行内 COUI SegmentedControl，不再弹窗。 */
+    val inline: Boolean = false,
 )
+
+/** 双模式开关的版本号：让同页其它行（默认最大 / 窗外点击关闭）立即刷新锁定态。 */
+private val dualModeRev = mutableStateOf(0)
 
 internal data class RowSpec(
     val title: String,
     val summary: String? = null,
     val kind: RowKind = RowKind.SWITCH,
     val key: String? = null,
-    /** Optional second boolean key written/read together (合并开关用). */
+    /** 可选第二个布尔键，与主键一起读写（合并开关用）。 */
     val key2: String? = null,
-    /** Legacy default: `Ui.row` uses 1 unless the key is one of the historically-off switches. */
     val def: Int = 0,
-    /** NAV target page id. */
     val to: Int = -1,
-    /** NAV_SWITCH: open page 6 with this `sugFrom` (whitelist picker) instead of `to`. */
     val sugFrom: Int = -1,
     val min: Int = 0,
     val max: Int = 100,
     val step: Int = 1,
     val unit: String = "",
-    /** SLIDER initial value (legacy `intOf(key, default, min, max)` default). */
     val sliderDefault: Int = 0,
     val choice: ChoiceSpec? = null,
-    /** Live preview while dragging (legacy FlyArea.setLive / FlyPrev.setLive). */
+    /** 拖动即时预览（旧 FlyArea.setLive / FlyPrev.setLive）。 */
     val onLive: ((Int) -> Unit)? = null,
-    /** Preview cleanup after release (legacy FlyArea.clear / FlyPrev.clear). */
+    /** 松手后清理预览（旧 FlyArea.clear / FlyPrev.clear）。 */
     val onRelease: (() -> Unit)? = null,
-    /** Extra side effect the legacy listener ran (e.g. Cfg.applyHideIcon). */
     val afterSave: ((Boolean) -> Unit)? = null,
-    /** ACTION rows: custom click (e.g. 气泡位置 → MainActivity.openPosEditor()). */
+    /** ACTION 行的自定义点击（如 气泡位置 → MainActivity.openPosEditor()）。 */
     val onAction: (() -> Unit)? = null,
-    /** SLIDER: 拖到最右时写入的布尔键（如气泡常驻）。 */
+    /** SLIDER：拖到最右时写入的布尔键（如气泡常驻）。 */
     val persistKey: String? = null,
-    /** SLIDER: 最右端的文案（如“常驻”）；设置后最右值显示该文案。 */
+    /** SLIDER：最右端的文案（如「常驻」）。 */
     val endLabel: String? = null,
+    val lockedHint: (() -> String?)? = null,
+    /**
+     * 非按键行：自定义开关状态与写入。
+     * 例如「按应用设置」入口行 —— 开关要同时读写三份名单，没有单个布尔键可挂。
+     */
+    val checkedOf: (() -> Boolean)? = null,
+    val onToggle: ((Boolean) -> Unit)? = null,
 )
 
 internal data class CardSpec(val rows: List<RowSpec>)
@@ -94,22 +166,43 @@ internal data class PageSpec(
     val title: String,
     val subtitle: String? = null,
     val masterKey: String? = null,
+    val masterHidden: Boolean = false,
     val masterLabel: String = "启用功能",
     val masterSummary: String? = null,
     val cards: List<CardSpec>,
-    /** Legacy footer tip, rendered as plain text under the last card. */
+    /** 是否在页顶显示「扇形布局」实时预览（page 8 · Flyme菜单） */
+    val fanPreview: Boolean = false,
+    /** 4.0-4310：聚合支付页用「左右两列 + 动态分身卡片」渲染（忽略 cards） */
+    val payTwoColumn: Boolean = false,
+    /** 4406：轻量打开页用「双列插图卡片」渲染（忽略 cards） */
+    val lightCards: Boolean = false,
     val footer: String? = null,
 )
 
-// ---------------------------------------------------------------- page registry
+// ---------------------------------------------------------------- 页面注册表
 
-/**
- * Page id -> spec for every feature page already migrated to Compose.
- * `MiuixShell.ownsPage()` derives its answer from this map, so migrating a page is one edit.
- */
+/** 消息提醒三份名单的「全部关闭」哨兵（与 [AppWhitelistPage] 共用）。 */
+private const val NONE_PKG = "__none__"
+
+/** 气泡手势开关（双击/下滑）互斥改写时自增，让另一行的开关立即刷新（observable） */
+private val revBubGestures = mutableIntStateOf(0)
+
+private val APP_LIST_KEYS = listOf(Cfg.K_BUBBLE_APPS, Cfg.K_SUG_INFO_APPS, Cfg.K_NOHU_APPS)
+
+/** 三个功能都处于「全部关闭」时，入口行的合一开关显示为关。 */
+private fun appListsAllOff(): Boolean = APP_LIST_KEYS.all {
+    val l = Cfg.pkgList(it)
+    l.size == 1 && l[0] == NONE_PKG
+}
+
+/** 入口行合一开关：开 → 三份名单恢复「全部应用」；关 → 三份名单全部关闭。 */
+private fun setAppLists(on: Boolean) {
+    val saved = if (on) emptyList() else listOf(NONE_PKG)
+    APP_LIST_KEYS.forEach { Cfg.saveList(it, saved) }
+}
+
 internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
-    // ---- page 11 · FlymeUI (FlyUI.build) ------------------------------------------------
-    // Legacy: title "Flyme式UI", mkMaster(oupao_fly_ui, 启用功能), FOUR cards of one row each.
+    // ---- page 11 · FlymeUI ------------------------------------------------------------
     11 to PageSpec(
         title = "Flyme式UI",
         masterKey = "oupao_fly_ui",
@@ -148,12 +241,10 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                         key = "oupao_sidebar_noswipe",
                         title = "屏蔽侧边栏滑动",
                         summary = "从屏幕边缘滑动不再呼出侧边栏；「更多应用→工具→中转站」照常可用",
-                        // 2799：默认关闭（用户要求）—— 以前 def 缺省是 1（默认开）
                         def = 0,
                     )
                 )
             ),
-            // 新增：「多任务」相关（判定方在桌面进程，见 RecentsHide.kt）
             CardSpec(
                 listOf(
                     RowSpec(
@@ -170,10 +261,17 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                     )
                 )
             ),
-            // 新增：小窗数量上限（判定方在 system_server，见 FlexFix.hookMaxWinNum）
-            // 3309：数量=1 → Flyme 逻辑（屏蔽自动贴边、超出直接关最早）；
-            //       数量>=2 → 恢复原生逻辑（到上限自动贴边、贴边满两个关最旧），
-            //       模块只负责解除数量上限。
+            CardSpec(
+                listOf(
+                    RowSpec(
+                        key = "oupao_rapid_wide",
+                        title = "上滑转浮窗加宽",
+                        summary = "全屏应用上滑不松手时，右上角的「浮窗」热区按选中时的加宽尺寸常驻显示，" +
+                            "并去掉左上角的「分屏」；任意位置松手都直接进浮窗",
+                        def = 0,
+                    ),
+                )
+            ),
             CardSpec(
                 listOf(
                     RowSpec(
@@ -198,7 +296,6 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                     ),
                 )
             ),
-            // 新增：锁屏数字键盘滑动输入（判定方在 SystemUI 进程，见 KeyguardSlide.kt）
             CardSpec(
                 listOf(
                     RowSpec(
@@ -210,8 +307,6 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                     )
                 )
             ),
-            // Flyme 式「通知收纳」：开关只在 ColorOS「设置 → 通知与控制中心」的注入卡片里，
-            // 模块里这一行只是**跳转入口**（不再保留模块自建设置页）。
             CardSpec(
                 listOf(
                     RowSpec(
@@ -226,7 +321,7 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
         )
     ),
 
-    // ---- page 10 · 游戏模式 (Game.build) ------------------------------------------------
+    // ---- page 10 · 游戏模式 ------------------------------------------------------------
     10 to PageSpec(
         title = "游戏模式",
         masterKey = "oupao_game_master",
@@ -253,9 +348,7 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
         )
     ),
 
-    // ---- page 4 · 振动效果：3273 已移除（振动完全跟随系统设置） ----------------
-
-    // ---- page 13 · 字母引索 (IdxPage.build) --------------------------------------------
+    // ---- page 13 · 字母引索 ------------------------------------------------------------
     13 to PageSpec(
         title = "字母引索",
         masterKey = "oupao_idx_master",
@@ -279,6 +372,7 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                                     else -> "右侧"
                                 }
                             },
+                            inline = true,
                         ),
                     )
                 )
@@ -296,46 +390,66 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
         footer = "滑动引索条时，手指停留在 ★ 上 2 秒，即可呼出固定应用面板",
     ),
 
-    // ---- page 12 · 消息提醒 (buildMenuPage -> buildMsgCard) ----------------------------
-    // Legacy has NO master switch on this page; the three whitelist rows carry a chevron that
-    // opens page 6 with a different sugFrom (0 = bubble apps, 3 = info apps, 1 = nohu apps).
+    // ---- page 12 · 消息提醒 -----------------------------------------------------------
     12 to PageSpec(
-        title = "消息提醒",
+        title = "通知气泡",
+        masterKey = "oupao_bub_v2",
+        masterSummary = "通知气泡、信息显示与屏蔽悬浮通知的总开关",
         cards = listOf(
             CardSpec(
                 listOf(
                     RowSpec(
-                        key = "oupao_sug_msg",
-                        title = "消息气泡",
-                        summary = "来通知时在左下角弹头像气泡，点击以小窗打开",
-                        def = 0,
+                        title = "按应用设置",
+                        summary = "为每个应用分别开关通知气泡 / 信息显示 / 屏蔽悬浮通知；右侧开关一键全开/全关",
                         kind = RowKind.NAV_SWITCH,
-                        sugFrom = 0,
-                    ),
-                    RowSpec(
-                        key = "oupao_sug_info",
-                        title = "信息气泡",
-                        summary = "头像气泡右侧显示消息内容，点整行进子页选生效应用",
-                        kind = RowKind.NAV_SWITCH,
-                        sugFrom = 3,
-                    ),
-                    RowSpec(
-                        key = "oupao_nohu_all",
-                        title = "屏蔽悬浮通知",
-                        summary = "来通知时不弹横幅，不影响左下角气泡",
-                        def = 0,
-                        kind = RowKind.NAV_SWITCH,
-                        sugFrom = 1,
-                    ),
+                        to = 6,
+                        checkedOf = { !appListsAllOff() },
+                        onToggle = { on -> setAppLists(on) },
+                    )
                 )
             ),
             CardSpec(
                 listOf(
-                    RowSpec(key = "oupao_bub_v2", title = "合并气泡", summary = "消息+信息合成一个气泡（光晕/延伸动画），信息流沿用原逻辑"),
                     RowSpec(
                         key = "oupao_bub_dbl_close",
                         title = "气泡双击关闭",
-                        summary = "开：双击气泡关闭（单击要等 0.3 秒确认没有第二下才打开）；关：单击立刻打开",
+                        summary = "开：双击气泡关闭（单击要等 0.2 秒确认没有第二下才打开）；关：单击立刻打开",
+                        afterSave = { on ->
+                            if (on && Cfg.bubSwipeMode() != 0) {
+                                Cfg.saveStr(Cfg.K_BUB_SWIPE_CLOSE, "0")
+                                Cfg.push()
+                                revBubGestures.intValue++
+                            }
+                        },
+                    ),
+                    RowSpec(
+                        title = "上下滑手势",
+                        summary = "与「气泡双击关闭」互斥",
+                        kind = RowKind.CHOICE,
+                        choice = ChoiceSpec(
+                            labels = listOf("关闭", "上滑关闭", "下滑关闭", "上下滑都关闭"),
+                            codes = listOf("0", "2", "1", "3"),
+                            current = {
+                                revBubGestures.intValue
+                                Cfg.bubSwipeMode().toString()
+                            },
+                            write = { code ->
+                                Cfg.saveStr(Cfg.K_BUB_SWIPE_CLOSE, code)
+                                Cfg.push()
+                                if (code != "0" && Cfg.bubDblClose()) {
+                                    Cfg.save(Cfg.K_BUB_DBL_CLOSE, false)
+                                    revBubGestures.intValue++
+                                }
+                            },
+                            display = { code ->
+                                when (code) {
+                                    "2" -> "上滑关闭"
+                                    "1" -> "下滑关闭"
+                                    "3" -> "上下滑都关闭"
+                                    else -> "关闭（切换消息）"
+                                }
+                            },
+                        ),
                     ),
                     RowSpec(
                         key = "oupao_bub_info_sec",
@@ -354,15 +468,74 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                     ),
                 )
             )
-        )
+        ),
+        footer = "总开关关闭后，通知气泡、信息显示与屏蔽悬浮通知全部失效",
     ),
 
-    // ---- page 1 · Flyme 小窗 (inline in MainActivity.onCreate, container sC) ------------
-    // Legacy groups: 4 / 3 / 2 / 3 / 2 switches then a 「窗外点击关闭」three-way picker.
+    // ---- page 1 · Flyme 小窗 ----------------------------------------------------------
     1 to PageSpec(
         title = "Flyme小窗",
         masterKey = "oupao_flyop_master",
         cards = listOf(
+            CardSpec(
+                listOf(
+                    RowSpec(
+                        key = "oupao_dual_mode",
+                        title = "便捷/自由小窗双模式",
+                        summary = "开窗默认尺寸=便捷，慢拖小白条缩小=自由；便捷禁拖顶部且强制窗外单击关闭，自由恢复系统默认" +
+                            "（同时开启「新开小窗默认最大」时，转轻便会自动归位到开窗位置）",
+                        def = 0,
+                        afterSave = { _ ->
+                            dualModeRev.value++
+                        },
+                    ),
+                    RowSpec(
+                        key = "oupao_open_max",
+                        title = "新开小窗默认最大",
+                        summary = "新打开的小窗直接使用系统允许的最大小窗尺寸（不影响已打开/迷你/全屏）",
+                        def = 0,
+                    ),
+                    RowSpec(
+                        key = "oupao_flyme_win",
+                        title = "Flyme小窗",
+                        summary = "小窗内容向上铺到三个点下方、底部铺到窗口底（底部只在开启独立小白条时下移）" +
+                            "；双模式开启时便捷隐藏三个点，自由恢复系统默认；" +
+                            "开启「隐藏小窗顶部三个点」后两种模式都隐藏，且顶部完全不留位置",
+                        def = 0,
+                    ),
+                    RowSpec(
+                        key = "oupao_contact_bar",
+                        title = "小窗底部联系人头像",
+                        summary = "仅 QQ/微信/TIM 小窗；在窗口下方显示最近联系人，点头像切换会话",
+                        def = 0,
+                    ),
+                    RowSpec(
+                        title = "窗外点击关闭",
+                        summary = "点小窗外部时怎么处理｜点击此行选择（默认双击）",
+                        kind = RowKind.CHOICE,
+                        choice = ChoiceSpec(
+                            labels = listOf("关闭此功能", "单击关闭", "双击关闭"),
+                            codes = listOf("0", "1", "2"),
+                            current = {
+                                dualModeRev.value
+                                val v = Cfg.flyClose()
+                                if (Cfg.dualMode() && v == 0) "1" else v.toString()
+                            },
+                            write = { code ->
+                                if (!(Cfg.dualMode() && code == "0")) {
+                                    Cfg.saveStr("oupao_fly_close", code)
+                                    Cfg.push()
+                                }
+                            },
+                            display = { code -> listOf("关闭此功能", "单击关闭", "双击关闭")[code.toIntOrNull()?.coerceIn(0, 2) ?: 0] },
+                            disabledHint = { code ->
+                                dualModeRev.value
+                                if (code == "0" && Cfg.dualMode()) "请先关闭便捷/自由小窗双模式" else null
+                            },
+                        ),
+                    ),
+                )
+            ),
             CardSpec(
                 listOf(
                     RowSpec(
@@ -397,6 +570,12 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                         ),
                     ),
                     RowSpec(
+                        key = "oupao_hand_bar",
+                        title = "独立小白条",
+                        summary = "藏掉原生底部小白条，换一条每帧跟随、可随窗口缩放、横屏贴左右两侧的独立手柄",
+                        def = 0,
+                    ),
+                    RowSpec(
                         title = "上滑横条转迷你窗",
                         summary = "选择触发迷你窗需要多大的上滑幅度",
                         kind = RowKind.CHOICE,
@@ -424,6 +603,13 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                                 }
                             },
                         ),
+                    ),
+                    RowSpec(
+                        key = "oupao_zoom_forget_size",
+                        title = "横屏关闭小窗后恢复默认大小",
+                        summary = "横屏把窗口缩小后再关闭，下次打开恢复系统默认尺寸（原生会沿用关闭前的尺寸）；" +
+                            "关掉则完全保持原生行为",
+                        def = 0,
                     ),
                 )
             ),
@@ -461,100 +647,76 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
             CardSpec(
                 listOf(
                     RowSpec(key = "oupao_video_no_pause", title = "上滑手势时不暂停播放"),
-                    RowSpec(key = "oupao_dock_keep_alive", title = "小窗贴边时继续播放"),
-                    RowSpec(key = "oupao_screen_keep", title = "贴边小窗息屏后继续播放"),
+                    RowSpec(
+                        title = "贴边继续播放",
+                        summary = "小窗贴边时 / 贴边息屏后是否继续播放｜点击此行选择",
+                        kind = RowKind.CHOICE,
+                        choice = ChoiceSpec(
+                            labels = listOf("关闭", "仅贴边时继续", "仅息屏后继续", "全部开启"),
+                            codes = listOf("0", "1", "2", "3"),
+                            current = {
+                                val dock = Cfg.getInt("oupao_dock_keep_alive", 0) == 1
+                                val screen = Cfg.getInt("oupao_screen_keep", 0) == 1
+                                when {
+                                    dock && screen -> "3"
+                                    dock -> "1"
+                                    screen -> "2"
+                                    else -> "0"
+                                }
+                            },
+                            write = { code ->
+                                Cfg.save("oupao_dock_keep_alive", code == "1" || code == "3")
+                                Cfg.save("oupao_screen_keep", code == "2" || code == "3")
+                            },
+                            display = { code ->
+                                when (code) {
+                                    "0" -> "关闭"
+                                    "1" -> "仅贴边时继续"
+                                    "2" -> "仅息屏后继续"
+                                    else -> "全部开启"
+                                }
+                            },
+                        ),
+                    ),
                 )
             ),
             CardSpec(
                 listOf(
                     RowSpec(key = "oupao_cap_clean", title = "隐藏小窗顶部三个点", summary = "点击不再弹菜单"),
                     RowSpec(key = "oupao_corner_off", title = "隐藏小窗左右下角缩放手柄", summary = "角上不再能拖大拖小"),
-                )
-            ),
-            CardSpec(
-                listOf(
                     RowSpec(
-                        title = "窗外点击关闭",
-                        summary = "点小窗外部时怎么处理｜点击此行选择（默认双击）",
-                        kind = RowKind.CHOICE,
-                        choice = ChoiceSpec(
-                            labels = listOf("关闭此功能", "单击关闭", "双击关闭"),
-                            codes = listOf("0", "1", "2"),
-                            // Cfg.flyClose() already collapses to 0 while the page master is off.
-                            current = { Cfg.flyClose().toString() },
-                            write = {
-                                Cfg.saveStr("oupao_fly_close", it)
-                                Cfg.push()
-                            },
-                            display = { code -> listOf("关闭此功能", "单击关闭", "双击关闭")[code.toIntOrNull()?.coerceIn(0, 2) ?: 0] },
-                        ),
-                    )
+                        key = "oupao_no_side_drag",
+                        title = "屏蔽小窗两侧拖动",
+                        summary = "C17 给小窗左右两边加了边缘缩放，实际没什么用还很容易误触；" +
+                            "开启后从左右边缘拖动不再改变窗口大小（顶部/底部/角上的手柄照常）",
+                        def = 0,
+                    ),
                 )
             ),
         ),
     ),
 
-    // ---- page 15 · 轻量打开场景（二级页） ------------------------------------------------
+    // ---- page 15 · 轻量打开 ------------------------------------------------------------
     15 to PageSpec(
+        masterKey = "oupao_light_open",
+        masterHidden = true,
         title = "轻量打开",
-        subtitle = "在下列场景中，需要跳转至其他应用时将使用小窗打开",
-        cards = listOf(
-            CardSpec(
-                listOf(
-                    RowSpec(
-                        key = "oupao_light_notif_port",
-                        title = "竖屏打开通知",
-                        summary = "竖屏点通知时用小窗打开",
-                        def = 1,
-                    ),
-                    RowSpec(
-                        key = "oupao_light_notif_land",
-                        title = "横屏打开通知",
-                        summary = "横屏点通知时用小窗打开",
-                        def = 1,
-                    ),
-                    RowSpec(
-                        key = "oupao_light_qs",
-                        title = "控制中心",
-                        summary = "长按磁贴/快捷开关跳设置时用小窗",
-                        def = 1,
-                    ),
-                    RowSpec(
-                        key = "oupao_light_jump_settings",
-                        title = "跳转到设置",
-                        summary = "应用内跳到系统设置页时用小窗",
-                        def = 1,
-                    ),
-                    RowSpec(
-                        key = "oupao_light_jump_third",
-                        title = "应用间跳转",
-                        summary = "普通 A 应用跳 B 应用时用小窗（默认开，保持 3466 行为）",
-                        def = 1,
-                    ),
-                    RowSpec(
-                        key = "oupao_light_share",
-                        title = "分享至应用",
-                        summary = "分享面板里选目标应用时用小窗",
-                        def = 1,
-                    ),
-                    RowSpec(
-                        key = "oupao_light_text",
-                        title = "文本操作",
-                        summary = "选中文字后点网页搜索/浏览器搜索时用小窗；翻译、词典仍全屏",
-                        def = 1,
-                    ),
-                    RowSpec(
-                        key = "oupao_light_game",
-                        title = "游戏内跳转",
-                        summary = "游戏内跳活动/公告时用小窗；登录/OAuth 仍全屏",
-                        def = 0,
-                    ),
-                )
-            )
-        ),
+        subtitle = "在下列场景中，跳转至其他应用时使用小窗打开",
+        // 4406：双列插图卡片（Flyme 同款布局），由 LightOpenCards() 渲染
+        cards = emptyList(),
+        lightCards = true,
     ),
-    // ---- page 8 · Flyme 菜单 (Fly.build) ----------------------------------------------
-    // The side picker writes TWO keys at once; two sliders drive the live FlyArea/FlyPrev preview.
+    // ---- page 16 · 聚合支付子页 ---------------------------------------------------------
+    16 to PageSpec(
+        masterKey = "oupao_pay_on",
+        masterHidden = true,
+        title = "聚合支付",
+        subtitle = "选择扇形二级页里显示的动作（最多 4 项）",
+        // 4.0-4310：左右两列 + 动态分身卡片，由 PayTwoColumnCards() 渲染
+        cards = emptyList(),
+        payTwoColumn = true,
+    ),
+    // ---- page 8 · Flyme 菜单 -----------------------------------------------------------
     8 to PageSpec(
         title = "Flyme菜单",
         masterKey = "oupao_fly_master",
@@ -566,26 +728,41 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                         summary = "从屏幕哪个下角斜滑呼出扇形菜单",
                         kind = RowKind.CHOICE,
                         choice = ChoiceSpec(
-                            labels = listOf("右侧", "左侧", "两侧"),
-                            codes = listOf("R", "L", "B"),
+                            labels = listOf("右侧", "左侧", "两侧", "独立两侧"),
+                            codes = listOf("R", "L", "B", "X"),
                             current = {
-                                val l = Cfg.flyLeft()
-                                val r = Cfg.flyRight()
-                                when {
-                                    l && r -> "B"
-                                    l -> "L"
-                                    r -> "R"
-                                    else -> "N"
+                                if (Cfg.flySideSplit()) {
+                                    "X"
+                                } else {
+                                    val l = Cfg.flyLeft()
+                                    val r = Cfg.flyRight()
+                                    when {
+                                        l && r -> "B"
+                                        l -> "L"
+                                        r -> "R"
+                                        else -> "N"
+                                    }
                                 }
                             },
                             write = { code ->
-                                Cfg.save("oupao_fly_left", code != "R")
-                                Cfg.save("oupao_fly_right", code != "L")
+                                if (code == "X") {
+                                    // 独立两侧：左右都开、强制面板模式。
+                                    // 左右各自独立一套数据（从空开始），切换只改标志，
+                                    // 不删除任何已有的共用/左侧/右侧数据 —— 切回其它选项数据仍在。
+                                    Cfg.save("oupao_fly_left", true)
+                                    Cfg.save("oupao_fly_right", true)
+                                    Cfg.setFlySideSplit(true)
+                                } else {
+                                    Cfg.setFlySideSplit(false)
+                                    Cfg.save("oupao_fly_left", code != "R")
+                                    Cfg.save("oupao_fly_right", code != "L")
+                                }
                             },
                             display = { code ->
                                 when (code) {
                                     "L" -> "左侧"
                                     "B" -> "两侧"
+                                    "X" -> "独立两侧"
                                     "N" -> "关闭"
                                     else -> "右侧"
                                 }
@@ -599,11 +776,9 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                     RowSpec(
                         key = "oupao_fly_range",
                         title = "触发范围",
-                        summary = "角上开始滑动的区域大小，越大越不容易误触",
                         kind = RowKind.SLIDER,
                         min = 40, max = 80, unit = " dp", sliderDefault = 40,
-                        onLive = { FlyArea.setLive(it) },
-                        onRelease = { FlyArea.clear() },
+                        onLive = { FanPrev.range = it },
                     )
                 )
             ),
@@ -612,11 +787,9 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                     RowSpec(
                         key = "oupao_icon_size",
                         title = "图标大小",
-                        summary = "只改图标，不改扇区大小",
                         kind = RowKind.SLIDER,
                         min = 80, max = 120, unit = "%", sliderDefault = 100,
-                        onLive = { FlyPrev.setLiveIcon(it) },
-                        onRelease = { FlyPrev.clear() },
+                        onLive = { FanPrev.icon = it },
                     )
                 )
             ),
@@ -625,11 +798,83 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                     RowSpec(
                         key = "oupao_fly_scale",
                         title = "扇区大小",
-                        summary = "扇形菜单的整体大小（不影响图标大小）",
                         kind = RowKind.SLIDER,
                         min = 80, max = 120, unit = "%", sliderDefault = 100,
-                        onLive = { FlyPrev.setLive(it) },
-                        onRelease = { FlyPrev.clear() },
+                        onLive = { FanPrev.scale = it },
+                    )
+                )
+            ),
+            CardSpec(
+                listOf(
+                    RowSpec(
+                        key = Cfg.K_FLY_RING_CONTENT_OUT,
+                        title = "外环显示内容",
+                        kind = RowKind.CHOICE,
+                        choice = ChoiceSpec(
+                            labels = listOf("面板数据", "最近应用"),
+                            codes = listOf("pins", "recent"),
+                            current = { Cfg.flyRingContentOut() },
+                            write = { code ->
+                                Cfg.saveStr(Cfg.K_FLY_RING_CONTENT_OUT, code)
+                                Cfg.push()
+                            },
+                            display = { code -> if (code == "recent") "最近应用" else "面板数据" },
+                        ),
+                    ),
+                    RowSpec(
+                        key = Cfg.K_FLY_GAP_OUT,
+                        title = "外环间距",
+                        kind = RowKind.SLIDER,
+                        min = 0, max = 60, unit = "%", sliderDefault = 24,
+                        onLive = { FanPrev.gapOut = it },
+                    )
+                )
+            ),
+            CardSpec(
+                listOf(
+                    RowSpec(
+                        key = Cfg.K_FLY_RING_CONTENT_IN,
+                        title = "内环显示内容",
+                        kind = RowKind.CHOICE,
+                        choice = ChoiceSpec(
+                            labels = listOf("面板数据", "最近应用"),
+                            codes = listOf("pins", "recent"),
+                            current = { Cfg.flyRingContentIn() },
+                            write = { code ->
+                                Cfg.saveStr(Cfg.K_FLY_RING_CONTENT_IN, code)
+                                Cfg.push()
+                            },
+                            display = { code -> if (code == "recent") "最近应用" else "面板数据" },
+                        ),
+                    ),
+                    RowSpec(
+                        key = Cfg.K_FLY_GAP_IN,
+                        title = "内环间距",
+                        kind = RowKind.SLIDER,
+                        min = 0, max = 60, unit = "%", sliderDefault = 24,
+                        onLive = { FanPrev.gapIn = it },
+                    )
+                )
+            ),
+            CardSpec(
+                listOf(
+                    RowSpec(
+                        key = Cfg.K_FLY_ANGLE,
+                        title = "扇形张角",
+                        kind = RowKind.SLIDER,
+                        min = 48, max = 84, unit = "°", sliderDefault = 74,
+                        onLive = { FanPrev.angle = it },
+                    )
+                )
+            ),
+            CardSpec(
+                listOf(
+                    RowSpec(
+                        key = Cfg.K_FLY_DIR,
+                        title = "展开朝向",
+                        kind = RowKind.SLIDER,
+                        min = -5, max = 5, unit = "°", sliderDefault = 0,
+                        onLive = { FanPrev.dir = it },
                     )
                 )
             ),
@@ -637,24 +882,34 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                 listOf(
                     RowSpec(
                         key = "oupao_fly_stay_off",
-                        title = "未选应用时松手收起",
-                        summary = "开：呼出扇形菜单后，没选到应用就松手，菜单直接消失；关：菜单停留等待选择",
+                        title = "松手自动收起",
                         // 旧 UI 因嵌套 if 的 bug 永远显示为开，但真实配置默认是关（Cfg.flyStayOff 默认 false）。
-                        // 这里显示真实值，避免「界面开、实际关」。
                         def = 0,
                     )
                 )
             ),
+            CardSpec(
+                listOf(
+                    RowSpec(
+                        key = "oupao_pay_on",
+                        title = "聚合支付",
+                        summary = "开启后，扇形菜单里点聚合支付进入二级页；点这里进入子页选择显示的 4 个动作",
+                        def = 1,
+                        kind = RowKind.NAV_SWITCH,
+                        to = 16,
+                    )
+                )
+            ),
         ),
-        footer = "长按标题切换更多应用打开方式「面板 or 小窗」",
+        fanPreview = true,
+        footer = "更多应用面板：内外环面板靠菜单滑动停留在三个点 0.7 秒呼出",
     ),
 
-    // ---- page 2 · Aicy 建议 (inline in onCreate, root sB) -------------------------------
+    // ---- page 2 · Aicy 建议 ------------------------------------------------------------
     2 to PageSpec(
         title = "Aicy建议",
         masterKey = "oupao_sug_master",
         cards = listOf(
-            // 手电筒 + 临时开启屏幕常亮
             CardSpec(
                 listOf(
                     RowSpec(key = "oupao_sug_torch", title = "手电筒", summary = "手电筒开启后，建议关闭"),
@@ -689,7 +944,6 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                     ),
                 )
             ),
-            // 打开音乐应用 + 打开新应用
             CardSpec(
                 listOf(
                     RowSpec(
@@ -702,7 +956,6 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                     RowSpec(key = "oupao_sug_install", title = "打开新应用", summary = "安装新应用后，建议打开"),
                 )
             ),
-            // 链接相关四项
             CardSpec(
                 listOf(
                     RowSpec(key = "oupao_sug_link", title = "打开链接", summary = "复制链接时，建议打开链接"),
@@ -730,35 +983,43 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
     ),
 )
 
-/** Pages that need a bespoke composable instead of the row spec (app lists). */
+/** 需要专门 Composable 的页面（应用名单 / 选择音乐 App）。 */
 internal val CUSTOM_PAGES: Set<Int> = setOf(3, 6)
 
 // ---------------------------------------------------------------- 选择音乐 App（page 3）
 
+internal data class AppEntry(val label: String, val pkg: String)
+
+/** Launcher 可见应用，按名称排序 —— 统一走 `AppList.current()`（隐藏应用在那里过滤）。 */
+internal fun loadLauncherApps(ctx: Context): List<AppEntry> = runCatching {
+    AppList.current(ctx)
+        .distinctBy { it.pkg }
+        .map { AppEntry(it.label, it.pkg) }
+        .sortedBy { it.label }
+}.getOrDefault(emptyList())
+
 /**
  * 「选择音乐 App」。
  *
- * 列表来源复用 `MainActivity.scanMusic()`（内置候选 + 名字含音乐 + 自定义），
- * 但按「自定义应用 / 内置应用」分成两区（用户要求）。
- *
- * 行为：
- * - 点一行 → 写 `oupao_music_pkg` + `Cfg.push()`；
- * - 长按自定义行 → 从 custom 移除并写入 custom_hid；长按内置行 → 写 hidden；
- * - 「添加自定义应用」→ 打开 Compose 版选择器（与模块界面同一套 Miuix 风格），
- *   选中后立即写入配置、清掉隐藏标记并刷新本页；
- * - 长按「添加自定义应用」→ 恢复内置应用列表。
+ * 列表来源仍是 `MainActivity.scanMusic()`（内置候选 + 名字含音乐 + 自定义），
+ * 用 COUI SegmentedControl 在「内置应用 / 自定义应用」之间切换；长按自定义行可移除，
+ * 长按「添加自定义应用」恢复内置列表。
  */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun MusicPickerPage(onBack: () -> Unit) {
+    val colors = rememberPageColors()
+    val dark = CouiTheme.isDark
+    val scroll = PageScroll.of("music")
     var tick by remember { mutableIntStateOf(0) }
     var current by remember { mutableStateOf(Cfg.getStr("oupao_music_pkg", "")) }
-    var pickerOpen by remember { mutableStateOf(false) }
+    var tab by remember { mutableIntStateOf(0) }
+    val sheet = remember { mutableStateOf(false) }
 
     val entries = remember(tick) {
         MainActivity.scanMusic()?.toList().orEmpty().mapNotNull { raw ->
-            val cut = raw.indexOf('|')
-            if (cut <= 0) null else AppEntry(raw.substring(cut + 1), raw.substring(0, cut))
+            val r = raw ?: return@mapNotNull null
+            val cut = r.indexOf('|')
+            if (cut <= 0) null else AppEntry(r.substring(cut + 1), r.substring(0, cut))
         }
     }
     val customPkgs = remember(tick) {
@@ -769,7 +1030,6 @@ internal fun MusicPickerPage(onBack: () -> Unit) {
     val builtinEntries = entries.filterNot { it.pkg in customPkgs }
 
     fun refresh() {
-        // 只清扫描缓存，让本页按 tick 重新扫描；不调用旧的 buildMusic() 重建 View 页。
         MainActivity.sMus = null
         tick++
     }
@@ -797,7 +1057,8 @@ internal fun MusicPickerPage(onBack: () -> Unit) {
         Cfg.saveStr("oupao_music_pkg", pkg)
         Cfg.push()
         current = pkg
-        pickerOpen = false
+        sheet.value = false
+        tab = 1
         refresh()
     }
 
@@ -816,7 +1077,6 @@ internal fun MusicPickerPage(onBack: () -> Unit) {
     }
 
     fun restoreBuiltin() {
-        // 旧 MA$MR.run()：手动添加过又被移除的条目迁到 custom_hid，其余直接清掉 = 恢复内置
         val hidden = Cfg.getStr("oupao_music_hidden", "")
         val custom = Cfg.getStr("oupao_music_custom", "")
         if (hidden.isNotEmpty() && custom.isNotEmpty()) {
@@ -832,93 +1092,74 @@ internal fun MusicPickerPage(onBack: () -> Unit) {
         refresh()
     }
 
-    ContentWidth {
-        Column(Modifier.fillMaxSize()) {
-            PageHeader(
-                "选择音乐 App",
-                if (current.isEmpty()) "连接耳机后建议打开的应用" else "当前已选：$current",
-                onBack,
-            )
-            LazyColumn(
-                Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                item {
-                    SectionLabel("内置应用")
-                    SurfaceCard(Modifier.fillMaxWidth()) {
-                        builtinEntries.forEachIndexed { index, app ->
-                            MusicEntryRow(app, current == app.pkg, { select(app.pkg) }, { hideMusic(app.pkg) })
-                            if (index < builtinEntries.lastIndex) {
-                                HorizontalDivider(Modifier.padding(start = 20.dp))
-                            }
-                        }
-                        if (builtinEntries.isEmpty()) {
-                            MiuixText(
-                                "没有可用的内置音乐应用",
-                                Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    SectionLabel("自定义应用")
-                    SurfaceCard(Modifier.fillMaxWidth()) {
-                        // 整行可点：打开选择器；长按：恢复内置应用列表（旧 MA$MR）。
-                        Box(
-                            Modifier.fillMaxWidth().combinedClickable(
-                                onClick = { pickerOpen = true },
-                                onLongClick = { restoreBuiltin() },
-                            )
-                        ) {
-                            BasicComponent(
-                                title = "添加自定义应用",
-                                summary = "从已安装应用中选择",
-                                insideMargin = PaddingValues(horizontal = 20.dp, vertical = 15.dp),
-                                endActions = {
-                                    Icon(
-                                        MiuixIcons.ChevronForward, null, Modifier.size(18.dp),
-                                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                    )
-                                },
-                            )
-                        }
-                        if (customEntries.isEmpty()) {
-                            HorizontalDivider(Modifier.padding(start = 20.dp))
-                            MiuixText(
-                                "还没有自定义应用",
-                                Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        } else {
-                            customEntries.forEach { app ->
-                                HorizontalDivider(Modifier.padding(start = 20.dp))
-                                MusicEntryRow(app, current == app.pkg, { select(app.pkg) }, { hideMusic(app.pkg) })
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    MiuixText(
-                        "点按选择；长按自定义应用可移除，长按「添加自定义应用」恢复内置列表。",
-                        Modifier.padding(horizontal = 4.dp),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
+    val shown = if (tab == 0) builtinEntries else customEntries
+
+    PageScaffold(
+        title = "选择音乐 App",
+        scroll = scroll,
+        onBack = onBack,
+        intro = if (current.isEmpty()) "连接耳机后建议打开的应用" else "当前已选：$current",
+    ) {
+        CouiCard {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                SegmentedControl(
+                    modifier = Modifier.fillMaxWidth(),
+                    labels = listOf("内置应用", "自定义应用"),
+                    selectedIndex = tab,
+                    onSelected = { tab = it },
+                    dark = dark,
+                    commitOnRelease = true,
+                )
             }
         }
+        CouiCard {
+            if (tab == 1) {
+                Box(
+                    Modifier.fillMaxWidth().combinedClickable(
+                        onClick = { sheet.value = true },
+                        onLongClick = { restoreBuiltin() },
+                    )
+                ) {
+                    Item(
+                        summary = { CouiText("从已安装应用中选择", kind = CouiTextKind.ItemSummary, color = colors.summary) },
+                        trailing = { CouiIcon(CouiIcons.Filled.Add, colors.accent, 20.dp) },
+                    ) {
+                        CouiText("添加自定义应用", kind = CouiTextKind.ItemTitle, color = colors.title)
+                    }
+                }
+                if (customEntries.isNotEmpty()) {
+                    Divider(startIndent = CouiPageDefaults.rowPadding, endIndent = 0.dp, color = colors.divider)
+                }
+            }
+            shown.forEachIndexed { index, app ->
+                MusicEntryRow(
+                    app = app,
+                    selected = current == app.pkg,
+                    onSelect = { select(app.pkg) },
+                    onLongSelect = { hideMusic(app.pkg) },
+                )
+                if (index < shown.lastIndex) {
+                    Divider(startIndent = CouiPageDefaults.rowPadding, endIndent = 0.dp, color = colors.divider)
+                }
+            }
+            if (shown.isEmpty()) {
+                CouiText(
+                    if (tab == 0) "没有可用的内置音乐应用" else "还没有自定义应用，点上面的「添加自定义应用」",
+                    Modifier.padding(horizontal = CouiPageDefaults.rowPadding, vertical = 14.dp),
+                    kind = CouiTextKind.ItemSummary,
+                    color = colors.summary,
+                )
+            }
+        }
+        Footer(
+            text = "点按选择；长按自定义应用可移除，长按「添加自定义应用」恢复内置列表。",
+            color = colors.summary,
+        )
     }
 
-    MusicAppPickerDialog(
-        show = pickerOpen,
-        onDismiss = { pickerOpen = false },
-        onPick = { addCustom(it) },
-    )
+    MusicAppPickerSheet(sheet, onPick = { addCustom(it) })
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun MusicEntryRow(
     app: AppEntry,
@@ -926,310 +1167,731 @@ private fun MusicEntryRow(
     onSelect: () -> Unit,
     onLongSelect: () -> Unit,
 ) {
-    Box(
-        Modifier.fillMaxWidth().combinedClickable(
-            onClick = onSelect,
-            onLongClick = onLongSelect,
-        )
+    val colors = rememberPageColors()
+    val dark = CouiTheme.isDark
+    Item(
+        modifier = Modifier.combinedClickable(onClick = onSelect, onLongClick = onLongSelect),
+        summary = { CouiText(app.pkg, kind = CouiTextKind.ItemSummary, color = colors.summary, maxLines = 1) },
+        trailing = {
+            CouiRadioButton(
+                selected = selected,
+                enabled = true,
+                colors = CouiRadioButtonDefaults.colors(CouiTheme.colorScheme.accent, dark),
+            )
+        },
     ) {
-        BasicComponent(
-            title = app.label,
-            summary = app.pkg,
-            insideMargin = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
-            endActions = {
-                RadioButton(selected = selected, onClick = onSelect)
-            },
-        )
+        CouiText(app.label, kind = CouiTextKind.ItemTitle, color = colors.title)
     }
 }
 
-/** 「添加自定义应用」选择器：与模块界面同一套 Miuix 卡片/弹窗风格。 */
+/** 「添加自定义应用」选择器：COUI 底部面板 + 搜索。 */
 @Composable
-private fun MusicAppPickerDialog(
-    show: Boolean,
-    onDismiss: () -> Unit,
+private fun MusicAppPickerSheet(
+    visible: MutableState<Boolean>,
     onPick: (String) -> Unit,
 ) {
     val ctx = LocalContext.current
+    val colors = rememberPageColors()
     var query by remember { mutableStateOf("") }
-    LaunchedEffect(show) { if (show) query = "" }
+    LaunchedEffect(visible.value) { if (visible.value) query = "" }
     val apps = remember { loadLauncherApps(ctx) }
     val shown = remember(apps, query) {
         val q = query.trim()
         if (q.isEmpty()) apps
-        else apps.filter { it.label.contains(q, ignoreCase = true) }
+        else apps.filter { it.label.contains(q, ignoreCase = true) || it.pkg.contains(q, ignoreCase = true) }
     }
 
-    ModuleOverlayDialog(
-        show = show,
-        title = "添加自定义应用",
-        summary = "从已安装应用中选择",
-        onDismissRequest = onDismiss,
+    BottomSheet(
+        visible = visible,
+        onDismissRequest = { visible.value = false },
+        leadingButton = CouiSheetButton(onClick = { visible.value = false }, label = "取消"),
+        titleContent = {
+            CouiText("添加自定义应用", kind = CouiTextKind.SheetTitle, color = colors.title)
+        },
+        scrollableContent = false,
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            androidx.compose.foundation.text.BasicTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(
-                    color = MiuixTheme.colorScheme.onSurface,
-                    fontSize = 16.sp,
-                ),
-                modifier = Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-                decorationBox = { inner ->
-                    if (query.isEmpty()) {
-                        MiuixText(
-                            "搜索应用",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    inner()
-                },
-            )
-            Spacer(Modifier.height(8.dp))
-            Column(
-                Modifier.fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                shown.forEachIndexed { index, app ->
-                    BasicComponent(
-                        title = app.label,
-                        summary = app.pkg,
-                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                        endActions = {
-                            MiuixText(
-                                "添加",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.primary,
-                            )
-                        },
-                        onClick = { onPick(app.pkg) },
-                    )
-                    if (index < shown.lastIndex) HorizontalDivider(Modifier.padding(start = 12.dp))
+        SearchField(query, { query = it }, "搜索应用", Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+            items(shown.size) { index ->
+                val app = shown[index]
+                Item(
+                    onClick = { onPick(app.pkg) },
+                    summary = { CouiText(app.pkg, kind = CouiTextKind.ItemSummary, color = colors.summary, maxLines = 1) },
+                    trailing = { CouiText("添加", kind = CouiTextKind.ItemValue, color = colors.accent) },
+                ) {
+                    CouiText(app.label, kind = CouiTextKind.ItemTitle, color = colors.title)
                 }
-                if (shown.isEmpty()) {
-                    MiuixText(
+                if (index < shown.lastIndex) {
+                    Divider(startIndent = 0.dp, endIndent = 0.dp, color = colors.divider)
+                }
+            }
+            if (shown.isEmpty()) {
+                item {
+                    CouiText(
                         "没有匹配的应用",
-                        Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        Modifier.padding(vertical = 14.dp),
+                        kind = CouiTextKind.ItemSummary,
+                        color = colors.summary,
                     )
                 }
             }
         }
     }
+}
+
+/** COUI 风格的搜索输入框（卡片底 + 大圆角 + 细描边）。 */
+@Composable
+private fun SearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = CouiTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = TextStyle(color = scheme.onSurface, fontSize = 16.sp),
+        cursorBrush = SolidColor(scheme.accent),
+        modifier = modifier
+            .clip(shape)
+            .background(scheme.onSurface.copy(alpha = 0.06f))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        decorationBox = { inner ->
+            if (value.isEmpty()) {
+                CouiText(placeholder, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant)
+            }
+            inner()
+        },
+    )
 }
 
 // ---------------------------------------------------------------- 应用名单（page 6）
 
-internal data class AppEntry(val label: String, val pkg: String)
-
-/** Launcher-visible apps, label-sorted — same source as the legacy `AppPick.appNames()`. */
-internal fun loadLauncherApps(ctx: android.content.Context): List<AppEntry> = runCatching {
-    val pm = ctx.packageManager
-    val intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
-        .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
-    pm.queryIntentActivities(intent, 0)
-        .mapNotNull { it.activityInfo?.packageName }
-        .distinct()
-        .map { pkg ->
-            val label = runCatching {
-                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-            }.getOrDefault(pkg)
-            AppEntry(label, pkg)
-        }
-        .sortedBy { it.label }
-}.getOrDefault(emptyList())
-
 /**
- * 「消息气泡 / 屏蔽悬浮通知 / 信息气泡 → 生效应用」名单页（旧 page 6 + AppPick）。
+ * 「消息提醒 → 按应用设置」统一名单页。
  *
- * 语义与旧版一致：**名单为空 = 全部应用**；勾选即写入 `v1:pkg;pkg`（`Cfg.saveList` 自带前缀与
- * `Cfg.push()`），「恢复全部」= 清空名单。
+ * 每个应用下面三个开关：消息气泡 / 信息气泡 / 屏蔽悬浮通知，分别写三份名单。
+ * 名单语义沿用旧版：**空 = 全部应用**；另有内部哨兵 [NONE_PKG] 表示「全部关闭」
+ * （空名单无法表达"一个都不选"，否则关掉最后一个会变回全部）。
+ *
+ * 顶栏用 COUI 的展开式搜索（TopAppBarSearch）；右侧引索条沿用 4068 的位置口径。
  */
 @Composable
 internal fun AppWhitelistPage(onBack: () -> Unit) {
     val ctx = LocalContext.current
-    val from = MainActivity.sugFrom
-    val key = when (from) {
-        0 -> Cfg.K_BUBBLE_APPS
-        1 -> Cfg.K_NOHU_APPS
-        else -> Cfg.K_SUG_INFO_APPS
+    val colors = rememberPageColors()
+    val features = remember {
+        listOf(
+            "通知气泡" to Cfg.K_BUBBLE_APPS,
+            "信息显示" to Cfg.K_SUG_INFO_APPS,
+            "屏蔽悬浮通知" to Cfg.K_NOHU_APPS,
+        )
     }
-    val title = when (from) {
-        0 -> "消息气泡"
-        1 -> "屏蔽悬浮通知"
-        else -> "信息气泡"
+    val lists = remember {
+        mutableStateMapOf<String, List<String>>().apply {
+            features.forEach { put(it.second, Cfg.pkgList(it.second)) }
+        }
     }
-    var selected by remember(key) { mutableStateOf<MutableList<String>>(Cfg.pkgList(key)) }
     var query by remember { mutableStateOf("") }
     val apps = remember { loadLauncherApps(ctx) }
+    fun letterOf(label: String): String = runCatching {
+        val l = PinUI.firstLetter(label).uppercase()
+        if (l.length == 1 && l[0] in 'A'..'Z') l else "#"
+    }.getOrDefault("#")
+    fun letterRank(l: String): Int = if (l == "#") 26 else (l[0] - 'A').coerceIn(0, 25)
     val shown = remember(apps, query) {
-        if (query.isBlank()) apps
+        val base = if (query.isBlank()) apps
         else apps.filter { it.label.contains(query, ignoreCase = true) || it.pkg.contains(query, ignoreCase = true) }
+        base.sortedWith(compareBy({ letterRank(letterOf(it.label)) }, { it.label }))
+    }
+    // 置顶：微信、QQ 固定排在最前（点击顺序就是这两家），字母分组里不再重复
+    val pinnedPkgs = remember { listOf("com.tencent.mm", "com.tencent.mobileqq") }
+    val pinned = remember(shown) {
+        pinnedPkgs.mapNotNull { p -> shown.firstOrNull { it.pkg == p } }
+    }
+    val sections = remember(shown) {
+        val map = LinkedHashMap<String, MutableList<AppEntry>>()
+        shown.filter { it.pkg !in pinnedPkgs }
+            .forEach { map.getOrPut(letterOf(it.label)) { mutableListOf() }.add(it) }
+        map.map { it.key to it.value }
+    }
+    val letters = remember { ('A'..'Z').map { it.toString() } + "#" }
+
+    fun enabled(key: String, pkg: String): Boolean {
+        val list = lists[key].orEmpty()
+        // 空名单 = 默认全部应用生效，但界面上不显示成"已选中"：所有 App 开关保持关（旧版观感）
+        if (list.isEmpty()) return false
+        if (list.size == 1 && list[0] == NONE_PKG) return false
+        return list.contains(pkg)
     }
 
-    fun persist(next: List<String>) {
-        selected = next.toMutableList()
+    fun toggle(key: String, pkg: String, on: Boolean) {
+        // 空名单是"默认全部生效"的状态，不做展开；用户勾选某个 App 才把它加进名单。
+        // 取消到空 = 回到默认全部生效（不写哨兵，哨兵只留给整体开关的"全部关闭"）。
+        val base = lists[key].orEmpty().filter { it != NONE_PKG }
+        val next = if (on) (base + pkg).distinct() else base.filter { it != pkg }
         Cfg.saveList(key, next)
+        lists[key] = next
     }
 
-    ContentWidth {
-        Column(Modifier.fillMaxSize()) {
-            PageHeader(
-                title,
-                if (selected.isEmpty()) "全部应用生效，可按需缩小范围" else "已选择 ${selected.size} 个应用",
-                onBack,
-                action = if (selected.isNotEmpty()) {
-                    { TextButton(text = "恢复全部", onClick = { persist(emptyList()) }) }
-                } else null,
+    /** 整体开关：只要不是「全部关闭（哨兵）」就为开 —— 勾选单个 App 不会把它灭掉 */
+    fun overallOn(key: String): Boolean {
+        val list = lists[key].orEmpty()
+        return !(list.size == 1 && list[0] == NONE_PKG)
+    }
+
+    /** 整体开关落盘：开 = 空名单（全部应用），关 = 哨兵（全部关闭） */
+    fun switchAll(key: String, on: Boolean) {
+        val saved = if (on) emptyList() else listOf(NONE_PKG)
+        Cfg.saveList(key, saved)
+        lists[key] = saved
+    }
+
+    fun overallText(key: String): String {
+        val list = lists[key].orEmpty()
+        return when {
+            list.isEmpty() -> "整体开关 · 全部应用"
+            list.size == 1 && list[0] == NONE_PKG -> "整体开关 · 全部关闭"
+            else -> "整体开关 · 已选 " + list.size + " 个应用"
+        }
+    }
+
+    /** 某个 App 的一键全开/全关：复用单开关的 toggle，保持同一套名单语义 */
+    fun setAllForApp(pkg: String, on: Boolean) {
+        features.forEach { toggle(it.second, pkg, on) }
+    }
+
+    fun countText(key: String): String {
+        val list = lists[key].orEmpty()
+        return when {
+            list.isEmpty() -> "全部"
+            list.size == 1 && list[0] == NONE_PKG -> "0"
+            else -> list.size.toString()
+        }
+    }
+
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val indexView = remember { mutableStateOf<android.view.View?>(null) }
+    LaunchedEffect(query) { listState.scrollToItem(0) }
+    // 引索跳转的偏移：前面固定有「三个整体开关」「恢复默认」，有置顶应用时再多一组
+    val resetOffset = 2 + if (pinned.isEmpty()) 0 else 1
+
+    fun jumpToLetter(letter: String) {
+        val idx = sections.indexOfFirst { it.first == letter }
+        if (idx < 0) return
+        runCatching {
+            val vib = ctx.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            vib?.vibrate(
+                android.os.VibrationEffect.createOneShot(
+                    14L, android.os.VibrationEffect.DEFAULT_AMPLITUDE
+                )
             )
-            androidx.compose.foundation.text.BasicTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(
-                    color = MiuixTheme.colorScheme.onSurface,
-                    fontSize = 16.sp,
-                ),
-                modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                decorationBox = { inner ->
-                    if (query.isEmpty()) {
-                        MiuixText(
-                            "搜索应用",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
+        }
+        scope.launch { listState.scrollToItem(resetOffset + idx) }
+    }
+
+    // 顶栏用 Scaffold 的 topBar 槽位：TopAppBarSurface 会自动拿到正文背景源，
+    // 搜索展开时才有真正的渐进模糊（自己拼一个 Box 会直接抛「顶栏需要 backdrop」）。
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = colors.background,
+        topBar = {
+            WhitelistTopBar(
+                title = "按应用设置",
+                onBack = onBack,
+                query = query,
+                onQueryChange = { query = it },
+            )
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            CouiText(
+                "消息 ${countText(Cfg.K_BUBBLE_APPS)} · 信息 ${countText(Cfg.K_SUG_INFO_APPS)} · 屏蔽 ${countText(Cfg.K_NOHU_APPS)}",
+                Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 6.dp),
+                kind = CouiTextKind.ItemSummary,
+                color = colors.summary,
+            )
+            // 列表整体左移 4dp，让右侧引索条正好落在卡片边缘之外（4068 口径：贴屏幕右缘 4dp）。
+            Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp)) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 28.dp),
+                ) {
+                    item(key = "overall") {
+                        CouiCard {
+                            features.forEachIndexed { index, (label, key) ->
+                                GatedSwitchRow(
+                                    title = label,
+                                    summary = overallText(key),
+                                    checked = overallOn(key),
+                                    supported = true,
+                                    onToggle = { on -> switchAll(key, on) },
+                                )
+                                if (index < features.lastIndex) {
+                                    Divider(
+                                        startIndent = CouiPageDefaults.rowPadding,
+                                        endIndent = 0.dp,
+                                        color = colors.divider,
+                                    )
+                                }
+                            }
+                        }
                     }
-                    inner()
-                },
-            )
-            Spacer(Modifier.height(12.dp))
-            LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 28.dp)) {
-                item {
-                    SurfaceCard(Modifier.fillMaxWidth()) {
-                        shown.forEachIndexed { index, app ->
-                            val checked = selected.contains(app.pkg)
-                            BasicComponent(
-                                title = app.label,
-                                summary = null,
-                                insideMargin = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                                endActions = {
-                                    Switch(checked = checked, onCheckedChange = { on ->
-                                        persist(
-                                            if (on) (selected + app.pkg).distinct()
-                                            else selected - app.pkg
-                                        )
-                                    })
-                                },
-                                onClick = {
-                                    persist(
-                                        if (checked) selected - app.pkg
-                                        else (selected + app.pkg).distinct()
+                    item(key = "reset_default") {
+                        CouiCard {
+                            Item(
+                                summary = {
+                                    CouiText(
+                                        "清空三份名单，恢复所有 App 的默认状态（全部应用生效）",
+                                        kind = CouiTextKind.ItemSummary,
+                                        color = colors.summary,
                                     )
                                 },
-                            )
-                            if (index < shown.lastIndex) HorizontalDivider(Modifier.padding(start = 20.dp))
+                                trailing = { CouiText("恢复", kind = CouiTextKind.ItemValue, color = colors.accent) },
+                                onClick = { features.forEach { switchAll(it.second, true) } },
+                            ) {
+                                CouiText("恢复默认", kind = CouiTextKind.ItemTitle, color = colors.title)
+                            }
                         }
-                        if (shown.isEmpty()) {
-                            MiuixText(
+                    }
+                    if (pinned.isNotEmpty()) {
+                        item(key = "pin_sec") {
+                            CouiText(
+                                "置顶",
+                                Modifier.padding(start = 28.dp, top = 12.dp, bottom = 4.dp),
+                                kind = CouiTextKind.GroupTitle,
+                                color = colors.summary,
+                            )
+                            CouiCard {
+                                pinned.forEachIndexed { index, app ->
+                                    AppTripleSwitchRow(
+                                        app = app,
+                                        features = features,
+                                        enabledOf = { key -> enabled(key, app.pkg) },
+                                        onToggle = { key, on -> toggle(key, app.pkg, on) },
+                                        onToggleAll = { on -> setAllForApp(app.pkg, on) },
+                                    )
+                                    if (index < pinned.lastIndex) {
+                                        Divider(startIndent = CouiPageDefaults.rowPadding, endIndent = 0.dp, color = colors.divider)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    sections.forEach { (letter, list) ->
+                        item(key = "sec_" + letter) {
+                            CouiText(
+                                letter,
+                                Modifier.padding(start = 28.dp, top = 12.dp, bottom = 4.dp),
+                                kind = CouiTextKind.GroupTitle,
+                                color = colors.summary,
+                            )
+                            CouiCard {
+                                list.forEachIndexed { index, app ->
+                                    AppTripleSwitchRow(
+                                        app = app,
+                                        features = features,
+                                        enabledOf = { key -> enabled(key, app.pkg) },
+                                        onToggle = { key, on -> toggle(key, app.pkg, on) },
+                                        onToggleAll = { on -> setAllForApp(app.pkg, on) },
+                                    )
+                                    if (index < list.lastIndex) {
+                                        Divider(startIndent = CouiPageDefaults.rowPadding, endIndent = 0.dp, color = colors.divider)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (sections.isEmpty()) {
+                        item {
+                            CouiText(
                                 "没有匹配的应用",
                                 Modifier.padding(20.dp),
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                kind = CouiTextKind.ItemSummary,
+                                color = colors.summary,
                             )
                         }
                     }
+                }
+                // 4065：复用「更多应用」那条引索条的 BarView 绘制（IdxBar.BarView），
+                // 宽度/字号/高度按 MorePanel 的比例：16dp、12dp 字、列表区域 90% 高；贴屏幕右缘 4dp。
+                // 这里父容器已经留了 4dp 边距，所以直接贴右对齐就是 4068 的位置，不再额外 offset。
+                Box(
+                    Modifier.align(Alignment.CenterEnd)
+                        .width(16.dp).fillMaxHeight(0.9f)
+                ) {
+                    AndroidView(
+                        factory = { c ->
+                            IdxBar.newPageStrip(c).also {
+                                IdxBar.initPageStrip(
+                                    ArrayList<String>().apply { addAll(letters) },
+                                    Ui.dp(c, 12).toFloat(),
+                                )
+                                indexView.value = it
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                            .pointerInput(sections, letters) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    var last: String? = null
+                                    fun pick(y: Float) {
+                                        val i = (y / size.height * letters.size).toInt()
+                                            .coerceIn(0, letters.lastIndex)
+                                        val l = letters[i]
+                                        if (l != last) {
+                                            last = l
+                                            IdxBar.setPageStripCur(i)
+                                            indexView.value?.invalidate()
+                                            jumpToLetter(l)
+                                        }
+                                    }
+                                    pick(down.position.y)
+                                    down.consume()
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!ch.pressed) break
+                                        pick(ch.position.y)
+                                        ch.consume()
+                                    }
+                                    IdxBar.setPageStripCur(-1)
+                                    indexView.value?.invalidate()
+                                }
+                            },
+                    )
                 }
             }
         }
     }
 }
 
-// ---------------------------------------------------------------- renderer
-
-/** One migrated page: heading with back affordance, optional master switch, then grouped cards. */
+/** 名单页顶栏：COUI 展开式顶栏搜索（API 34+），低版本退回普通搜索框。 */
 @Composable
-internal fun SettingsPageScreen(spec: PageSpec, onBack: (() -> Unit)?) {
-    val scroll = remember(spec.title) { PageScroll.of(spec.title) }
-    ContentWidth {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(scroll),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            PageHeader(spec.title, spec.subtitle, onBack)
-            if (spec.masterKey != null) {
-                var master by remember(spec.masterKey) { mutableStateOf(Cfg.masterChecked(spec.masterKey)) }
-                val mCap = remember(spec.masterKey) { Caps.capOf(spec.masterKey) }
-                val mOk = remember(spec.masterKey, mCap) {
-                    if (mCap == null) true else Caps.supported(mCap) == true
+private fun WhitelistTopBar(
+    title: String,
+    onBack: () -> Unit,
+    query: String,
+    onQueryChange: (String) -> Unit,
+) {
+    val colors = rememberPageColors()
+    if (Build.VERSION.SDK_INT >= 34) {
+        var expanded by remember { mutableStateOf(false) }
+        var focusPending by remember { mutableStateOf(false) }
+        val state = rememberCouiTopAppBarSearchState(expanded)
+        val keyboard = LocalSoftwareKeyboardController.current
+        val close = {
+            expanded = false
+            focusPending = false
+            keyboard?.hide()
+            Unit
+        }
+        BackHandler(enabled = expanded) { close() }
+        TopAppBarSurface(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = statusBarTop())
+                    .heightIn(min = 64.dp).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TopAppBarButton(onClick = { if (expanded) close() else onBack() }) {
+                    CouiIcon(CouiIcons.Filled.Back, colors.title, 24.dp, "返回")
                 }
-                SurfaceCard(Modifier.fillMaxWidth()) {
-                    BasicComponent(
-                        title = spec.masterLabel,
-                        summary = if (!mOk) CAP_NO_SUPPORT else spec.masterSummary,
-                        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-                        endActions = {
-                            Switch(
-                                checked = master && mOk,
-                                onCheckedChange = { on ->
-                                    if (!mOk) {
-                                        toast(CAP_NO_SUPPORT)
-                                    } else {
-                                        // 2830：同样"确认后才翻"
-                                        saveToggle(spec.masterKey, on) { ok -> if (ok) master = on }
-                                    }
-                                },
-                                enabled = mOk,
-                            )
-                        },
-                        onClick = {
-                            if (!mOk) {
-                                toast(CAP_NO_SUPPORT)
-                            } else {
-                                val next = !master
-                                saveToggle(spec.masterKey, next) { ok -> if (ok) master = next }
+                TopAppBarSearch(
+                    modifier = Modifier.weight(1f),
+                    state = state,
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    onSearch = { close() },
+                    placeholder = "搜索应用",
+                    focusPending = focusPending,
+                    onFocused = { focusPending = false },
+                    trailingIcon = {
+                        if (expanded) {
+                            Box(
+                                Modifier.size(32.dp).clip(CircleShape).clickable { close() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CouiIcon(CouiIcons.Filled.Close, colors.summary, 18.dp, "关闭搜索")
                             }
+                        }
+                    },
+                ) {
+                    CouiText(title, kind = CouiTextKind.TopBar, color = colors.title)
+                }
+                TopAppBarButtonGroup {
+                    TopAppBarSearchButton(
+                        state = state,
+                        onClick = {
+                            expanded = true
+                            focusPending = true
                         },
+                        contentDescription = "搜索应用",
                     )
                 }
-                Spacer(Modifier.height(12.dp))
             }
-            spec.cards.forEachIndexed { cardIndex, card ->
-                SurfaceCard(Modifier.fillMaxWidth()) {
-                    card.rows.forEachIndexed { index, row ->
-                        when (row.kind) {
-                            RowKind.SWITCH, RowKind.NAV_SWITCH -> SwitchRow(row)
-                            RowKind.NAV -> NavRow(row) { openTarget(row) }
-                            RowKind.SLIDER -> SliderRow(row)
-                            RowKind.CHOICE -> ChoiceRow(row)
-                            RowKind.ACTION -> ActionRow(row) { openTarget(row) }
-                        }
-                        if (index < card.rows.lastIndex) {
-                            HorizontalDivider(Modifier.padding(start = 20.dp))
-                        }
-                    }
-                }
-                if (cardIndex < spec.cards.lastIndex) Spacer(Modifier.height(12.dp))
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().padding(top = statusBarTop()).padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) {
+                CouiIcon(CouiIcons.Filled.Back, colors.title, 24.dp, "返回")
             }
-            if (spec.footer != null) {
-                MiuixText(
-                    spec.footer,
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 16.dp),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            Box(Modifier.weight(1f)) {
+                SearchField(query, onQueryChange, "搜索应用", Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+/**
+ * 缩小子选项开关，并把 COUI 开关自带的透明触摸区裁掉：
+ * 布局高度只按「可见轨道」算（[rowH]），开关在行内垂直居中。
+ * 只用 scale 的话，48dp 的触摸区仍占布局，行与行之间会留着大块空白。
+ */
+private fun Modifier.compactSwitch(s: Float, rowH: Dp): Modifier = layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    val w = (p.width * s).roundToInt().coerceAtLeast(1)
+    val h = rowH.roundToPx().coerceAtLeast(1)
+    layout(w, h) {
+        val dy = (h - (p.height * s)) / 2f
+        p.placeWithLayer(0, dy.roundToInt()) {
+            scaleX = s
+            scaleY = s
+            transformOrigin = TransformOrigin(0f, 0f)
+        }
+    }
+}
+
+/** 一个应用 + 三个功能开关（文字居中、开关在下，三列等宽）。 */
+@Composable
+private fun AppTripleSwitchRow(
+    app: AppEntry,
+    features: List<Pair<String, String>>,
+    enabledOf: (String) -> Boolean,
+    onToggle: (String, Boolean) -> Unit,
+    onToggleAll: (Boolean) -> Unit,
+) {
+    val colors = rememberPageColors()
+    val dark = CouiTheme.isDark
+    val allOn = features.all { enabledOf(it.second) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = CouiPageDefaults.rowPadding, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            CouiText(
+                app.label,
+                Modifier.weight(1f),
+                kind = CouiTextKind.ItemTitle,
+                color = colors.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // 一键全开/全关：和下面三颗同款 COUI 开关（默认大小）；三颗都开时它为开
+            CouiSwitchBase(
+                checked = allOn,
+                onCheckedChange = { on -> onToggleAll(on) },
+                dark = dark,
+                colors = CouiSwitchDefaults.colors(CouiTheme.colorScheme.accent, dark),
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        // 三个子选项：文字在左、开关在右
+        features.forEachIndexed { index, (label, key) ->
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    label,
+                    Modifier.weight(1f),
+                    style = TextStyle(color = colors.summary, fontSize = 11.sp),
+                    maxLines = 1,
+                )
+                CouiSwitchBase(
+                    modifier = Modifier.compactSwitch(0.75f, 24.dp),
+                    checked = enabledOf(key),
+                    onCheckedChange = { on -> onToggle(key, on) },
+                    dark = dark,
+                    colors = CouiSwitchDefaults.colors(CouiTheme.colorScheme.accent, dark),
                 )
             }
-            Spacer(Modifier.height(28.dp))
+            if (index < features.lastIndex) {
+                Spacer(Modifier.height(2.dp))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 轻量打开（双列插图卡片）
+
+private data class LightCard(val title: String, val key: String, val icon: Int)
+
+/** 顺序/名称对齐 Flyme 轻量打开页（插图沿用其资源，日/夜各一套）。 */
+private val LIGHT_CARDS = listOf(
+    LightCard("竖屏打开通知", Cfg.K_LIGHT_NOTIF_PORT, R.drawable.lightweight_open_vertical_notification),
+    LightCard("横屏打开通知", Cfg.K_LIGHT_NOTIF_LAND, R.drawable.lightweight_open_horizontal_notification),
+    LightCard("控制中心", Cfg.K_LIGHT_QS, R.drawable.lightweight_open_center_control),
+    LightCard("跳转到设置", Cfg.K_LIGHT_JUMP_SETTINGS, R.drawable.lightweight_open_jump_setting),
+    LightCard("应用间跳转", Cfg.K_LIGHT_JUMP_THIRD, R.drawable.lightweight_open_jump_to_other),
+    LightCard("分享至应用", Cfg.K_LIGHT_SHARE, R.drawable.lightweight_open_share_to),
+    LightCard("文本操作", Cfg.K_LIGHT_TEXT, R.drawable.lightweight_open_text),
+    LightCard("游戏内跳转", Cfg.K_LIGHT_GAME, R.drawable.lightweight_open_game_inner),
+)
+
+@Composable
+private fun LightOpenCards(masterKey: String?, masterOn: Boolean, setMaster: (Boolean) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = CouiPageDefaults.horizontalMargin),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        LIGHT_CARDS.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { c ->
+                    LightCardItem(c, masterKey, masterOn, setMaster, Modifier.weight(1f))
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LightCardItem(
+    card: LightCard,
+    masterKey: String?,
+    masterOn: Boolean,
+    setMaster: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = rememberPageColors()
+    val cap = remember(card.key) { Caps.capOf(card.key) }
+    val supported = remember(card.key, cap) { if (cap == null) true else Caps.supported(cap) == true }
+    var checked by remember(card.key) { mutableStateOf(Cfg.getInt(card.key, 0) == 1) }
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(colors.card)
+            .clickable {
+                if (!supported) {
+                    toast(CAP_NO_SUPPORT)
+                    return@clickable
+                }
+                val next = !checked
+                // 打开子项时若总开关关着，先开总开关（与列表行同一套行为）
+                if (next && masterKey != null && !masterOn) {
+                    Cfg.save(masterKey, true)
+                    setMaster(true)
+                }
+                saveToggle(card.key, next) { ok -> if (ok) checked = next }
+            }
+            .padding(horizontal = 10.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Image(
+            painter = painterResource(card.icon),
+            contentDescription = null,
+            modifier = Modifier.height(118.dp),
+            contentScale = ContentScale.Fit,
+        )
+        Spacer(Modifier.height(10.dp))
+        CouiText(card.title, kind = CouiTextKind.ItemTitle, color = colors.title, maxLines = 1)
+        Spacer(Modifier.height(12.dp))
+        Box(
+            Modifier.size(24.dp).clip(RoundedCornerShape(7.dp))
+                .background(if (checked) colors.accent else Color.Transparent)
+                .border(1.5.dp, if (checked) colors.accent else colors.divider, RoundedCornerShape(7.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) {
+                androidx.compose.foundation.Canvas(Modifier.size(14.dp)) {
+                    val p = androidx.compose.ui.graphics.Path()
+                    p.moveTo(size.width * 0.12f, size.height * 0.55f)
+                    p.lineTo(size.width * 0.42f, size.height * 0.82f)
+                    p.lineTo(size.width * 0.9f, size.height * 0.2f)
+                    drawPath(
+                        p,
+                        Color.White,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 2.2.dp.toPx(),
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 渲染器
+
+/** 一页设置：折叠大标题 + 可选总开关 + 分组卡片 + 页脚。 */
+@Composable
+internal fun SettingsPageScreen(spec: PageSpec, onBack: (() -> Unit)?) {
+    val colors = rememberPageColors()
+    val scroll = PageScroll.of(spec.title)
+    // 页面总开关状态提到这一层：子开关打开时可以把它一起打开（见 SwitchRow）。
+    var pageMasterOn by remember(spec.masterKey) {
+        mutableStateOf(spec.masterKey?.let { Cfg.masterChecked(it) } ?: true)
+    }
+    PageScaffold(
+        title = spec.title,
+        scroll = scroll,
+        onBack = onBack,
+        intro = spec.subtitle,
+        sticky = if (spec.fanPreview) ({ FanPreviewCard() }) else null,
+    ) {
+        if (spec.masterKey != null && !spec.masterHidden) {
+            val mCap = remember(spec.masterKey) { Caps.capOf(spec.masterKey) }
+            val mOk = remember(spec.masterKey, mCap) { if (mCap == null) true else Caps.supported(mCap) == true }
+            CouiCard {
+                GatedSwitchRow(
+                    title = spec.masterLabel,
+                    summary = spec.masterSummary,
+                    checked = pageMasterOn,
+                    supported = mOk,
+                    onToggle = { on ->
+                        saveToggle(spec.masterKey, on) { ok -> if (ok) pageMasterOn = on }
+                    },
+                )
+            }
+        }
+        if (spec.payTwoColumn) {
+            PayTwoColumnCards()
+        }
+        if (spec.lightCards) {
+            LightOpenCards(spec.masterKey, pageMasterOn) { pageMasterOn = it }
+        } else spec.cards.forEach { card ->
+            CouiCard {
+                card.rows.forEachIndexed { index, row ->
+                    when (row.kind) {
+                        RowKind.SWITCH, RowKind.NAV_SWITCH -> SwitchRow(
+                            row, spec.masterKey, pageMasterOn,
+                            { pageMasterOn = it }
+                        )
+                        RowKind.NAV -> NavRow(row) { openTarget(row) }
+                        RowKind.SLIDER -> SliderRow(row)
+                        RowKind.CHOICE -> ChoiceRow(row)
+                        RowKind.ACTION -> ActionRow(row) { openTarget(row) }
+                    }
+                    if (index < card.rows.lastIndex) {
+                        Divider(startIndent = CouiPageDefaults.rowPadding, endIndent = 0.dp, color = colors.divider)
+                    }
+                }
+            }
+        }
+        if (!spec.footer.isNullOrBlank()) {
+            Footer(text = spec.footer, color = colors.summary)
         }
     }
 }
@@ -1243,26 +1905,19 @@ private fun openTarget(row: RowSpec) {
 }
 
 private val ROOT_NEEDED = emptySet<String>()
-/*
- * 2830：目前**没有任何开关需要 root**，别再往这里加：
- *  · 通知点击小窗 / 屏蔽侧边栏滑动：改成 system_server 写 Settings.Global、目标进程自己读；
- *  · 隐藏桌面图标：用 setComponentEnabledSetting 关自己的 activity-alias，本来就不要 root。
- * 机制保留 —— 以后真有需要 root 的键加进来即可（会先查 root，没有就拒绝并保持原状态）。
- */
 
 /**
- * 2830：这些键「配置文件写进去」不等于「功能生效」，必须回读**功能真正看的那一路**。
+ * 这些键「配置文件写进去」不等于「功能生效」，必须回读功能真正看的那一路。
  *
  * 实测踩坑：`oupao_notif_fly` 的判定方在 SystemUI，原来读的是系统属性（只有 root 能写）；
  * 用户把模块的 root 关掉后，开关能拨、配置文件也改了，但属性没变 → 功能照旧。
- * 现在判定改成读 Settings.Global，这里就回读 Settings.Global。
  */
 private val EFFECT_READ: Map<String, () -> Boolean?> = mapOf(
     "oupao_light_open" to ({ Cfg.getBoolRaw("oupao_light_open", false) }),
     "oupao_sidebar_noswipe" to ({ Cfg.getBoolRaw("oupao_sidebar_noswipe", false) }),
 )
 
-/** 2829：能力位判定为「不支持」时统一用这句话（列表摘要 + 点按 toast） */
+/** 能力位判定为「不支持」时统一用这句话。 */
 internal val CAP_NO_SUPPORT: String = Caps.NO_SUPPORT
 
 private fun toast(msg: String) {
@@ -1273,18 +1928,11 @@ private fun toast(msg: String) {
 }
 
 /**
- * 2830：开关落盘 + **先确认系统采纳，再动 UI**。
+ * 开关落盘 + **先确认系统采纳，再动 UI**。
  *
- * 用户要求（原话）：「值写不进去，开关就不应该能关闭，还要保持开的状态同时提示写入失败」。
- * 所以顺序是：
- *  1) 写配置并回读**配置文件**；写不进去 → 立刻失败，UI 一动不动。
- *  2) 关键键（见 [EFFECT_READ]）**先不动 UI**，等 ~0.9s 从"功能真正读的那条通道"回读确认：
- *     确认成功 → 回调 true → 调用方这才翻开关 + 提示「立即生效」；
- *     没采纳 → 把配置也退回原值，回调 false → 开关保持原样，提示「写入失败…已保持原状态」。
- *  3) 其余键：回读文件后就翻（读方和写方在同一条文件通道，回读已足够）。
- *
- * @param onResult 异步确认结果；只在走过 2) 的键上被调用（其余键同步回调 true）
- * @return false = 同步阶段就失败（调用方不要动 UI）
+ * 1) 写配置并回读配置文件；写不进去 → 立刻失败，UI 一动不动。
+ * 2) 关键键（[EFFECT_READ]）等 ~0.9s 从功能真正读的通道回读确认；没采纳就退回原值。
+ * 3) 其余键：回读文件后就翻（读写同一条文件通道）。
  */
 private fun saveToggle(key: String, value: Boolean, onResult: ((Boolean) -> Unit)? = null): Boolean {
     if (key in ROOT_NEEDED) {
@@ -1311,7 +1959,6 @@ private fun saveToggle(key: String, value: Boolean, onResult: ((Boolean) -> Unit
                     onResult?.invoke(true)
                     toast("立即生效")
                 } else {
-                    // 系统没采纳 → 配置退回原值，开关保持原状态（不能"看着关了其实还开着"）
                     runCatching { Cfg.save(key, !value) }
                     onResult?.invoke(false)
                     toast(
@@ -1329,7 +1976,7 @@ private fun saveToggle(key: String, value: Boolean, onResult: ((Boolean) -> Unit
     return true
 }
 
-/** The legacy slider release path (`SlCb.onStopTrackingTouch`): saveStr → CFG intent → push. */
+/** 旧滑条松手路径（SlCb.onStopTrackingTouch）：saveStr → CFG intent → push。 */
 private fun saveSlider(key: String, value: Int) {
     runCatching {
         val v = value.toString()
@@ -1339,106 +1986,262 @@ private fun saveSlider(key: String, value: Int) {
     }
 }
 
+/** 带能力位闸门的整行开关（页面总开关用）：不支持时点击只提示，开关保持关闭。 */
 @Composable
-private fun SwitchRow(spec: RowSpec) {
+private fun GatedSwitchRow(
+    title: String,
+    summary: String?,
+    checked: Boolean,
+    supported: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    val colors = rememberPageColors()
+    val dark = CouiTheme.isDark
+    val source = remember { MutableInteractionSource() }
+    Item(
+        modifier = Modifier.toggleable(
+            value = checked && supported,
+            interactionSource = source,
+            indication = null,
+            role = Role.Switch,
+            onValueChange = { on ->
+                if (supported) onToggle(on) else toast(CAP_NO_SUPPORT)
+            },
+        ),
+        summary = (if (!supported) CAP_NO_SUPPORT else summary)?.takeIf { it.isNotBlank() }?.let { text ->
+            { ExpandableSummary(text, colors.summary) }
+        },
+        trailing = {
+            CouiSwitchBase(
+                checked = checked && supported,
+                onCheckedChange = null,
+                interactionSource = source,
+                onDragCheckedChange = if (supported) onToggle else null,
+                enabled = supported,
+                dark = dark,
+                colors = CouiSwitchDefaults.colors(CouiTheme.colorScheme.accent, dark),
+            )
+        },
+    ) {
+        CouiText(title, kind = CouiTextKind.ItemTitle, color = colors.title)
+    }
+}
+
+@Composable
+internal fun SwitchRow(
+    spec: RowSpec,
+    pageMasterKey: String? = null,
+    pageMasterOn: Boolean = true,
+    setPageMaster: (Boolean) -> Unit = {},
+) {
+    val colors = rememberPageColors()
+    val dark = CouiTheme.isDark
+    val customChecked = spec.checkedOf
+    val customToggle = spec.onToggle
+    if (customChecked != null && customToggle != null) {
+        CustomSwitchRow(spec, customChecked, customToggle)
+        return
+    }
     val key = spec.key ?: return
     val key2 = spec.key2
-    // 2829：系统不支持这个钩子时，整行置灰、开关点不动（用户要求：不能"不管支不支持都能开"）
+    // 系统不支持这个钩子时，整行置灰、开关点不动。
     val cap = remember(key) { Caps.capOf(key) }
     val supported = remember(key, cap) { if (cap == null) true else Caps.supported(cap) == true }
-    var checked by remember(key, key2) {
+    val lockHint = spec.lockedHint?.invoke()
+    val locked = lockHint != null
+    // 4121：必须在组合期读出 .intValue（订阅该状态）再作 remember 键——
+    // 直接把 State 对象当键是按对象同一性比较的，intValue++ 不会触发重置。
+    val gestRev = revBubGestures.intValue
+    var checked by remember(key, key2, locked, gestRev) {
         mutableStateOf(
             Cfg.getInt(key, spec.def) == 1 &&
                 (key2 == null || Cfg.getInt(key2, spec.def) == 1)
         )
     }
-    // 2830：确认中（等系统侧回读）时先别让用户再点，避免连点打架
     var busy by remember(key) { mutableStateOf(false) }
-    fun persist(next: Boolean) {
-        if (!supported) {
-            toast(CAP_NO_SUPPORT)
-            return
-        }
-        if (busy) return
-        busy = true
-        // ★ 2830：开关**不在点下去的那一刻翻**。先写盘，等系统侧确认采纳了才翻；
-        //   没采纳就不动（保持原状态），并把配置退回原值。
+    val source = remember(key) { MutableInteractionSource() }
+
+    fun doSave(next: Boolean) {
         val accepted = saveToggle(key, next) { ok ->
             busy = false
             if (ok) {
                 checked = next
-                // 第二个键静默写入（避免连弹两次 toast），第一次 save 已经 push 过一次。
                 if (key2 != null) Cfg.save(key2, next)
                 spec.afterSave?.invoke(next)
             }
         }
         if (!accepted) busy = false
     }
-    val toggle = { persist(!checked) }
-    BasicComponent(
-        title = spec.title,
-        summary = if (!supported) {
-            // 3313：C17 系统默认就是「上滑不暂停」，给一句明确的说明而不是笼统的"不支持"
+
+    fun persist(next: Boolean) {
+        if (!supported) {
+            toast(CAP_NO_SUPPORT)
+            return
+        }
+        if (locked) return
+        if (busy) return
+        busy = true
+        // 打开子开关时，如果页面总开关还关着，先把总开关打开；否则子开关写进去也被挡。
+        if (next && pageMasterKey != null && !pageMasterOn) {
+            val okMaster = saveToggle(pageMasterKey, true) { ok ->
+                if (ok) {
+                    setPageMaster(true)
+                    busy = false
+                    doSave(next)
+                } else {
+                    busy = false
+                }
+            }
+            if (!okMaster) busy = false
+            return
+        }
+        doSave(next)
+    }
+
+    val summaryText = when {
+        !supported ->
             if (key == Cfg.K_VIDEO_NO_PAUSE && Cfg.isC17()) {
                 "ColorOS 17 系统默认上滑不暂停，无需开启"
             } else {
                 CAP_NO_SUPPORT
             }
-        } else spec.summary,
-        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        endActions = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (spec.kind == RowKind.NAV_SWITCH) {
-                    Icon(
-                        MiuixIcons.ChevronForward, "打开应用名单", Modifier.size(18.dp),
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions
+        locked -> lockHint
+        else -> spec.summary
+    }
+
+    if (spec.kind == RowKind.NAV_SWITCH) {
+        // 箭头行：点整行进子页；开关单独负责自己的开与关。
+        Item(
+            onClick = {
+                if (!locked) openTarget(spec)
+            },
+            summary = summaryText?.takeIf { it.isNotBlank() }?.let { text ->
+                { ExpandableSummary(text, colors.summary) }
+            },
+            trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CouiIcon(CouiIcons.Filled.Next, colors.summary, 18.dp)
+                    CouiSwitchBase(
+                        checked = (checked && supported) || locked,
+                        onCheckedChange = { persist(it) },
+                        enabled = supported && !busy && !locked,
+                        dark = dark,
+                        colors = CouiSwitchDefaults.colors(CouiTheme.colorScheme.accent, dark),
                     )
-                    Spacer(Modifier.width(8.dp))
                 }
-                Switch(
-                    checked = checked && supported,
-                    onCheckedChange = { persist(it) },
-                    enabled = supported && !busy,
+            },
+        ) {
+            CouiText(spec.title, kind = CouiTextKind.ItemTitle, color = colors.title)
+        }
+        return
+    }
+
+    Item(
+        modifier = Modifier.toggleable(
+            value = (checked && supported) || locked,
+            interactionSource = source,
+            indication = null,
+            enabled = !locked,
+            role = Role.Switch,
+            onValueChange = { persist(it) },
+        ),
+        summary = summaryText?.takeIf { it.isNotBlank() }?.let { text ->
+            { ExpandableSummary(text, colors.summary) }
+        },
+        trailing = {
+            CouiSwitchBase(
+                checked = (checked && supported) || locked,
+                onCheckedChange = null,
+                interactionSource = source,
+                onDragCheckedChange = if (supported && !busy && !locked) ({ persist(it) }) else null,
+                enabled = supported && !busy && !locked,
+                dark = dark,
+                colors = CouiSwitchDefaults.colors(CouiTheme.colorScheme.accent, dark),
+            )
+        },
+    ) {
+        CouiText(spec.title, kind = CouiTextKind.ItemTitle, color = colors.title)
+    }
+}
+
+/**
+ * 入口行的「合一开关」：状态来自三份名单（不是单个布尔键）。
+ * 用户可能在子页里改完再返回，所以 ON_RESUME 时重新取一次，避免显示旧状态。
+ */
+@Composable
+private fun CustomSwitchRow(
+    spec: RowSpec,
+    checkedOf: () -> Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    val colors = rememberPageColors()
+    val dark = CouiTheme.isDark
+    val owner = LocalLifecycleOwner.current
+    var rev by remember { mutableIntStateOf(0) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) rev++
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    val checked = remember(rev) { checkedOf() }
+    Item(
+        onClick = { openTarget(spec) },
+        summary = spec.summary?.takeIf { it.isNotBlank() }?.let { text ->
+            { ExpandableSummary(text, colors.summary) }
+        },
+        trailing = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CouiIcon(CouiIcons.Filled.Next, colors.summary, 18.dp)
+                CouiSwitchBase(
+                    checked = checked,
+                    onCheckedChange = { on -> onToggle(on); rev++ },
+                    dark = dark,
+                    colors = CouiSwitchDefaults.colors(CouiTheme.colorScheme.accent, dark),
                 )
             }
         },
-        // Legacy: a plain row toggles; a chevron row navigates instead (the switch still toggles).
-        onClick = { if (spec.kind == RowKind.NAV_SWITCH) openTarget(spec) else toggle() },
-    )
+    ) {
+        CouiText(spec.title, kind = CouiTextKind.ItemTitle, color = colors.title)
+    }
 }
 
 @Composable
 private fun NavRow(spec: RowSpec, onClick: () -> Unit) {
-    BasicComponent(
-        title = spec.title,
-        summary = spec.summary,
-        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        endActions = {
-            Icon(
-                MiuixIcons.ChevronForward, null, Modifier.size(18.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantActions
-            )
-        },
+    val colors = rememberPageColors()
+    Item(
         onClick = onClick,
-    )
+        summary = spec.summary?.takeIf { it.isNotBlank() }?.let { text ->
+            { ExpandableSummary(text, colors.summary) }
+        },
+        trailing = { CouiIcon(CouiIcons.Filled.Next, colors.summary, 18.dp) },
+    ) {
+        CouiText(spec.title, kind = CouiTextKind.ItemTitle, color = colors.title)
+    }
 }
 
 @Composable
 private fun ActionRow(spec: RowSpec, onClick: () -> Unit) {
-    BasicComponent(
-        title = spec.title,
-        summary = spec.summary,
-        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        endActions = {
-            Icon(MiuixIcons.Basic.ArrowRight, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.primary)
-        },
+    val colors = rememberPageColors()
+    Item(
         onClick = onClick,
-    )
+        summary = spec.summary?.takeIf { it.isNotBlank() }?.let { text ->
+            { ExpandableSummary(text, colors.summary) }
+        },
+        trailing = { CouiIcon(CouiIcons.Filled.Next, colors.accent, 18.dp) },
+    ) {
+        CouiText(spec.title, kind = CouiTextKind.ItemTitle, color = colors.title)
+    }
 }
 
-/** Integer slider row: title + live value + Miuix slider with the legacy min/max/step. */
+/** 整数滑条行：标题 + 实时值 + COUI Slider（保留旧 min/max/step）。 */
 @Composable
 private fun SliderRow(spec: RowSpec) {
+    val colors = rememberPageColors()
     val key = spec.key ?: return
     // ⚠️ Cfg.getInt 只读一个字节（'0'→0，其它→1），它是布尔读取器。
     // 数值必须走 getNumber（= intOf(rawStr)），否则 100 会显示成 1。
@@ -1447,125 +2250,217 @@ private fun SliderRow(spec: RowSpec) {
         Cfg.getNumber(key, spec.sliderDefault).coerceIn(spec.min, spec.max)
     var value by remember(key) { mutableStateOf(initial.toFloat()) }
     val isEnd = spec.endLabel != null && value.toInt() >= spec.max
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = CouiPageDefaults.rowPadding, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                MiuixText(
-                    spec.title,
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Medium,
-                )
-                if (spec.summary != null) {
-                    Spacer(Modifier.height(4.dp))
-                    MiuixText(
-                        spec.summary,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
+                CouiText(spec.title, kind = CouiTextKind.ItemTitle, color = colors.title)
+                if (!spec.summary.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    ExpandableSummary(spec.summary, colors.summary)
                 }
             }
             Spacer(Modifier.width(12.dp))
             Box(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                Modifier.clip(CircleShape).background(colors.accent.copy(alpha = 0.12f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
-                MiuixText(
+                CouiText(
                     if (isEnd) spec.endLabel!! else "${value.toInt()}${spec.unit}",
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.primary,
-                    textAlign = TextAlign.End
+                    kind = CouiTextKind.ItemValue,
+                    color = colors.accent,
+                    textAlign = TextAlign.End,
                 )
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Slider(
-            value = value,
-            onValueChange = {
-                value = it
-                spec.onLive?.invoke(it.toInt())
-            },
-            valueRange = spec.min.toFloat()..spec.max.toFloat(),
-            steps = ((spec.max - spec.min) / spec.step - 1).coerceAtLeast(0),
-            onValueChangeFinished = {
-                val v = value.toInt()
-                val persistKey = spec.persistKey
-                if (persistKey != null) {
-                    val persist = v >= spec.max
-                    Cfg.save(persistKey, persist)
-                    // 常驻时把秒数收回到最大值前一档，避免下次取消常驻直接又落在端点。
-                    saveSlider(key, if (persist) (spec.max - 1) else v)
-                } else {
-                    saveSlider(key, v)
+        Spacer(Modifier.height(6.dp))
+        Box(Modifier.fillMaxWidth()) {
+            CouiSlider(
+                value = value,
+                valueRange = spec.min.toFloat()..spec.max.toFloat(),
+                steps = ((spec.max - spec.min) / spec.step - 1).coerceAtLeast(0),
+                onValueChange = {
+                    value = it
+                    spec.onLive?.invoke(it.toInt())
+                },
+                onValueChangeFinished = {
+                    val v = value.toInt()
+                    val persistKey = spec.persistKey
+                    if (persistKey != null) {
+                        val persist = v >= spec.max
+                        Cfg.save(persistKey, persist)
+                        // 常驻时把秒数收回到最大值前一档，避免下次取消常驻直接又落在端点。
+                        saveSlider(key, if (persist) (spec.max - 1) else v)
+                    } else {
+                        saveSlider(key, v)
+                    }
+                    spec.onRelease?.invoke()
+                },
+            )
+            // 默认值标记：蓝色小点叠在轨道里（拖到默认值时会覆盖在滑块下方）
+            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                val d = spec.sliderDefault
+                if (spec.max > spec.min && d in spec.min..spec.max) {
+                    val f = (d - spec.min).toFloat() / (spec.max - spec.min).toFloat()
+                    val inset = 10.dp.toPx()
+                    val x = inset + (size.width - inset * 2f) * f
+                    drawCircle(
+                        color = colors.accent.copy(alpha = 0.85f),
+                        radius = 2.4.dp.toPx(),
+                        center = androidx.compose.ui.geometry.Offset(x, size.height / 2f)
+                    )
                 }
-                spec.onRelease?.invoke()
-            },
-        )
-        Spacer(Modifier.height(4.dp))
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            MiuixText(
-                "${spec.min}${spec.unit}",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            MiuixText(
-                spec.endLabel ?: "${spec.max}${spec.unit}",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+            CouiText("${spec.min}${spec.unit}", kind = CouiTextKind.GroupFooter, color = colors.summary)
+            CouiText(spec.endLabel ?: "${spec.max}${spec.unit}", kind = CouiTextKind.GroupFooter, color = colors.summary)
         }
     }
 }
 
-/** Legacy popup picker rendered as a row with the current value + an OverlayDialog of options. */
+/** 「扇形布局」实时预览的共享状态（滑条拖动时即时更新，不落盘） */
+private object FanPrev {
+    var range by mutableStateOf(40)
+    var icon by mutableStateOf(100)
+    var scale by mutableStateOf(100)
+    var gapIn by mutableStateOf(24)
+    var gapOut by mutableStateOf(24)
+    var angle by mutableStateOf(74)
+    var dir by mutableStateOf(0)
+}
+
+/**
+ * 页顶「扇形布局」预览：三环 + 角上触发范围 + 张角/展开朝向/间距，全部随滑条实时变化。
+ * 取代旧的 FlyPrev/FlyArea 浮层（那套贴在 MainActivity 上，设置页搬到 PageActivity 后就看不到）。
+ */
+@Composable
+private fun FanPreviewCard() {
+    val colors = rememberPageColors()
+    val accent = colors.accent
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        runCatching {
+            FanPrev.range = Cfg.flyRange()
+            FanPrev.icon = Cfg.iconSize()
+            FanPrev.scale = Cfg.flyScale()
+            FanPrev.gapIn = Cfg.flyGapInPct()
+            FanPrev.gapOut = Cfg.flyGapOutPct()
+            FanPrev.angle = Cfg.flyAngleDeg()
+            FanPrev.dir = Cfg.flyDirDeg()
+        }
+    }
+    CouiCard {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(170.dp)) {
+            val w = size.width
+            val h = size.height
+            val padPx = 10.dp.toPx()
+            val cx = w - padPx
+            val cy = h - padPx
+            val baseR = minOf(w, h) * 0.60f * (FanPrev.scale / 100f)
+            val innerR = baseR * (1f - FanPrev.gapIn / 100f)
+            val outerR = baseR * (1f + FanPrev.gapOut / 100f)
+            val span = FanPrev.angle.toFloat()
+            val startA = 45f - span / 2f + FanPrev.dir
+            fun pos(r: Float, deg: Float): androidx.compose.ui.geometry.Offset {
+                val a = Math.toRadians(deg.toDouble())
+                return androidx.compose.ui.geometry.Offset(
+                    cx - (Math.cos(a) * r).toFloat(),
+                    cy - (Math.sin(a) * r).toFloat()
+                )
+            }
+            // 角上触发范围（热区）：真实菜单是按 176dp×扇区% 定半径，这里按同一比例缩到预览里
+            val rMaxDp = 176.0f * (FanPrev.scale / 100f)
+            val rangePx = baseR * (FanPrev.range.toFloat() / Math.max(1.0f, rMaxDp))
+            drawArc(
+                color = accent.copy(alpha = 0.10f),
+                startAngle = 180f, sweepAngle = 90f, useCenter = true,
+                topLeft = androidx.compose.ui.geometry.Offset(cx - rangePx, cy - rangePx),
+                size = androidx.compose.ui.geometry.Size(rangePx * 2f, rangePx * 2f)
+            )
+            // 三环（由外到内画，主环在最上）
+            fun ring(r: Float, n: Int, alpha: Float) {
+                if (r <= 1f) return
+                drawArc(
+                    color = accent.copy(alpha = 0.14f * alpha),
+                    startAngle = 180f + startA, sweepAngle = span, useCenter = false,
+                    topLeft = androidx.compose.ui.geometry.Offset(cx - r, cy - r),
+                    size = androidx.compose.ui.geometry.Size(r * 2f, r * 2f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
+                )
+                val iconBase = 10.dp.toPx() * (FanPrev.icon / 100f)
+                val rad = iconBase * (0.72f + 0.28f * (r / baseR))
+                for (j in 0 until n) {
+                    val deg = if (n <= 1) startA + span / 2f else startA + j * span / (n - 1)
+                    val p = pos(r, deg)
+                    drawCircle(color = accent.copy(alpha = 0.16f * alpha), radius = rad, center = p)
+                    drawCircle(
+                        color = accent.copy(alpha = 0.38f * alpha), radius = rad, center = p,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
+                    )
+                }
+            }
+            // 张角越小，每环能显示的图标越少（与真菜单同口径）
+            ring(outerR, Cfg.fanRingCap(2, FanPrev.angle), 0.55f)
+            ring(baseR, Cfg.fanRingCap(0, FanPrev.angle), 1.0f)
+            ring(innerR, Cfg.fanRingCap(1, FanPrev.angle), 0.7f)
+            drawCircle(accent, 3.5.dp.toPx(), androidx.compose.ui.geometry.Offset(cx, cy))
+        }
+    }
+}
+
+/** 选择行：短选项直接行内分段，长选项弹 COUI 单选弹窗。 */
 @Composable
 private fun ChoiceRow(spec: RowSpec) {
+    val colors = rememberPageColors()
     val choice = spec.choice ?: return
+    // 跟随 revBubGestures 刷新（双击关闭会联动改写本行选项）
+    var code by remember(choice, revBubGestures.intValue) { mutableStateOf(choice.current()) }
+
+    if (choice.inline) {
+        CouiSegmentedRow(
+            title = spec.title,
+            summary = spec.summary,
+            labels = choice.labels,
+            selectedIndex = choice.codes.indexOf(code).coerceAtLeast(0),
+            onSelected = { index ->
+                val next = choice.codes[index]
+                code = next
+                choice.write(next)
+            },
+        )
+        return
+    }
+
     var open by remember { mutableStateOf(false) }
-    var code by remember { mutableStateOf(choice.current()) }
-    BasicComponent(
-        title = spec.title,
-        summary = spec.summary,
-        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        endActions = {
-            // 与「日志级别」卡片一致：只显示当前值，不画右侧箭头。
-            MiuixText(
-                choice.display(code),
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.primary,
-                textAlign = TextAlign.End
-            )
-        },
+    Item(
         onClick = { open = true },
-    )
-    ModuleOverlayDialog(
-        show = open,
-        title = spec.title,
-        summary = spec.summary,
-        onDismissRequest = { open = false },
+        summary = spec.summary?.takeIf { it.isNotBlank() }?.let { text ->
+            { ExpandableSummary(text, colors.summary) }
+        },
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            choice.labels.forEachIndexed { index, label ->
-                BasicComponent(
-                    title = label,
-                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    endActions = {
-                        RadioButton(selected = code == choice.codes[index], onClick = {
-                            code = choice.codes[index]
-                            choice.write(code)
-                            open = false
-                        })
-                    },
-                    onClick = {
-                        code = choice.codes[index]
-                        choice.write(code)
-                        open = false
-                    },
-                )
-            }
+        // 当前值跟标题同一行（不再作为 trailing 垂直居中，说明文字会把行撑高）
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            CouiText(
+                spec.title,
+                modifier = Modifier.weight(1f),
+                kind = CouiTextKind.ItemTitle,
+                color = colors.title,
+            )
+            Spacer(Modifier.width(8.dp))
+            ValueWithPopup(choice.display(code), colors.accent)
         }
     }
+    ChoiceDialog(
+        show = open,
+        title = spec.title,
+        labels = choice.labels,
+        codes = choice.codes,
+        current = code,
+        enabledOf = { choice.disabledHint(it) },
+        onPick = { picked ->
+            code = picked
+            choice.write(picked)
+            open = false
+        },
+        onDismiss = { open = false },
+    )
 }
-

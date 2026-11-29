@@ -3,7 +3,12 @@ package com.oupao.wiz
 import android.content.Intent
 
 /**
- * 更早的接管点：`ActivityStartController.startActivityInPackage`。
+ * 名称：更早的接管点（ActivityStartController.startActivityInPackage）
+ *
+ * 进程/调用方：system_server
+ * 关键点：这里能拿到真实 Intent 与 callingPackage，取消发生在排布 task 之前，
+ *   比在 startActivityInner 接管更快（微信打开不再慢）；判据与 shouldTake 一致，
+ *   fire 失败就不取消、原启动照常。
  *
  * ## 为什么要有它（微信为什么慢）
  *

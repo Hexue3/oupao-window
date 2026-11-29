@@ -5,6 +5,8 @@ import android.util.Log
 /**
  * 多任务界面里隐藏「迷你窗应用」（FlymeUI 页 → `oupao_recents_hide_freeform`）。
  *
+ * 进程/调用方：Launcher（Quickstep）进程，由 [Boot.installLauncher] 挂载。
+ *
  * ## 做法（本模块自己的实现）
  * 多任务列表是桌面（Quickstep）自己拼的，最终每条记录都要过一遍它自己的过滤器
  * `OplusRecentTasksFilter.filterTaskInfo(...)`（返回 true = 这条不要）。
@@ -22,7 +24,7 @@ import android.util.Log
  * 旧实现用 `state != 0`，把正常小窗（1）也当成小窗隐藏了 → 用户关掉小窗后
  * 在多任务里看不到刚用过的应用。现在只认 2/5/8。
  *
- * ## 本机（C16 / ColorOS 16）反编译核对过的接口
+ * ## 本机（C16 / ColorOS 16）已核对的接口
  * ```
  * com.oplus.quickstep.data.OplusRecentTasksFilter
  *     filterTaskInfo(int, int, GroupedTaskInfo, ArrayList<String>) : boolean   // true = 过滤掉
@@ -238,7 +240,10 @@ internal object RecentsHide {
         }.getOrNull()
         // C17 17.5.5：过滤器被 R8 混淆成 `jn7`（日志 tag 仍是 OplusRecentTasksFilter）；
         // 17.3.12 是 `ko.a`。C16 用未混淆的类名。
-        val candidates = if (c17) arrayOf("jn7", "ko.a") else FILTER_CANDIDATES
+        // 3852：本机 launcher 17.5.5 的实际过滤器是 `tm7`（classes2.dex：
+        //   (IILcom/android/wm/shell/shared/GroupedTaskInfo;Ljava/util/ArrayList;)Z），
+        //   而代码里写的是 jn7 / ko.a —— 两个都找不到，所以 cap_recents 一直是 0、隐藏迷你窗失效。
+        val candidates = if (c17) arrayOf("tm7", "jn7", "ko.a") else FILTER_CANDIDATES
         val found = candidates.map { it to runCatching { Rt.cls(cl, it) }.getOrNull() }
         dbg(
             "install: c17=" + c17 +

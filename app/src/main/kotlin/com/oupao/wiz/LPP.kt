@@ -1,7 +1,11 @@
 package com.oupao.wiz
 
 /**
- * 包加载参数。对应原 smali 的 com.oupao.wiz.LPP。
+ * 名称：LPP —— 一次包加载回调的参数载体（包名 / ClassLoader / 进程名）
+ *
+ * 进程/调用方：所有被 hook 的进程（由 XInit 构造后交给 Module）
+ * 关键点：processName 是去重与进程判别的关键（同一 "android" 包会在多个进程回调）；
+ *         findClass 失败必须返回 null 而不是抛异常，上层大量依赖这一点做降级。
  */
 class LPP {
 

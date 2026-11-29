@@ -3,7 +3,11 @@ package com.oupao.wiz
 import android.content.Intent
 
 /**
- * 诊断用钩子（**只记录、不接管**）：抓「任何一次 Activity 启动」。
+ * 名称：启动路径诊断钩子（只记录、不接管）
+ *
+ * 进程/调用方：system_server
+ * 关键点：抓「任何一次 Activity 启动」以便定位绕开公开入口的启动来源；
+ *   默认关闭——取调用栈很贵且日志写文件，放在启动热路径上会明显拖慢跳转。
  *
  * 为什么需要它：微信「用浏览器打开」实测不进 ATMS 的任何一个 `startActivity*` 入口
  * （`XZdiag`/`XZmiss`/`XZpath` 全无记录，而 QQ 走同一场景却能进）。

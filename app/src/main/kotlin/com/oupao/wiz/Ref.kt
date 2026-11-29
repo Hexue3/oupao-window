@@ -6,7 +6,7 @@ import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 反射工具（带缓存）。对应原 smali 的 com.oupao.wiz.Ref。
+ * 反射工具（带缓存）。对应 Ref。
  *
  * 这是整个模块调用 SystemUI / ColorOS 私有 API 的地基。
  * hook 回调里高频走这些路径，所以做了三层缓存：

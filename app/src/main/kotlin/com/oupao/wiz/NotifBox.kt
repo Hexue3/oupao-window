@@ -661,7 +661,7 @@ object NotifBox {
             val target = rebuildTarget ?: return@runCatching false
             m.isAccessible = true
             // rebuildListIfBefore 只要 int（0 = 不管当前处于哪一步都排一次重建）
-            if (rebuildKind == 2) m.invoke(target, Integer.valueOf(0))
+            if (rebuildKind == 2) m.invoke(target, java.lang.Integer.valueOf(0))
             else m.invoke(target, reason)
             true
         }.getOrElse {

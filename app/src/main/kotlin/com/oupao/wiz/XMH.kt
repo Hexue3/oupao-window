@@ -5,8 +5,8 @@ import io.github.libxposed.api.XposedInterface
 /**
  * Hook 回调基类。
  *
- * 原 smali 里为了避开手写匿名内部类，用 Hook(mode) 整数魔法号 + Hooks.dispatch 集中 switch 分发。
- * 迁移到 Kotlin 后推荐直接用 lambda（见 [XBridge.hook]），魔法号方案仅作兼容保留。
+ * 早期实现为了避开手写匿名内部类，用 Hook(mode) 整数魔法号 + Hooks.dispatch 集中 switch 分发。
+ * 现在推荐直接用 lambda（见 [XBridge.hook]），魔法号方案仅作兼容保留。
  */
 open class XMH {
 

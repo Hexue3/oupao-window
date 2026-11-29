@@ -43,6 +43,10 @@ object FlyGate {
     @Volatile
     private var gateDown = -1L
 
+    /** 3840：本次手势是否已经确认是拖动（决定 UP 要不要一起丢） */
+    @Volatile
+    private var grabbed = false
+
     @Volatile
     private var startX = 0f
 
@@ -57,17 +61,22 @@ object FlyGate {
         //   3360~3363 那套「DEX 反查混淆类 + 丢掉/冻结 MOVE」在 C17 新桌面上会 ANR：
         //     `[Gesture Monitor] swipe-up is not responding ... action=MOVE`
         //     → am_kill launcher（表现为桌面重启、引索条连带重启、点击失效）。
-        //   根因是那些消费者要成对 finish 事件，任何吞/改事件的做法都会让前一条永远没人 finish。
-        //   所以这里只保留 3359 及以前验证过的路径：老桌面（有 OplusBaseTouchInteractionService）才有闸门；
-        //   新版桌面找不到该类 = 不装闸门（穿透问题留待以后用"不改事件"的方案解决）。
+        //   根因：吞/冻结事件的写法会让消费者永远没人 finish。
+        //   3799：仍然保留 3359 的"只丢 MOVE"语义，但不再因固定类名缺失就整段放弃，
+        //   改成按行为锚点反查混淆类（见 installMonitorProbe）：语义不变，只是能装上。
         val cls = runCatching {
             Class.forName("com.android.quickstep.OplusBaseTouchInteractionService", false, loader)
         }.getOrNull()
-        if (cls == null) {
-            log("找不到 OplusBaseTouchInteractionService，跳过")
-            return false
-        }
         var ok = 0
+        if (cls == null) {
+            // ★ 3799：新桌面（launcher 17.5.5 / C17 17.0.1.201）把该类 R8 混淆成 `Lq97;`，
+            //   APK 里已经没有 `Lcom/android/quickstep/OplusBaseTouchInteractionService;`
+            //   描述符（只剩裸字符串），Class.forName 必然失败。
+            //   旧逻辑在这里 return false → 闸门一个都不装 → 底角斜滑呼出菜单时上滑照常成立。
+            //   现在改挂 monitorGestureInput 这个"行为锚点"反查输入入口（见 installMonitorProbe）。
+            runCatching { if (installMonitorProbe(loader)) ok++ }
+                .onFailure { log("安装反查探针失败 " + it) }
+        }
         // 1)+2) 手势闸门：**按"方法形状"扫，不写死名字**
         //   2832：另一个用户（Android 17 / ColorOS 新版本）上实测到这里两个钩子**一个都没挂上**
         //   （他的 LSPosed 模块日志里只有 Launcher.onCreate / onStateSetEnd / WebView.loadUrl，
@@ -77,8 +86,10 @@ object FlyGate {
         //   → 新版本把入口改名成 onInputEvent（参数也可能换成 InputEvent）。
         //   所以这里改成：沿继承链扫所有「单参数、能把 MotionEvent 传进去」的输入入口，
         //   名字命中白名单/形如 onXxxInputEvent 的，全部挂上（多挂一个只是多重丢 MOVE，无害）。
-        runCatching { ok += installGestureHooks(cls) }
-            .onFailure { log("安装手势闸门失败 " + it) }
+        if (cls != null) {
+            runCatching { ok += installGestureHooks(cls) }
+                .onFailure { log("安装手势闸门失败 " + it) }
+        }
         // 3) 2834：**桌面自己**那条触摸链也要闸住。
         //   用户实测：在 App 里呼出菜单不再穿透了，但**在桌面上**斜滑呼出时，上滑手势
         //   照样穿透（桌面打开了应用抽屉）。原因是桌面在前台时，那条手势根本不经过
@@ -93,6 +104,110 @@ object FlyGate {
         done = ok > 0
         log("FlyGate hooks=" + ok)
         return done
+    }
+
+    /**
+     * 3799：新桌面（OplusLauncher 17.5.5 / C17 17.0.1.201）把
+     * `com.android.quickstep.OplusBaseTouchInteractionService` R8 混淆成 `Lq97;`，
+     * APK 里已没有该类描述符（只剩裸字符串），Class.forName 必然失败。
+     *
+     * 这里不再猜类名，改用行为锚点：
+     *   1. `Lq97;.n()` 里有一条
+     *      `InputManagerGlobal.getInstance().monitorGestureInput("swipe-up", 0)`；
+     *   2. 在 launcher 进程挂住这个框架方法，name == "swipe-up" 时从调用栈取
+     *      InputManagerGlobal 的下一帧 —— 那就是混淆后的 Quickstep 输入服务；
+     *   3. 沿它的继承链按形状扫输入入口（单参 android.view.InputEvent、返回 void），
+     *      挂现有的 [Stream]：DOWN 放行，越过 slop 的 MOVE 丢弃。
+     *
+     * 安全性：实测 `Lq97;.A(InputEvent)` 由 `Lyt4;.onInputEvent(InputEvent)` 调用，
+     * A 自己不做 finishInputEvent（结算在外层接收器），所以 returnEarly 不会重现
+     * 3360~3363 的 `swipe-up is not responding`。
+     */
+    private fun installMonitorProbe(loader: ClassLoader?): Boolean {
+        val c = runCatching { Class.forName("android.hardware.input.InputManagerGlobal") }.getOrNull()
+        if (c == null) {
+            log("反查入口: 没有 InputManagerGlobal")
+            return false
+        }
+        val m = runCatching {
+            c.getMethod("monitorGestureInput", java.lang.String::class.java, java.lang.Integer.TYPE)
+        }.getOrNull() ?: runCatching {
+            c.getDeclaredMethod("monitorGestureInput", java.lang.String::class.java, java.lang.Integer.TYPE)
+                .apply { isAccessible = true }
+        }.getOrNull()
+        if (m == null) {
+            log("反查入口: 没有 monitorGestureInput")
+            return false
+        }
+        val ok = runCatching { XBridge.hookMethod(m, MonitorSink(loader)) != null }.getOrDefault(false)
+        log("反查入口 monitorGestureInput -> " + ok)
+        return ok
+    }
+
+    /** 从 monitor 创建点的调用栈里找带输入入口的类（混淆后类名不可猜，只能按形状找） */
+    private fun installFromStack(names: List<String>, loader: ClassLoader?) {
+        if (entryInstalled) return
+        val tried = StringBuilder()
+        for (cn in names) {
+            if (isFrameworkClass(cn)) continue
+            val cls = runCatching {
+                Class.forName(cn, false, loader ?: FlyGate::class.java.classLoader)
+            }.getOrNull()
+            if (cls == null) {
+                tried.append(cn).append("? ")
+                continue
+            }
+            tried.append(cn).append(' ')
+            if (!hasInputEntry(cls)) continue
+            entryInstalled = true
+            val n = runCatching { installGestureHooks(cls) }.getOrDefault(0)
+            hooks = n
+            log("反查入口 class=" + cn + " hooks=" + n)
+            return
+        }
+        log("反查入口: 栈里没有输入入口，候选=" + tried)
+    }
+
+    /** 继承链上有没有「单参 InputEvent、返回 void、非框架类」的方法 */
+    private fun hasInputEntry(start: Class<*>): Boolean {
+        var c: Class<*>? = start
+        var d = 0
+        while (c != null && c != Any::class.java && d < 12) {
+            if (!isFrameworkClass(c.name)) {
+                for (m in runCatching { c.declaredMethods }.getOrDefault(emptyArray())) {
+                    if (m.parameterTypes.size != 1) continue
+                    if (m.parameterTypes[0].name != "android.view.InputEvent") continue
+                    if (m.returnType != java.lang.Void.TYPE) continue
+                    return true
+                }
+            }
+            c = c.superclass
+            d++
+        }
+        return false
+    }
+
+    /** 反查时要跳过的框架/框架代理类 */
+    private fun isFrameworkClass(n: String): Boolean =
+        n.startsWith("android.") || n.startsWith("androidx.") ||
+            n.startsWith("java.") || n.startsWith("kotlin.") ||
+            n.startsWith("dalvik.") || n.startsWith("libcore.") ||
+            n.startsWith("com.android.internal.") ||
+            n.startsWith("io.github.libxposed.") ||
+            n.startsWith("org.lsposed.") || n.startsWith("de.robv.") ||
+            n.startsWith("top.canyie.") ||
+            n.startsWith("com.oupao.wiz.")
+
+    /** 3799：swipe-up 的 monitor 创建点；栈必须在这里同步取，post 出去就只剩 VMStack 了 */
+    private class MonitorSink(private val loader: ClassLoader?) : XMH() {
+        override fun beforeHookedMethod(param: XMP) {
+            try {
+                if ((param.args.getOrNull(0) as? String) != "swipe-up") return
+                val names = Thread.currentThread().stackTrace.map { it.className }.distinct()
+                H.post { runCatching { installFromStack(names, loader) } }
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     /**
@@ -249,6 +364,10 @@ object FlyGate {
     /** 已装上的钩子数（给能力位用） */
     @Volatile
     private var hooks = 0
+
+    /** 3799：新桌面反查路径是否已经装过输入入口（避免重复挂） */
+    @Volatile
+    private var entryInstalled = false
 
     /** 上报能力位时用的 Context：优先桌面自己的（写成 "android" 包名会被属主校验拒） */
     @JvmStatic
@@ -496,6 +615,10 @@ object FlyGate {
                 val ev = param.args.getOrNull(0) as? MotionEvent ?: return
                 // 2835：自己「点击重放」注入的事件一律放行，否则角落点击会被自己丢掉变死区
                 if (com.oupao.wiz.IdxTouch.injectingNow()) return
+                // 3839：注入事件（deviceId=0）一律放行——这是 FlyZone 补发的点击
+                if (ev.deviceId == 0) return
+                // 3839：输入法打开时不要摘流，否则键盘最下排那几个键会变死键
+                if ("1" == com.oupao.wiz.FlyState.raw("sys.oupao.ime").trim()) return
                 val ctx = param.thisObject as? Context
                 // 2833：兜底挂上的方法里，返回 boolean 的那个很可能就是「能不能响应手势」，
                 //   菜单展开时直接返回 false，把这条手势链彻底掐掉。
@@ -511,17 +634,24 @@ object FlyGate {
                         startX = ev.rawX
                         startY = ev.rawY
                         gateDown = if (inZone(ev.rawX, ev.rawY, ctx)) ev.downTime else -1L
+                        if (gateDown >= 0L && desktopFg) param.returnEarly = true
+                        // 3840：应用里 DOWN 放行（否则桌面 consumer 不建、点击没人转交）；
+                        //   等 MOVE 确认是拖动后，再把 MOVE 和这一次 UP 一起丢掉。
+                        // 3849：**桌面上必须丢 DOWN** —— 桌面 consumer 建起来后，手指停在原地不动
+                        //   会被它判成长按，过一会儿就拉出多任务（用户实测）。桌面角落没有图标，
+                        //   丢掉这一下不影响点击。
+
                         // 2835：热区起手时 **DOWN 也一起丢**。
                         //   只丢 MOVE 的话，桌面收到的是「按下 + 一直不动」——
                         //   在桌面上这正好是**长按**：文件夹会进编辑态、底部按住一会会进多任务。
                         //   （用户实测：菜单滑出来后不松手等一会，就进多任务/文件夹编辑。）
                         //   整条流都不给桌面，它的手势链和长按判定就都不会启动。
-                        if ((dropDown || desktopFg) && gateDown >= 0L) {
-                            param.returnEarly = true
-                        }
-                        logOnce("down x=" + ev.rawX.toInt() + " y=" + ev.rawY.toInt() +
-                            " gate=" + (gateDown >= 0L) + " fg=" + desktopFg
-                                + if ((dropDown || desktopFg) && gateDown >= 0L) " drop" else "")
+                        // 3825：热区上移到手势条以上后，不再丢 DOWN。
+                        //   TIS 只管手势条那条带子，热区已经不在它的地盘里；点击交给应用原生处理。
+                        log("down x=" + ev.rawX.toInt() + " y=" + ev.rawY.toInt() +
+                            " gate=" + (gateDown >= 0L) + " fg=" + desktopFg +
+                            " lr=" + FlyState.lr() + " r=" + FlyState.radius() +
+                                if ((dropDown || desktopFg) && gateDown >= 0L) " drop" else "")
                         // 3463：候选 = **底部条起手**（y ≥ H-150）。
                         //   不再要求"在角落热区外"——热区是半径 560 的圆，左右两个圆几乎
                         //   把 1216 宽的底边盖满（只剩 x∈(560,656) 一条缝），那条判据实际上
@@ -533,16 +663,25 @@ object FlyGate {
                         val sw = dmr?.widthPixels ?: 0
                         awayDownY = ev.rawY
                         awayDownTime = ev.downTime
-                        awayCand = (sh > 0) && (sw > 0) && (ev.rawY >= (sh - 150))
+                        // 3792：热区手势（gateDown>=0）就是要呼出扇形菜单的那一下，**不算"离开"**。
+                        //   以前底角呼出也会写 oupao_away_at（日志 `away 上滑 dy=633`），
+                        //   菜单刚出来就被自己的离开时间戳收掉/状态错乱。
+                        awayCand = (sh > 0) && (sw > 0) && (ev.rawY >= (sh - 150)) && (gateDown < 0L)
                     }
                     MotionEvent.ACTION_MOVE -> {
                         if (gateDown < 0L || ev.downTime != gateDown) return
-                        val slop = slopOf(ctx)
+                        // 3828：**不再丢事件**，改成 Free / FreeShift 那一套——位移 ≥3dp 时
+                        //   从桌面自己的 InputMonitor 上 pilferPointers()，把这条流抢过来。
+                        //   前 3dp（≈10px）仍归应用，肉眼看不出来；之后应用一个事件都收不到。
+                        //   好处：TIS 的点击转交逻辑完全不受影响，不需要我们自己补发点击。
+                        val dp = ctx?.resources?.displayMetrics?.density ?: 1f
                         val dx = ev.rawX - startX
                         val dy = ev.rawY - startY
-                        if (dx * dx + dy * dy > slop * slop) {
-                            // 越过 slop 的 MOVE 一律不发 → 桌面认为"没上滑"，不会回桌面也不会拖前台
+                        val th = 3f * dp
+                        if (dx * dx + dy * dy >= th * th) {
+                            grabbed = true
                             param.returnEarly = true
+                            log("MOVE drop dx=" + dx.toInt() + " dy=" + dy.toInt())
                         }
                     }
                     MotionEvent.ACTION_UP -> {
@@ -564,14 +703,17 @@ object FlyGate {
                             }
                         }
                         if (gateDown >= 0L && ev.downTime == gateDown) {
+                            // 3840：只要是拖动，这一次 UP 也丢掉 —— 桌面只看到「按下 + 一直不动」，
+                            //   上滑手势不成立；纯点击（没有抓取）时 UP 照常放行，桌面正常转交点击。
+                            if (grabbed) param.returnEarly = true
                             gateDown = -1L
-                            // 菜单已经被呼出：这一下别再变成对前台 App 的点击
-                            if (FlyState.open()) param.returnEarly = true
+                            grabbed = false
                         }
                     }
                     MotionEvent.ACTION_CANCEL -> {
                         awayCand = false
                         gateDown = -1L
+                        grabbed = false
                     }
                 }
             } catch (_: Throwable) {

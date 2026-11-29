@@ -4,7 +4,7 @@ import android.content.Context
 import java.lang.reflect.Method
 
 /**
- * 反射门面 + 命中统计。对应原 smali 的 com.oupao.wiz.Rt。
+ * 反射门面 + 命中统计。对应 Rt。
  *
  * 多数方法直接转发到 [Ref]，额外记录 hit/miss。
  * 排查 SystemUI 版本差异时，看 miss 计数比翻日志快得多。

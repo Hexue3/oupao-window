@@ -1,11 +1,11 @@
 package com.oupao.wiz
 
 /**
- * 包加载分发。对应原 smali 的 com.oupao.wiz.Module。
+ * 名称：Module —— 包加载分发的汇总点
  *
- * 所有被 hook 的进程最终都汇聚到这里：
- *   Boot.dispatch(lp)  —— 按包名分发到各功能模块的 hook 安装
- *   Web.tryHook(...)   —— 浏览器侧（via / heytap）单独处理
+ * 进程/调用方：所有被 hook 的进程（由 XInit.dispatch 调用）
+ * 关键点：Boot.dispatch 按包名装各功能 hook，Web.tryHook 单独处理浏览器（via/heytap）；
+ *         整段包在 try 里 —— 任何一个模块装钩子失败都不能拖垮所在进程。
  */
 class Module {
 

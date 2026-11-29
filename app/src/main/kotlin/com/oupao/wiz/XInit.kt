@@ -5,12 +5,12 @@ import io.github.libxposed.api.XposedModuleInterface
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 模块入口。对应原 smali 的 com.oupao.wiz.XInit。
- * 注册于 META-INF/xposed/java_init.list。
+ * 名称：XInit —— 模块入口（框架回调 → 按进程分发到 Module）
  *
- * 注意：用 libxposed API 102 的**无参构造**（已由原 dex 字节码
- * `invoke-direct XposedModule;-><init>()V` 确认），不要写成
- * (XposedInterface, ModuleLoadedParam) 形式。
+ * 进程/调用方：所有进程（注册于 META-INF/xposed/java_init.list，由框架实例化）
+ * 关键点：必须用框架 API 102 的无参构造；去重键是「包名@进程名」——
+ *         同一个 "android" 包会在 systemui/system_server 等多个进程回调，只按包名会漏装；
+ *         模块自己（com.oupao.wiz）在作用域里时只接配置，绝不装功能钩子（会拦自己的 AMS/窗口调用）。
  */
 class XInit : XposedModule() {
 
@@ -25,12 +25,9 @@ class XInit : XposedModule() {
         /**
          * 统一分发入口：包名 + ClassLoader → Module.handleLoadPackage。
          * launcher 例外，允许重复（原实现行为）。
-         */
-        /**
-         * 1820fix: 去重键必须带进程名。
-         * 原来只用 pkg 做键，而 LSPosed 会在**每个**进程回调 scope 里的 "android" 包，
-         * 于是 systemui 进程先占了这个键，system_server 进程再进来就被判成"重复"直接跳过
-         * → system_server 里一个钩子都没装 → 模块表现为"完全不生效"。
+         *
+         * 去重键必须带进程名：LSPosed 会在每个进程回调 scope 里的 "android" 包，
+         * 只用 pkg 做键时 systemui 先占位、system_server 再进来就被跳过 → 模块完全不生效。
          */
         @JvmStatic
         fun dispatch(pkg: String, loader: ClassLoader?, proc: String = ""): Boolean {
@@ -58,7 +55,7 @@ class XInit : XposedModule() {
         runCatching {
             XBridge.attach(this)
             SLog.i("XInit: onModuleLoaded proc=${param.processName}")
-            // 3145：配置权威源 —— LSPosed 远程 SharedPreferences（读 App 那份 oupao_cfg.xml）
+            // 配置权威源：框架的远程 SharedPreferences（读 App 那份 oupao_cfg.xml）
             Cfg.attachRemote(this)
         }
     }
@@ -79,9 +76,8 @@ class XInit : XposedModule() {
             return
         }
         if (loader != null) {
-            // 3146：模块**自己**也在作用域里（LSPosed 靠这个把 service binder / 远程 prefs
-            // 送进 App 进程）。这里只接配置，绝不能把功能钩子装进自己：
-            // 那些 hook 会拦自己的 AMS/窗口调用，UI 直接崩。
+            // 模块自己也在作用域里（框架靠这个把 service binder / 远程 prefs 送进 App 进程）。
+            // 这里只接配置，绝不能把功能钩子装进自己：那些 hook 会拦自己的 AMS/窗口调用，UI 直接崩。
             if (pkg == "com.oupao.wiz") {
                 Cfg.attachRemote(this)
                 return
@@ -119,7 +115,7 @@ class XInit : XposedModule() {
             XBridge.attach(this)
             // 3145：system_server 侧同样接上远程 prefs（onModuleLoaded 若已接过，这里直接返回）
             Cfg.attachRemote(this)
-            // 1820fix: system_server 必须无条件装 —— 先把 "android" 的去重标记清掉，
+            // system_server 必须无条件装 —— 先把 "android" 的去重标记清掉，
             // 否则同进程里 onPackageLoaded 先回调过 android 时会被判成重复而跳过。
             fired.remove("android@")
             dispatch("android", param.classLoader, "system")

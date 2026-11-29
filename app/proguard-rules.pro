@@ -27,7 +27,7 @@
 -renamesourcefileattribute SourceFile
 
 # ---- 本模块自身的代码全部保留 ----
-# 体积来自 Compose/Miuix 依赖（约 30MB dex），本包只有约 1MB：
+# 体积来自 Compose/COUI 依赖，本包只有约 1MB：
 # 保住 com.oupao.wiz.** 换来零行为风险，缩小的收益全在第三方库上。
 -keep class com.oupao.wiz.** { *; }
 -keep class io.github.libxposed.** { *; }

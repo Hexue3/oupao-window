@@ -1,7 +1,12 @@
 package com.oupao.wiz
 
 /**
- * 闲鱼链接定向 + 应用间跳转小窗 的 startActivity 回调。
+ * 名称：HookIdle —— startActivity 拦截回调（闲鱼链接定向 + 应用间跳转小窗）
+ *
+ * 进程/调用方：system_server（挂在 ActivityStarter/ActivityTaskManager 的 startActivity 上）
+ * 关键点：Intent/caller/resultTo/user 都按形参下标取（-1 表示运行时扫描实参）；
+ *         只有确定能接管时才 returnEarly，任何失败都必须放行原启动；
+ *         带 resultTo 的启动不能随意取消（结果回调会丢失）。
  *
  * 三件事按顺序做：
  * 1. `tb.cn` 短链首次见 → 取消原跳转，由 [Idle] 后台解析真实地址后自己发起；
@@ -96,9 +101,10 @@ class HookIdle(
             }
             // QQ 分享：注入对 JumpActivity 不生效（QQ 会再起全屏 task），直接走 startZoomWindow。
             // 有分身时第一跳先让选择器弹（take=false/clone），选完后 caller=multiapp 再走这里。
+            // 这条在 take 判定之前，必须自己看「分享至应用」开关，否则关了分享也照开小窗。
             val qqShare = CrossZoom.isQqShare(it, target)
             val fromMulti = caller == "com.oplus.multiapp" || caller == "com.coloros.multiapp"
-            if (qqShare && (fromMulti || !CrossZoom.hasClone(target))) {
+            if (qqShare && Cfg.lightShare() && (fromMulti || !CrossZoom.hasClone(target))) {
                 val ok = CrossZoom.fire(it, uidOf(param), param.thisObject, "QqShare")
                 SLog.r(
                     "XZoom",
@@ -130,20 +136,35 @@ class HookIdle(
             //   我们原来在这里 `CrossZoom.fire()` 成功 → 取消原启动 → 结果回调没人收 →
             //   MT管理器永远等不到结果 → 点了没反应（既不小窗也不全屏）。
             //   → 改成「补 zoom 参数 + 放行」：回调还在，窗口仍按小窗起。
-            if (hasResult(param) && CrossZoom.isWebLaunch(it)) {
+            //   ★ 4057：浏览器目标的网页启动例外 —— 官方分享器/文字菜单「打开」就是
+            //   android.ext.services → mark.via.Trampoline（VIEW https + resultTo），
+            //   它不是 App-Link 手接，用户要的是小窗；这里放行会把它全屏。
+            if (hasResult(param) && CrossZoom.isWebLaunch(it) &&
+                !CrossZoom.isBrowserPkg(target)
+            ) {
                 // 2946：网页/App-Link 式的 for-result 启动（如 Gemini 入口）不小窗
                 SLog.r("XZinj", "XZinj: resultTo + 网页 → 直接放行 " + caller + " -> " + target, 800L)
                 return@runCatching
             }
             val textSearch = CrossZoom.isTextSearchTarget(it, target)
+            // ★ 4057：PROCESS_TEXT 的其他选项（地图/AI/便签/翻译）也直接 fire 小窗。
+            //   实测 bundleZoom 对 BaiduMap/DeepSeek 这类目标不生效（wrote=true 仍全屏），
+            //   而文字菜单的结果回调没人用；和 textSearch 一样取消原启动、走 startZoomWindow。
+            val textOp = CrossZoom.isTextIntent(it)
             if (textSearch) {
                 SLog.r(
                     "XZoom",
                     "XZoom: 文本搜索 + resultTo → 取消原启动走小窗 " + caller + " -> " + target,
                     800L,
                 )
+            } else if (textOp && hasResult(param)) {
+                SLog.r(
+                    "XZoom",
+                    "XZoom: 文本操作 + resultTo → 取消原启动走小窗 " + caller + " -> " + target,
+                    800L,
+                )
             }
-            if (hasResult(param) && !textSearch) {
+            if (hasResult(param) && !textSearch && !textOp) {
                 // 2937（用户：微信→消息通知小窗，但要按两次返回）：
                 //   目标是**系统设置页**时，这个 resultTo 根本没人用，
                 //   但「补参数放行」会让原启动照常发生（全屏设置页），

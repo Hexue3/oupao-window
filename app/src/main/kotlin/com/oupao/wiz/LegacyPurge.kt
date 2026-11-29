@@ -3,14 +3,12 @@ package com.oupao.wiz
 import java.io.File
 
 /**
- * 3288：一次性清掉历史遗留的**已废弃配置键文件**。
+ * 名称：LegacyPurge —— 一次性清掉历史遗留的已废弃配置键文件
  *
- * 只删下面白名单里的键；活键（pins / 气泡位置 / recents / clones / 能力位 …）一律不在此列。
- * 两个目录分开处理：
- *  - `/data/system/oupao_cfg`：system_server 进程能删（目录属主 system）；
- *  - App 私有 `files/cfg`：只有 App 进程能删（SELinux 不让 root / system_server 动）。
- *
- * 幂等：各自目录写一个 marker，只跑一次。
+ * 进程/调用方：system_server + 模块App（各自清自己能写的目录）
+ * 关键点：只删下面白名单里的死键，活键（pins/气泡位置/recents/clones/能力位…）一律不动；
+ *         两个目录的属主不同（/data/system 归 system，App 私有目录只有 App 能删），所以分开跑；
+ *         各自写一个 marker，幂等，只跑一次。
  */
 object LegacyPurge {
 

@@ -1,9 +1,13 @@
 package com.oupao.wiz
 
 /**
- * 扇形菜单的**跨进程状态**——只用系统属性（`sys.` 前缀 → `system_prop`）。
+ * 名称：扇形菜单的跨进程共享状态
  *
- * 为什么不用别的通道（都实测过，记在这里免得后人再走一遍）：
+ * 进程/调用方：通用（system_server 写，SystemUI / Launcher 读）
+ * 关键点：只用系统属性（`sys.` 前缀会落到 system_prop），发布菜单开关、热区半径与侧别；
+ *   属性名必须以 `sys.` 开头，未定义名会落到 default_prop 并因权限不足写入失败。
+ *
+ * 为什么不用别的通道（都试过，记在这里免得后人再走一遍）：
  *  - `Settings.Global`：system_server 侧读写会被拒（SELinux），SystemUI 也读不稳。
  *  - `/data/system/oupao_cfg/` 目录：只有 system_server 能写，SystemUI/Launcher 读不到。
  *  - 广播：一次手势要每帧同步，延迟不可接受。

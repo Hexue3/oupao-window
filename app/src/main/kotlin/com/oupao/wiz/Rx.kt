@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * Context 获取 + 广播入口。对应原 smali 的 com.oupao.wiz.Rx。
+ * Context 获取 + 广播入口。对应 Rx。
  *
  * 模块自身进程里拿不到 SystemUI 的 Context，所以这里准备了三条兜底路径：
  *   ctxA —— ActivityThread.currentActivityThread().getSystemContext()

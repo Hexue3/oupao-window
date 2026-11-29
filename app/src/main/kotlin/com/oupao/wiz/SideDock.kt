@@ -37,18 +37,6 @@ object SideDock {
 
     const val ACTION = "com.oupao.wiz.DOCK"
 
-    /** 「翻译 / 全局翻译」代劳通道：带 extra `id`（global_translation / translation） */
-    const val ACTION_TRANS = "com.oupao.wiz.TRANS"
-
-    /** 系统侧要最近应用数据：发这个给侧边栏进程 */
-    const val ACTION_RECENTS_REQ = "com.oupao.wiz.RECENTS_REQ"
-
-    /** 侧边栏进程把最近应用回给系统侧（extra `data`：每行 `label\u0001pkg`） */
-    const val ACTION_RECENTS = "com.oupao.wiz.RECENTS"
-
-    /** 3221：导出侧边栏的工具清单（label/alias/type/iconRes）到日志，供补全面板用 */
-    const val ACTION_TOOLS_REQ = "com.oupao.wiz.TOOLS_REQ"
-
     /** 3221：按 alias 调 ROM 自己的 PageRoutUtils.startSysTool(bean) 启动工具 */
     const val ACTION_TOOLRUN = "com.oupao.wiz.TOOLRUN"
 
@@ -307,7 +295,7 @@ object SideDock {
 
                 // ===== 3201：把**边缘手势区**本身让给系统（恢复侧滑返回）=====
                 //
-                // 反编译 sidebars APK（tmp_sysapk/sb_classes.txt）看到：
+                // 侧边栏 APK 里 InputUtils.m() 的原实现是：
                 //   com.oplus.smartsidebar.utils.InputUtils.m()
                 //     → OplusGestureMonitorManager.getInstance()
                 //       .registerRegionInputEvent(observer, "sidebar", 0x10000001, [RectF(InputUtils.b)])
@@ -516,23 +504,6 @@ object SideDock {
             val r = object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
                     val act = intent?.action
-                    if (act == ACTION_TRANS) {
-                        val id = intent.getStringExtra("id") ?: "global_translation"
-                        SLog.i("SideDock: 收到翻译请求 id=" + id)
-                        trans(id)
-                        return
-                    }
-                    if (act == ACTION_RECENTS_REQ) {
-                        SLog.i("SideDock: 收到最近应用请求")
-                        dumpRecents(context)
-                        return
-                    }
-                    // 3221：工具清单 / 通用启动
-                    if (act == ACTION_TOOLS_REQ) {
-                        SLog.i("SideDock: 收到工具清单请求")
-                        dumpTools()
-                        return
-                    }
                     if (act == ACTION_TOOLRUN) {
                         val a = intent.getStringExtra("alias")
                         SLog.i("SideDock: 收到工具启动请求 alias=" + a)
@@ -555,9 +526,6 @@ object SideDock {
                 }
             }
             val f = IntentFilter(ACTION)
-            f.addAction(ACTION_TRANS)
-            f.addAction(ACTION_RECENTS_REQ)
-            f.addAction(ACTION_TOOLS_REQ)
             f.addAction(ACTION_TOOLRUN)
             f.addAction(ACTION_GATE)
             // Android 13+ 动态注册必须给 flag：2 = RECEIVER_EXPORTED（要让 adb/系统侧能发过来）
@@ -572,7 +540,7 @@ object SideDock {
                 m.invoke(c, r, f, 2) != null
             }.getOrDefault(false)
             if (ok) {
-                SLog.i("SideDock: 广播已注册 action=" + ACTION + " / " + ACTION_TRANS)
+                SLog.i("SideDock: 广播已注册 action=" + ACTION)
             } else {
                 SLog.r("SideDock", "SideDock: 广播未注册（进程内无 IActivityManager，属正常）", 5000L)
             }
@@ -580,137 +548,11 @@ object SideDock {
     }
 
     /**
-     * 把侧边栏的「最近应用」读出来，回给系统侧（MorePanel / IdxBar 用）。
-     *
-     * 数据源（反编译 `tmp_sysapk\smartsidebar.apk` 确认）：
-     * `com.oplus.smartsidebar.panelview.edgepanel.recentapp.RecentAppSource`
-     *   ├─ `mCacheRecentList`     ← 界面正在显示的那份（List，元素是最近应用 bean）
-     *   └─ `mDefaultRecentPkgList`← 兜底（包名列表）
-     *
-     * 元素类型各版本不同，所以**不假设字段名**：先试 getPackageName()/getPkgName() 等方法，
-     * 再试 packageName/componentName/pkg 等字段，拿到包名即可；
-     * 名字用 PackageManager 查（比信任 bean 里的字符串稳）。
-     * 回给系统侧的格式：每行 `label\u0001pkg`（cls 由系统侧自己解析桌面入口）。
-     */
-    @JvmStatic
-    fun dumpRecents(ctxIn: Context?) {
-        val c: Context = ctxIn ?: ctx ?: appCtx() ?: run {
-            SLog.i("SideDock: dumpRecents 拿不到 Context")
-            return
-        }
-        val max = 10
-        val sb = StringBuilder()
-        var n = 0
-        runCatching {
-            val cls = Class.forName(
-                "com.oplus.smartsidebar.panelview.edgepanel.recentapp.RecentAppSource",
-                true, c.classLoader
-            )
-            // ① 缓存列表
-            var list: List<*>? = null
-            runCatching {
-                val f = cls.getDeclaredField("mCacheRecentList")
-                f.isAccessible = true
-                list = f.get(null) as? List<*>
-            }
-            var src = "cache"
-            if (list == null || list.isEmpty()) {
-                runCatching {
-                    val f = cls.getDeclaredField("mDefaultRecentPkgList")
-                    f.isAccessible = true
-                    list = f.get(null) as? List<*>
-                }
-                src = "default"
-            }
-            val seen = HashSet<String>()
-            list?.forEach { o ->
-                if (n >= max || o == null) return@forEach
-                val pkg = findPkg(c, o) ?: return@forEach
-                if (pkg == c.packageName || pkg == "android") return@forEach
-                if (!seen.add(pkg)) return@forEach
-                val label = labelOf(c, pkg) ?: return@forEach
-                sb.append(label).append('\u0001').append(pkg).append('\n')
-                n++
-            }
-            val firstCls = list?.firstOrNull { it != null }?.javaClass?.name ?: "-"
-            SLog.i("SideDock: 最近应用 src=" + src + " n=" + n + " size=" + (list?.size ?: -1)
-                + " cls=" + firstCls)
-        }.onFailure { SLog.e("SideDock: 读最近应用失败", it) }
-
-        runCatching {
-            val out = Intent(ACTION_RECENTS)
-            out.putExtra("data", sb.toString())
-            c.sendBroadcast(out)
-            SLog.i("SideDock: 已回最近应用 len=" + sb.length)
-        }.onFailure { SLog.e("SideDock: 回最近应用失败", it) }
-    }
-
-    /**
-     * 通用「找包名」：不管 bean 长什么样，把它身上的字符串/ComponentName/Intent
-     * 全部掏出来（含嵌套对象，最多两层），**用 PackageManager 验证**哪个是已安装的包。
-     *
-     * 为什么这么写：2326 版第一次试 `getPackageName()` 一律失败（日志
-     * `最近应用 src=cache n=0 size=2` —— 有 2 个元素但抠不出包名），
-     * 说明那个 bean 的字段名跟猜的不一样；用「候选 + 验证」就不依赖字段名了。
-     */
-    private fun findPkg(c: Context, o: Any): String? {
-        val cands = ArrayList<String>()
-        collectStrings(o, 0, cands)
-        for (s in cands) {
-            if (s == c.packageName || s == "android") continue
-            if (runCatching { c.packageManager.getApplicationInfo(s, 0) }.isSuccess) return s
-        }
-        return null
-    }
-
-    private fun collectStrings(o: Any?, depth: Int, out: MutableList<String>) {
-        if (o == null || depth > 2 || out.size > 200) return
-        when (o) {
-            is String -> { if (o.contains('.')) out.add(o); return }
-            is android.content.ComponentName -> { out.add(o.packageName); return }
-            is android.content.Intent -> { o.`package`?.let { out.add(it) }; return }
-            is CharSequence -> return
-        }
-        val cl = o.javaClass
-        val pkgName = cl.name
-        if (pkgName.startsWith("java.") || pkgName.startsWith("kotlin.")) return
-        runCatching {
-            for (m in cl.methods) {
-                if (m.parameterTypes.isNotEmpty()) continue
-                val rt = m.returnType
-                if (rt != String::class.java && rt != android.content.ComponentName::class.java
-                    && rt != android.content.Intent::class.java) continue
-                runCatching { collectStrings(m.invoke(o), depth, out) }
-            }
-        }
-        runCatching {
-            var k: Class<*>? = cl
-            var guard = 0
-            while (k != null && k != Any::class.java && guard < 5) {
-                guard++
-                for (f in k.declaredFields) {
-                    if (java.lang.reflect.Modifier.isStatic(f.modifiers)) continue
-                    val t = f.type
-                    if (t != String::class.java && t != android.content.ComponentName::class.java
-                        && t != android.content.Intent::class.java && !t.name.contains("edgepanel")) continue
-                    runCatching { f.isAccessible = true; collectStrings(f.get(o), depth + 1, out) }
-                }
-                k = k.superclass
-            }
-        }
-    }
-
-    private fun labelOf(c: Context, pkg: String): String? = runCatching {
-        val pm = c.packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-    }.getOrNull()
-
-    /**
      * 「翻译 / 全局翻译」—— 必须**在本进程**发出去。
      *
      * ## 为什么不能从 system_server 发
      *
-     * 反编译侧边栏确认：`TranslationTool.handle()` 最后是
+     * 侧边栏的原实现确认：`TranslationTool.handle()` 最后是
      * `AppPlatformUtils.m(intent)` → `PageRoutUtils.startActivity(intent)`
      * （就是普通 `startActivity`，没有窗口模式的魔法）；
      * `GlobalTranslationTool.handle()` 是 `startForegroundService`。
@@ -726,40 +568,6 @@ object SideDock {
      * 反射失败再退回「本进程直接发同一套意图」。
      */
     @JvmStatic
-    fun trans(id: String) {
-        val c: Context = ctx ?: appCtx() ?: run {
-            SLog.i("SideDock: trans 拿不到 Context，放弃")
-            return
-        }
-        val clsName = if ("translation" == id)
-            "com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.models.tools.TranslationTool"
-        else
-            "com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.models.tools.GlobalTranslationTool"
-        val pkg = transPkg(c)
-        runCatching {
-            val cls = Class.forName(clsName, true, c.classLoader)
-            val tool = cls.getConstructor(Context::class.java).newInstance(c)
-            if (pkg != null) {
-                var k: Class<*>? = cls
-                while (k != null) {
-                    val f = runCatching { k!!.getDeclaredField("mValidPkg") }.getOrNull()
-                    if (f != null) {
-                        f.isAccessible = true
-                        f.set(tool, pkg)
-                        break
-                    }
-                    k = k.superclass
-                }
-            }
-            val h = cls.getMethod("handle")
-            h.isAccessible = true
-            h.invoke(tool)
-            SLog.i("SideDock: 已用侧边栏工具 " + id + " handle() pkg=" + pkg)
-            return
-        }.onFailure { SLog.e("SideDock: 调侧边栏工具失败 " + id + "，退回自己发意图", it) }
-        fallbackTrans(c, id, pkg)
-    }
-
     /** 翻译应用包名，顺序与侧边栏 `GlobalTranslationTool.checkAvailablePackage()` 一致 */
     private fun transPkg(c: Context): String? {
         for (p in arrayOf("com.oplus.translate", "com.coloros.translate", "com.coloros.ocrscanner")) {
@@ -909,33 +717,6 @@ object SideDock {
         @Suppress("UNCHECKED_CAST")
         (helper.getMethod("getAllAppListForTool").invoke(owner) as? List<Any>) ?: emptyList()
     }.getOrDefault(emptyList())
-
-    /** 把工具清单打到日志：`SideDock: TOOL alias=… label=… type=… icon=drawable/xxx` */
-    private fun dumpTools() {
-        runCatching {
-            val cl = clRef
-            val bean = Class.forName(CLS_ENTRY_BEAN, false, cl)
-            val gAlias = bean.getMethod("getAlias")
-            val gLabel = bean.getMethod("getLabel")
-            val gType = bean.getMethod("getType")
-            val gIcon = bean.getMethod("getIconRes")
-            val gCat = bean.getMethod("getCategory")
-            val list = toolBeans()
-            SLog.i("SideDock: TOOLS 共 " + list.size + " 个")
-            for (b in list) {
-                val alias = runCatching { gAlias.invoke(b) as? String }.getOrNull()
-                val label = runCatching { gLabel.invoke(b) as? String }.getOrNull()
-                val type = runCatching { gType.invoke(b)?.toString() }.getOrNull()
-                val cat = runCatching { gCat.invoke(b)?.toString() }.getOrNull()
-                val iconName = runCatching {
-                    val id = gIcon.invoke(b) as? Int ?: return@runCatching "-"
-                    ctx?.resources?.getResourceName(id) ?: "-"
-                }.getOrDefault("-")
-                SLog.i("SideDock: TOOL alias=" + alias + " label=" + label
-                        + " type=" + type + " cat=" + cat + " icon=" + iconName)
-            }
-        }.onFailure { SLog.e("SideDock: dumpTools 失败", it) }
-    }
 
     /** 按 alias 启动侧边栏自己的工具（ROM 的 PageRoutUtils.startSysTool 是静态方法） */
     private fun runTool(alias: String?) {

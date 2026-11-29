@@ -4,22 +4,16 @@ import android.content.Intent
 import android.os.Bundle
 
 /**
- * 2890：**回到「注入路线」**（= 我这边 ≤2850 的做法，也是开源那套的本质）。
+ * 名称：NotifFly —— 通知点击 → 小窗（SystemUI 侧的两条通道）
  *
- * 两类点击分开处理，谁也不抢谁：
+ * 进程/调用方：SystemUI（挂在 StatusBarNotificationActivityStarter 上）
+ * 关键点：横幅（面板已收起）走 onStartFloatWindow，保留下滑展开动画；
+ *         通知中心（面板展开）**什么都不抢**，只在 setNotificationTypeStarterLog
+ *         注入 zoom 参数到系统算好的 bundle 里 —— 抢流程一定会造成延迟和顺序反。
+ *         横幅还要「先关横幅再出小窗」，靠收起面板 + 释放 heads-up + 重放原点击实现。
  *
- * 1. **横幅（面板已完全收起）** → `onStartFloatWindow(starter,row,0f)`
- *    横幅点开的「下滑展开」动画就是这条通道自带的 transition，必须留着。
- *
- * 2. **通知中心（面板展开）** → **什么都不抢**：不打 returnEarly，让系统的点击流程原样跑
- *    （系统自己先收面板、收完启动、动画是一体的），我们只在
- *    `setNotificationTypeStarterLog(Bundle, entry)` 上把 zoom 参数**注入到系统算好的 bundle** 里，
- *    于是系统按小窗启动、顺序和动画都跟系统原生一致、也没有任何人为延时。
- *
- * 历史教训：
- *  - 2882 之后改成「抢 onNotificationClicked 再 collapse+220ms 后自己启动」→ 延迟、顺序反。
- *  - 2889 用 `addPostCollapseAction` 是照 ROM 的编排，但仍是「等面板收完才启动」→ 还是延迟。
- *  - 结论：通知中心的点击**不能抢**，只能注入。
+ * 历史教训：2882 抢 onNotificationClicked 再 collapse+延时启动 → 延迟、顺序反；
+ * 2889 用 addPostCollapseAction → 仍要等面板收完才启动。结论：通知中心的点击不能抢，只能注入。
  */
 object NotifFly {
 
@@ -99,18 +93,15 @@ object NotifFly {
                 val bundle = param.argOrNull(0) as? Bundle ?: return@runCatching
                 val pkg = pkgOfEntry(param.argOrNull(1))
                 if (pkg != null && SKIP.contains(pkg)) return@runCatching
-                // 2891：通知中心那条**剥掉系统的 remote transition**。
-                //   不剥的话就是「Activity 从全屏缩成小窗」那段扯的动画（用户 2890 反馈）。
-                //   悬浮横幅那条**不能剥** —— 下滑展开动画就是它（用户 2889 已反馈过）。
+                // 通知中心那条剥掉系统的 remote transition（否则是"Activity 从全屏缩成小窗"的动画）；
+                // 悬浮横幅那条不能剥 —— 下滑展开动画就是它。
                 val dropped = if (bannerLaunch) "-" else dropRemoteTransition(bundle)
+                // 三个键都是 ROM 小窗启动的判据：窗口模式 100、启动 flag 5、场景 1
                 bundle.putInt("extra_window_mode", 100)
                 bundle.putInt("android:activity.mZoomLaunchFlags", 5)
                 bundle.putInt("androidx.activity.LaunchScenario", 1)
-                // 2892：**把通知中心的收起提前到注入这一刻**。
-                //   剥掉 remote transition 之后，系统那段「面板收起 + 窗口一起动」的转场没了，
-                //   于是小窗先冒出来、面板才慢吞吞收（用户 2891 反馈）。
-                //   这里直接用 ROM 自己的 shadeController.collapseShade(true)（带动画）先把面板收起来，
-                //   Activity 随后才启动 → 顺序就是「先收中心、再出小窗」。
+                // 把面板收起提前到注入这一刻：剥掉 remote transition 后系统那段「面板+窗口一起动」
+                // 的转场没了，不先收就会出现"小窗先冒出来、面板才慢慢收"。
                 if (!bannerLaunch) {
                     val shade = Rt.get(param.thisObject, "shadeController")
                     if (shade != null) Rt.callLoose(shade, "collapseShade", arrayOf<Any?>(true))
@@ -207,6 +198,11 @@ object NotifFly {
     class ClickCB : XMH() {
         override fun beforeHookedMethod(param: XMP) {
             runCatching {
+                // 与 MarkCB 同一套开关：通知开关关着/方向不对/灭屏时，
+                // 横幅点击必须原样交给系统（否则「先收横幅再重放」会改变全屏打开的手感）。
+                if (!Cfg.notifFly()) return@runCatching
+                if (!orientationAllowed()) return@runCatching
+                if (Cfg.sleepingNow()) return@runCatching
                 val starter = param.thisObject ?: return@runCatching
                 val row = param.args.getOrNull(1) ?: return@runCatching
                 // 面板展开（通知中心）→ 一律不抢，交给系统原生流程 + MarkCB 注入
@@ -215,11 +211,10 @@ object NotifFly {
                     "isFullyCollapsed",
                 ) as? Boolean
                 if (collapsed != true) return@runCatching
-                // 2929（用户要求）：悬浮横幅 → 「**先关横幅**、再出小窗」。
-                //   2928 让系统自己走，结果小窗先出、横幅后收（用户反馈反了）。
-                //   所以这里自己掌控顺序：先 collapseShade 把横幅收掉，取消本次栏截，
-                //   靠延时重放原方法（横幅这时已经收完）；重放那一次不再拦截，
-                //   由 MarkCB 注入 zoom 参数，并且 bannerLaunch=false → 会剥掉 remote transition。
+                // 2929：横幅 → 「先关横幅、再出小窗」。让系统自己走会变成小窗先出、横幅后收。
+                // 这里自己掌控顺序：先 collapseShade 收面板，取消本次拦截，
+                // 靠延时重放原方法（此时横幅已收完）；重放那一次不再拦截，
+                // 由 MarkCB 注入 zoom 参数，且 bannerLaunch=false → 会剥掉 remote transition。
                 if (replaying) return@runCatching
                 val m0 = clickMethod
                 if (m0 == null) {
@@ -230,8 +225,8 @@ object NotifFly {
                     val shade = Rt.get(starter, "shadeController")
                     if (shade != null) Rt.callLoose(shade, "collapseShade", arrayOf<Any?>(true))
                 }.onFailure { SLog.e("NFly: 横幅收起失败", it) }
-                // 2930：光 collapseShade 有时只是把面板收起来，悬浮横幅本身还挂着。
-                //   再把 heads-up 直接释放掉（它自带上滑消失动画）。
+                // 光 collapseShade 有时只是把面板收起来，悬浮横幅本身还挂着；
+                // 再把 heads-up 直接释放掉（它自带上滑消失动画）。
                 val hum = findHeadsUpMgr(starter)
                 val released = releaseHeadsUp(hum)
                 if (hum != null) {
@@ -242,9 +237,8 @@ object NotifFly {
                 val entry = param.args.getOrNull(0)
                 param.returnEarly = true
                 param.result = null
-                // 2935：heads-up 已经被 releaseAllImmediately() **瞬间取消**（没有上滑动画），
-                //   所以不用再等动画：默认 **40ms** 就重放；没找到 heads-up 才退回 140ms。
-                // 2947（用户：还是有点慢）：heads-up 已被瞬间取消 → **0ms**（只走一次 post）立即重放。
+                // heads-up 已被瞬间取消（没有上滑动画）→ 默认 0ms 立即重放；
+                // 没找到 heads-up 才退回 120ms。上限 600ms 防止配置写坏导致卡死。
                 val defWait = if (released) 0L else 120L
                 val wait = runCatching {
                     (Cfg.getProp("persist.oupao.banner_delay", defWait.toString()).toLongOrNull() ?: defWait)

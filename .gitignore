@@ -13,7 +13,6 @@ local.properties
 *.apk
 *.hprof
 MIGRATION.md
-REQ-UI-miuix.md
 /*.py
 /tmp_*.txt
 /tmp_*.log

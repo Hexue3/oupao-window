@@ -71,6 +71,11 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 - 不收集、不上传任何用户数据；日志仅保存在本机 `/data/system/oupao.log`。
 - 本项目与 OPPO / ColorOS / 魅族 / Flyme 官方无任何关联。
 
+## 交流
+
+- QQ 交流群：**1106094840** —— [点击加群](https://qm.qq.com/q/G3jQiDLNmO)
+- 提交 Issue 前建议先看群公告和已有 Issue，附上模块版本（设置 → 诊断与日志 → 一键导出日志）会更方便定位。
+
 ## 许可证
 
 [GNU General Public License v3.0](LICENSE)

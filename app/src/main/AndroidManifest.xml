@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Blur itself targets API 33; MiuixShell uses a non-blurred fallback below it. -->
-    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
+    <!-- COUI 的 library minSdk 是 31，模块自己也声明 31，不再需要 overrideLibrary。 -->
     <!-- 写系统设置（原模块已有） -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <!-- 侧边栏/小窗操作的触感反馈（Fly.vib / Sug 用到 Vibrator） -->
@@ -15,6 +13,10 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- 自测通知（TestNotif）：发一条高优先级通知验证横幅屏蔽 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 4420：设置页「检查更新」访问私有仓库 Releases -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 4421：下载更新后调起系统安装器 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -99,6 +101,13 @@
             android:launchMode="singleTask"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- 子页宿主：每个设置子页一个 Activity，返回=finish，系统做可预测返回转场 -->
+        <activity
+            android:name=".PageActivity"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 
         <!-- 桌面图标入口：隐藏桌面图标时禁用这一个组件即可 -->
         <activity-alias

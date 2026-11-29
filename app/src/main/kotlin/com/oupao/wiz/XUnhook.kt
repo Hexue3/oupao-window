@@ -5,7 +5,7 @@ import io.github.libxposed.api.XposedInterface
 /**
  * Hook 句柄。
  *
- * 原 smali 的 XUnhook 是个空壳类 —— 它从未持有 libxposed 的 HookHandle，
+ * 原实现的 XUnhook 是个空壳类 —— 它从未持有 libxposed 的 HookHandle，
  * 因此 unhook() 事实上从未生效（历史遗留 bug）。Kotlin 版在此修复。
  */
 class XUnhook(private val handle: XposedInterface.HookHandle? = null) {

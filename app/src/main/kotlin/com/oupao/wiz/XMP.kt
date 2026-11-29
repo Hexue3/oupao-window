@@ -3,7 +3,7 @@ package com.oupao.wiz
 /**
  * Hook 回调参数。
  *
- * 对应原 smali 中的 com.oupao.wiz.XMP。
+ * 对应 XMP。
  * Kotlin 化改进：args 改为可空数组（原版 Object[] 无法表达"参数被置空"），
  * 并提供类型安全的取值辅助，避免在 175 个调用点里写 (Integer) param.args[2] 这类裸强转。
  */

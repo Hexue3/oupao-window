@@ -4,31 +4,27 @@ import android.content.Context
 import android.util.Log
 
 /**
- * 2829：能力检测 —— 「当前这套系统到底支不支持这个功能」。
+ * 名称：Caps —— 能力检测（当前这套系统到底支不支持某个功能）
  *
- * ## 用户诉求
- * 「开关开启时要检测系统是否支持这个钩子，不支持就显示不支持，而不是不管支不支持都能开启」
- *
- * ## 做法
- * 装钩子的进程（system_server / SystemUI / 侧边栏 / 桌面）在**装完之后**，把每个功能
- * 「真的挂上了几个 hook」写进 Settings.Global：`oupao_cap_<name>` = `1` / `0`。
- * App 侧 [supported] 读它 → 设置页那一行显示「当前系统不支持此功能」、开关置灰、点了也不给开。
+ * 进程/调用方：装钩子的进程负责上报（system_server / SystemUI / Launcher / 侧边栏），
+ *              模块App 负责读取并置灰设置页开关
+ * 关键点：上报值写 Settings.Global 的 `oupao_cap_<name>` = 1/0；
+ *         用 XBridge.hookCount 前后差值判断"这段到底挂上没有"（各 installer 失败只 return 不抛异常）；
+ *         读不到一律当作支持（返回 true），只有系统明确写过 "0" 才置灰。
  *
  * ## 为什么用 hookCount 增量而不是 try/catch
- * 各 installer 内部大量「找不到类就 SLog 一句然后 return」，**不会抛异常**，
- * 所以 catch 不到失败。而 `XBridge.hookCount` 只在真的注册了 hook 时才自增，
- * 用它前后差值判断「这一段有没有真的挂上东西」才是可信的。
+ * 各 installer 内部大量「找不到类就 SLog 一句然后 return」，不会抛异常，所以 catch 不到失败；
+ * 而 XBridge.hookCount 只在真的注册了 hook 时才自增，用它前后差值才可信。
  *
  * ## 读不到时一律放行
- * 写 Settings.Global 需要权限，某些进程（侧边栏）可能写不进去。
- * 这时 App 读回来是 null → 当作「未知」→ 开关照常可用。
- * 宁可少拦，也不要因为读不到就把好功能灰掉。
+ * 写 Settings.Global 需要权限，某些进程（侧边栏）可能写不进去。这时 App 读回来是 null →
+ * 当作「未知」→ 开关照常可用。宁可少拦，也不要因为读不到就把好功能灰掉。
  */
 object Caps {
 
     private const val TAG = "OupaoCaps"
 
-    /** 置灰那一行显示的文案（Java 侧 Ui.java 也会用） */
+    /** 置灰那一行显示的文案（设置页 Ui 也会用） */
     @JvmField
     val NO_SUPPORT = "当前系统不支持此功能"
 
@@ -63,7 +59,11 @@ object Caps {
 
     /** 重试计数（每个进程最多补 6 次），避免无限 post */
     private var retries = 0
+    /** 4059：同一时刻只排一个重试。installSystemUi 会连续 report 十几次，
+     *  原来每次都排一条，6 次配额在几毫秒内就被用完，Application 还没创建就耗尽了。 */
+    private var retryScheduled = false
 
+    /** 已成功写入过的 "name=value"，避免同一值重复写 */
     private fun reportedPassed(name: String, ok: Boolean) = sentOk.contains(name + "=" + ok)
 
     /**
@@ -114,26 +114,31 @@ object Caps {
     private fun candidates(c: Context?): List<Context> {
         val out = ArrayList<Context>()
         c?.let { out.add(it) }
-        // 3392：桌面作用域里 FlyGate 可能因为新桌面没有
-        //   OplusBaseTouchInteractionService 直接 return，launcherCtx 永远拿不到。
-        //   这时 RecentsHide 仍然装成功了，但 recents 能力位写不出去 → 设置页误报“不支持”。
-        //   ActivityThread.currentApplication() 是当前进程自己的 Application，包名/uid 正确。
-        runCatching {
+        // 桌面作用域里 FlyGate 可能因为新桌面没有 OplusBaseTouchInteractionService 直接 return，
+        // launcherCtx 永远拿不到；此时 RecentsHide 仍装成功但能力位写不出去 → 设置页误报"不支持"。
+        // ActivityThread.currentApplication() 是当前进程自己的 Application，包名/uid 正确。
+        val app = runCatching {
             val at = Class.forName("android.app.ActivityThread")
             at.getMethod("currentApplication").invoke(null) as? Context
-        }.getOrNull()?.let { out.add(it) }
+        }.getOrNull()
+        app?.let { out.add(it) }
         runCatching { Rx.ctxB() }.getOrNull()?.let { out.add(it) }      // 本进程 Application
-        runCatching { Ctx.sysUi() }.getOrNull()?.let { out.add(it) }    // SystemUI
+        // ★ 4059：Application 还没创建（SystemUI 刚加载）时 sysUi 只读 getSystemUiContext，
+        //   不拿 createPackageContext 兜底 —— 否则会重入 LoadedApk 构造，拖挂其他模块的
+        //   Application.onCreate 钩子（状态栏歌词类模块实测踩到）。
+        runCatching { Ctx.sysUi(app != null) }.getOrNull()?.let { out.add(it) } // SystemUI
         runCatching { Cfg.ctx }.getOrNull()?.let { out.add(it) }        // App 注入的
         runCatching { Cfg.sysContext() }.getOrNull()?.let { out.add(it) }
         return out.filter { runCatching { it.packageName != "android" }.getOrDefault(false) }
     }
 
     private fun scheduleRetry() {
-        if (retries >= 6) return
+        if (retryScheduled || retries >= 6) return
+        retryScheduled = true
         retries++
         runCatching {
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                retryScheduled = false
                 runCatching { flushPending(null) }
             }, 3000L)
         }
@@ -152,11 +157,10 @@ object Caps {
      */
     @JvmStatic
     fun supported(name: String): Boolean? {
-        // 3313：C17 系统默认「上滑不暂停」，这一项强制标记为不支持（设置页置灰、无法打开）
+        // C17 系统默认「上滑不暂停」，这一项强制标记为不支持（设置页置灰、无法打开）
         if (name == "video" && Cfg.isC17()) return false
-        // 3313+/3392：C17 新桌面（17.0.1.201）没有 OplusBaseTouchInteractionService，
-        //   launcher 侧能力位写不出去；但 RecentsHideC17 已实测 hooked=true。
-        //   这条能力位不能因为写不出去/旧值 0 把功能锁死。
+        // C17 新桌面（17.0.1.201）没有 OplusBaseTouchInteractionService，launcher 侧能力位写不出去；
+        // 但 RecentsHideC17 已实测 hooked=true，不能因为写不出去/旧值 0 把功能锁死。
         if (name == "recents" && Cfg.isC17()) return true
         val c = Ui.appCtx ?: Cfg.ctx ?: return true
         val v = runCatching {

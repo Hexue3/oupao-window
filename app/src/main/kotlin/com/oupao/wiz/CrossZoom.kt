@@ -354,6 +354,28 @@ object CrossZoom {
     fun zoomSupportArmed(): Boolean =
         android.os.SystemClock.uptimeMillis() - zoomArmAt <= 4000L
 
+    // ===== 2026-11-26：桌面点气泡「先全屏、再转小窗」=====
+    // Sug.Fire 在桌面刻意全屏启动后打标：2.5s 内该包的启动不再被 fire 成小窗。
+    // 日志实证（用户 4073）：Fire 全屏打开 → 微信自己起 ChattingMainUI →
+    // HookIdle fire(origin=Idle) → FlyH.go → `Fly: 全屏→小窗 走 ROM 过渡`
+    // → 用户看到全屏闪一下再变小窗。
+    @Volatile private var fullIntentPkg: String? = null
+    @Volatile private var fullIntentAt = 0L
+
+    @JvmStatic
+    fun noteIntentionalFullscreen(pkg: String?) {
+        if (pkg.isNullOrEmpty()) return
+        fullIntentPkg = pkg
+        fullIntentAt = android.os.SystemClock.uptimeMillis()
+    }
+
+    private fun intentionalFullscreen(target: String?): Boolean {
+        val p = fullIntentPkg ?: return false
+        if (target == null || target != p) return false
+        val d = android.os.SystemClock.uptimeMillis() - fullIntentAt
+        return d in 0..2500L
+    }
+
     // ===== 2979：**全局**——任何系统选择器都不接管（用户：桌面分享到 QQ 的选择器也不能小窗） =====
     //
     // 问题：只有 ATMS 层（HookIdle）能看到真正落点 `com.oplus.multiapp`；
@@ -535,6 +557,13 @@ object CrossZoom {
      * 那次同样会命中我们的钩子。不挡住会反复接管（并把顶层任务一起卷进小窗）。
      * 用 ThreadLocal：钩子可能落在不同线程。
      */
+    /**
+     * 同一小窗内换页（支付条切换支付方式）：带这个 extra 的启动**直接放行**，
+     * 不交给 [fire] 变成新的小窗。否则 FlyH.go/ZoomGate 看到已有小窗只会聚焦，
+     * 目标 Activity 根本不会被启动。
+     */
+    const val EXTRA_INPLACE = "oupao.extra_inplace"
+
     private val inZoom = ThreadLocal<Boolean>()
 
     // ===== 不可缩放页面（resizeableActivity=false）的放行窗口 =====
@@ -651,6 +680,17 @@ object CrossZoom {
         "oplus.intent.action.SCREENRECORDER",             // 屏幕录制
         "com.oplus.notificationmanager."                  // 通知设置
     )
+
+    /**
+     * 4028：目标是否属于「选择器 / 安装器」这类绝对不能小窗的包。
+     *
+     * 供 [HookStarter] 的 fileOpen 注入分支判断：QQ「用其他应用打开」在弹选择器时
+     * 也是同一条 `VIEW content://` 启动，注入小窗会让「打开方式」列表本身变成小窗
+     * （4023 踩过），所以这类目标一律不注入、不接管。
+     */
+    @JvmStatic
+    fun isChooserTarget(pkg: String?): Boolean =
+        pkg != null && (SKIP_TARGETS.contains(pkg) || pkg.contains("intentresolver"))
 
     /** 选择器类目标：必须保持全屏，不能小窗化（否则用户没法选） */
     private val SKIP_TARGETS = setOf(
@@ -823,6 +863,17 @@ object CrossZoom {
     }
 
     /**
+     * 4058：该包当前是不是前台（全屏或小窗）。
+     * 用户口径：所有 App 在全屏时点自己的选项（同包 Activity）都应正常全屏打开，
+     * 不能被选择器时间窗放行成小窗（Scene 点「耗电统计」实测）。
+     * 小窗里的同包跳转也返回 true —— 让原启动留在原 task，不会被另开一个小窗。
+     */
+    private fun foregroundApp(pkg: String): Boolean = runCatching {
+        val fg = Sug.fgPkgWin() ?: Sug.fgPkg()
+        fg == pkg
+    }.getOrDefault(false)
+
+    /**
      * 文本操作里只把「搜索 / 浏览器」类目标小窗化。
      * 翻译、词典、AI 这类可能用 setResult 回传文本的目标继续走原来的放行路径。
      */
@@ -834,10 +885,11 @@ object CrossZoom {
         return cn.contains("Search", true) || cn.contains("Browser", true)
     }
 
-    /** 分享面板转发：caller 是框架 Chooser / IntentResolver，或 Intent 本身是 SEND。 */
+    /** 分享面板转发：Intent 本身是 SEND/SEND_MULTIPLE。
+     *  ★ 3952：不再按 caller=android 判分享 —— Chooser 也转发 VIEW（用其他应用打开），
+     *    那是「应用间跳转」应归 lightJumpThird，不该被 lightShare 窜位。 */
     private fun isShareScenario(it: Intent, caller: String?): Boolean {
-        if (it.action == Intent.ACTION_SEND || it.action == Intent.ACTION_SEND_MULTIPLE) return true
-        return caller == "android" || caller == "com.android.intentresolver"
+        return it.action == Intent.ACTION_SEND || it.action == "android.intent.action.SEND_MULTIPLE"
     }
 
     @Volatile private var cloneAt = 0L
@@ -880,6 +932,9 @@ object CrossZoom {
         //   `SecurityException: Permission Denial: package=android does not belong to uid=…`
         //   → 点了什么都不打开（用户报「桌面部分插件部分位置点击打不开」）。
         if (it.hasExtra("appWidgetId")) return "appWidget"
+        // 刚由 Sug.Fire 刻意全屏启动的包：短窗口内不再 fire 成小窗，
+        // 否则 App 自己起的聊天页/二级页会把全屏 task 转成小窗（闪一下）。
+        if (intentionalFullscreen(target)) return "intentionalFull"
 
         // ★ 2968（用户要求：**在 2961 基线上只修这两个问题**，别的一概不动）
         //   ① 桌面 → Gemini 不是全屏：
@@ -892,7 +947,11 @@ object CrossZoom {
         //   补一个不依赖 resultTo 的信号：**显式指定组件的 VIEW http(s)**
         //   就是 App-Link/启动手接（如 Gemini 的 MainAssistantDeeplinkAnimated）→ 全屏；
         //   隐式的（没组件，走浏览器/选择器）保持小窗。
-        if (isWebLaunch(it) && (hasResult || (it.component != null && !isBrowserPkg(target)))) {
+        // ★ 4056：浏览器目标（http(s) VIEW / 文本搜索）不再按「网页手接」全屏。
+        //   实测官方分享器：android.ext.services → mark.via.Trampoline（VIEW https + resultTo）
+        //   被这条判成 webResult → 首个 hop 全屏，后面 Trampoline→Shell 是否小窗变成看运气。
+        //   浏览器网页本身不需要 result 回调；非浏览器的 App-Link（Gemini 等）保持全屏。
+        if (isWebLaunch(it) && !isBrowserPkg(target) && (hasResult || it.component != null)) {
             SLog.r("XZoom", "XZoom: 网页手接 → 全屏 res=" + hasResult +
                 " comp=" + it.component + " " + caller + " -> " + target, 400L)
             return "webResult"
@@ -921,7 +980,7 @@ object CrossZoom {
             //   这里只管「跨应用跳转」这一个原有功能。
             // 2934（按 2852 的做法）：
             //   2852 的 takeReason 对 SystemUI 来源**不是一律让路**，而是：
-            //     settingsZoom 开着 + （action 属于 SYSTEMUI_ACTIONS 或 target 是设置类包）→ 接管。
+            //     总开关开着 + （action 属于 SYSTEMUI_ACTIONS 或 target 是设置类包）→ 接管。
             //   我们 2882 改成了「SystemUI 一律 deferToZoomHooks」，所以磁贴只能靠 HookStarter
             //   另一套判据，两套判据一旦不一致就出现「部分磁贴不小窗」。
             if ("com.android.systemui" == caller) {
@@ -961,14 +1020,18 @@ object CrossZoom {
         //   实测：游戏跳 QQ/微信登录 → 授权回来游戏报「已取消授权」。
         //   原因和 MT定位那条一样：我们把启动取消掉自己开小窗，授权结果回不到游戏。
         //   而游戏模式下系统本身就会把登录页开成小窗，所以放行反而是对的。
+        val inGame = runCatching { Sug.isGameFg() }.getOrDefault(false)
         run {
             if ((it.flags and Intent.FLAG_ACTIVITY_FORWARD_RESULT) != 0) return "forwardResult"
-            if (runCatching { Sug.isGameFg() }.getOrDefault(false) && !Cfg.lightGame()) return "gameForeground"
+            if (inGame && !Cfg.lightGame()) return "gameForeground"
         }
 
-        // 2850：**文档/目录选择类动作不接管**。
-        //   它们是「选个位置再回去继续」的交互流程，塞进小窗会让 App 等不到结果，
+        // 2850：**文档/目录/照片选择类动作不接管**。
+        //   它们是「选个位置/选张图再回去继续」的交互流程，塞进小窗会让 App 等不到结果，
         //   用户实测表现就是「点了没反应」（QQ下载文件 → MT 管理器「定位所在位置」）。
+        // 4.0-4297：补上**系统照片选择器**（Android 14+ 用 `android.provider.action.PICK_IMAGES`，
+        //   老式相册选择用 `android.intent.action.PICK`）。用户报「谷歌点相框被小窗打开」，
+        //   就是 PICK_IMAGES 没被这条规则覆盖，选择器被当成普通跨应用跳转开成了小窗。
         run {
             val a1 = it.action ?: return@run
             if (a1 == "android.intent.action.OPEN_DOCUMENT" ||
@@ -976,6 +1039,8 @@ object CrossZoom {
                 a1 == "android.intent.action.GET_CONTENT" ||
                 a1 == "android.intent.action.CREATE_DOCUMENT" ||
                 a1 == "android.intent.action.OPEN_FILE" ||
+                a1 == "android.intent.action.PICK" ||
+                a1 == "android.provider.action.PICK_IMAGES" ||
                 a1.startsWith("android.intent.action.QUICK_VIEW")
             ) return "documentAction"
         }
@@ -1003,7 +1068,11 @@ object CrossZoom {
         if (target.isNullOrEmpty()) return "noTarget"
         // caller == target 默认不接管（保护应用内跳转）；
         // 但「选择器转发」也是这种形态（见 noteChooser），时间窗内放行。
-        if (caller == target && !withinChooserWindow()) return "sameApp"
+        // ★ 4058（用户全局口径）：只要这个包当前是**全屏前台**，同包启动一律不接管 ——
+        //   所有 App 在全屏时点自己的选项都应正常全屏打开。
+        //   实测：Scene 全屏点「耗电统计」，距文字菜单 2.4s 落在选择器时间窗里，
+        //   sameApp 被放行 → 被 HookXzTake fire 成小窗。
+        if (caller == target && (!withinChooserWindow() || foregroundApp(caller))) return "sameApp"
         // ★ 3359+：**跨应用**的文件打开（content:// / file://）不接管（取消原启动会丢 URI 授权）。
         //   同应用的 content:// 内部跳转（如日历待办卡片 → CreateEventOrTaskActivity）
         //   已经在上面返回 sameApp，不会走到这里、也不会被注入小窗参数。
@@ -1085,20 +1154,25 @@ object CrossZoom {
         val fromMultiApp = caller != null && MULTIAPP_PKGS.contains(caller)
         if (!fromMultiApp && isCloneTarget(target)) return "clone"
 
-        // ===== 轻量打开：按场景细分（默认值保持 3466 行为） =====
-        // 文本操作（翻译/搜索）：默认开
+        // ===== 轻量打开：按场景细分（**子项默认全关**，见 Cfg.lightGate 的 def=0） =====
+        // 文本操作（翻译/搜索）
         if (isTextIntent(it)) {
             return if (Cfg.lightText()) null else "textOff"
         }
-        // 跳到系统设置页：默认开（优先于分享判定）
+        // 跳到系统设置页（优先于分享判定）
         if (isSettingsLike(it, target)) {
             return if (Cfg.lightJumpSettings()) null else "settingsOff"
         }
-        // 分享面板转发：默认开
+        // 分享面板转发
         if (isShareScenario(it, caller)) {
             return if (Cfg.lightShare()) null else "shareOff"
         }
-        // 其余普通应用间跳转：默认开（保持 3466）
+        // 游戏内跳转：**独立开关**（游戏里跳活动/公告），不再额外要求「应用间跳转」。
+        // 登录/OAuth、带 resultTo 的网页手接在上面已经单独放行。
+        if (inGame) {
+            return if (Cfg.lightGame()) null else "gameOff"
+        }
+        // 其余普通应用间跳转
         return if (Cfg.lightJumpThird()) null else "thirdOff"
     }
 
@@ -1159,116 +1233,54 @@ object CrossZoom {
         sysCtx: android.content.Context? = null,
         origin: String = "-"
     ): Boolean {
+        // 支付条在同一小窗 task 里换 Activity：放行原启动，交给系统带 launchTaskId 处理。
+        if (it.getBooleanExtra(EXTRA_INPLACE, false)) {
+            return false
+        }
         // ★ 3359+：文件打开（content:// / file://）**绝不**走小窗直调 —— 会丢 URI 临时授权。
         if (isFileOpenIntent(it)) {
             SLog.r("XZoom", "XZoom: fileOpen 不接管 " + it.data, 800L)
             return false
         }
         armZoomSupport()
-        // 小窗 A 里点链接打开 B：先记住 A（以及当前其它小窗）的 taskId。
-        // B 真正出现后由 ZoomGate 收掉来源窗；B 没起来时不动 A（fail-open）。
-        val oldIds = ZoomGate.snapshotLiveTaskIds()
-        fun finishZoom(ok: Boolean): Boolean {
-            if (ok) {
-                val tp = targetPkg(it) ?: it.component?.packageName ?: it.`package`
-                ZoomGate.closeOldAfterCrossZoom(oldIds, tp, userId)
-            }
-            return ok
-        }
+        // 3883/3888 起：收旧窗交给 ZoomGate.request（FlyH.go 那条路），这里不再快照/事后收。
         val t0 = android.os.SystemClock.uptimeMillis()
         // ★ 2969：**fire 无条件打日志**。
         //   以前只在 `diagOn()` 打，结果他机日志里看不到到底是谁 fire 的。
         SLog.i("XZoom: fire origin=" + origin + " u=" + userId + " act=" + it.action +
             " comp=" + it.component + " dat=" + it.dataString?.take(70) +
             " flags=0x" + Integer.toHexString(it.flags))
+        // 3876（做减法）：**所有开窗只留一条路** —— 统一交给 FlyH.go，
+        // 它内部是 ZoomGate.request（先关旧窗 → 等消失 → 开）→ FlyH.goNow。
+        // 下面这一大段"自己拼参数直调 startZoomWindow + startViaSysContext +
+        // 客户端回退 + oldIds/closeOldAfterCrossZoom"都属于多余的兜底，
+        // 已经不可达（保留代码只为减少这次改动的风险，后续可以整段删掉）。
+        var opened = false
+        runCatching {
+            val menuTarget = targetPkg(it) ?: it.component?.packageName ?: it.`package`
+                ?: resolveTarget(sysCtx ?: runCatching { Cfg.sysContext() }.getOrNull(), it)
+            if (menuTarget != null) {
+                SLog.i("XZoom: 统一入口 FlyH.go -> " + menuTarget)
+                com.oupao.wiz.FlyH.go(it, menuTarget)
+                opened = true
+            } else {
+                SLog.i("XZoom: fire 无法解析目标包 → 放行原启动 act=" + it.action +
+                    " comp=" + it.component + " dat=" + it.dataString?.take(60))
+            }
+        }.onFailure { t -> SLog.e("XZoom: FlyH.go 失败", t) }
+        if (!opened) return false
+        // 我们自己发起的这次启动不要再被 takeReason 拦一次；
+        // inZoom 是 ThreadLocal，必须延时复位（原来复位在函数末尾，提前 return 会跳过）。
         inZoom.set(true)
-        try {
-            // ⚠️ 必须带 NEW_TASK：实测去掉后 `startZoomWindow` 建不出小窗 task，
-            // 直接退回全屏（2262 实测「变成全屏打开了」）。
-            // 虽然它会与微信 Intent 自带的 CLEAR_WHEN_TASK_RESET 叠加，
-            // 但这是能出小窗的前提，不能删。
-            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-            val opts = android.app.ActivityOptions.makeBasic()
-            opts.setLaunchDisplayId(0)
-            val b = opts.toBundle()
-            // 2851：按系统的 zoom 参数契约把参数补全。
-            //   它的注释写得很明白：**窗口模式 100 + zoomFlags 5 + LaunchScenario 1**
-            //   三项必须同时存在，任一缺失 ActivityStarter 就退回窗口模式 0（全屏）。
-            //   我们之前只有 extra_window_mode + splash 两项、且 FlyH 用的是
-            //   mZoomLaunchFlags=4 —— 这就是「部分磁贴/通知点开只能全屏」的原因。
-            b.putInt(K_WINDOW_MODE, ZOOM_MODE)                       // extra_window_mode = 100
-            b.putInt(K_WINDOWING_MODE, ZOOM_MODE)                    // android.activity.windowingMode = 100
-            b.putInt(K_ZOOM_FLAGS, ZOOM_FLAGS)                       // android:activity.mZoomLaunchFlags = 5
-            b.putInt(K_LAUNCH_SCENARIO, LAUNCH_SCENARIO)             // androidx.activity.LaunchScenario = 1
-            b.putBoolean(K_ADJUST_IME, true)                         // androidx.activity.AdjustInputMethod
-            b.putInt(K_SPLASH, 1)                                  // splashScreenStyle = 1
-            // 2858：对齐系统 zoomBundle() 的**展开方向**参数。
-            //   没有它时，系统按默认直接弹出小窗；
-            //   带上它才会走「从屏幕下方/另一侧滑开」的过渡动画。
-            //   LAUNCH_AT_RIGHT = 14（开源 系统实现.LAUNCH_AT_RIGHT）
-            b.putInt("start_zoom_at_other_side", LAUNCH_AT_RIGHT)
-
-            // 目标若是 resizeableActivity=false 的页面，先打开「可缩放」宽限窗（见 HookResizeFix）
-            noteResizeTarget(it.component?.packageName, it.component?.className)
-
-            // ★★ 不可缩放的页面（resizeableActivity=false）走「原生小窗启动」通道：
-            //    system_server 上下文直接 startActivity + ActivityOptions(windowingMode=100,
-            //    mZoomLaunchFlags=4)。这就是模块里打开小窗一直在用的写法
-            //    （FlyH.java 375-384），也是 ColorOS 自己「启动即小窗」走的那条。
-            //    实测：对这些页面 `OplusZoomWindowManagerService.startZoomWindow`
-            //    会返回 0 但最终按全屏显示（Task nonResizable），必须换这条通道。
-            if (isNonResizableTarget(it)) {
-                val ok2 = startViaSysContext(it, sysCtx)
-                if (diagOn()) {
-                    SLog.i(
-                        "XZoom: 原生小窗通道 t=${android.os.SystemClock.uptimeMillis()}" +
-                            " ok=$ok2 act=${it.action} comp=${it.component} 耗时=" +
-                            (android.os.SystemClock.uptimeMillis() - t0) + "ms"
-                    )
-                }
-                if (ok2) {
-                    return finishZoom(true)
-                }
-            }
-
-            // 直接拿 system_server 里的服务单例并**直接调它的实现**。
-            // 方法/实例都缓存，避免每次 Class.forName（热路径）。
-            if (ensureSvc(cl)) {
-                val m = svcMethod
-                val inst = svcInst
-                if (m != null && inst != null) {
-                    val r = runCatching { m.invoke(inst, it, b, userId, CALL_PKG) }
-                        .onFailure { t -> SLog.e("XZoom: 服务直调异常 cause=" + (t.cause ?: t)) }
-                        .getOrNull()
-                    val ok = (r as? Int)?.let { v -> v >= 0 } ?: false
-                    if (true) {   // 2969：不再只在 diag 打
-                        // ret 打出来（含负数/异常），用来回答「take=true 但为什么还是全屏」
-                        SLog.i("XZoom: 服务直调 origin=$origin t=${android.os.SystemClock.uptimeMillis()}" +
-                            " ret=$r u=$userId ok=$ok act=${it.action} 耗时=" +
-                            (android.os.SystemClock.uptimeMillis() - t0) + "ms")
-                    }
-                    if (ok) {
-                        return finishZoom(true)
-                    }
-                }
-            }
-
-            // 回退：客户端 OplusZoomWindowManager（跨进程，需 OPLUS_COMPONENT_SAFE，通常被拒）
-            val okFallback = runCatching {
-                val zc = Class.forName("com.oplus.zoomwindow.OplusZoomWindowManager")
-                val inst = Rt.invoke(Rt.methodByName(zc, "getInstance", 0), null, null)
-                    ?: return@runCatching false
-                val m = Rt.methodByName(zc, "startZoomWindow", 4) ?: return@runCatching false
-                val ret = runCatching { m.isAccessible = true; m.invoke(inst, it, b, userId, CALL_PKG) }
-                    .onFailure { t -> SLog.e("XZoom: 客户端调用异常 cause=" + (t.cause ?: t)) }
-                    .getOrNull()
-                (ret as? Int)?.let { v -> v >= 0 } ?: false
-            }.getOrDefault(false)
-            return finishZoom(okFallback)
-        } finally {
-            inZoom.set(false)
+        runCatching {
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                Runnable { inZoom.set(false) }, 1200L,
+            )
         }
+        return true
+        // 3876 起这一整段已删除：自建 ActivityOptions + startZoomWindow 直调、
+        // startViaSysContext、客户端回退、oldIds/closeOldAfterCrossZoom 全部不再需要，
+        // 所有开窗统一走 FlyH.go（= ZoomGate.request → 先关旧窗 → 开）。
     }
 
     /**
@@ -1331,7 +1343,7 @@ object CrossZoom {
 
     /**
      * 原生小窗启动：system_server 上下文 + `windowingMode=100` / `mZoomLaunchFlags=4`。
-     * 与 [FlyH] 打开小窗用的是同一套参数（FlyH.java 375-384）。
+     * 与 [FlyH] 打开小窗用的是同一套参数（FlyH 375-384）。
      */
     private fun startViaSysContext(it: Intent, sysCtx: android.content.Context?): Boolean =
         runCatching {

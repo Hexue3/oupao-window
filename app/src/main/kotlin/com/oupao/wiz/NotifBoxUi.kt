@@ -13,7 +13,12 @@ import android.view.ViewGroup
 import android.widget.ImageView
 
 /**
- * 「通知收纳」的界面部分（SystemUI 进程内，只做两件事：头部一个入口按钮 + 长按菜单加一项）。
+ * 名称：「通知收纳」界面 —— 通知中心头部的收纳箱入口按钮 + 通知长按菜单里的「收纳 / 移出收纳」
+ *
+ * 进程/调用方：SystemUI（模块在 SystemUI 进程内调用 [hookHeader] / [hookLongPress] 安装）
+ * 关键点：只做两件事 —— 头部一个入口按钮 + 长按菜单加一项；点入口不新建面板，
+ *         只是切换通知列表的过滤规则；入口图标逐帧镜像铃铛的可见性/透明度/位移；
+ *         长按菜单项同时落一条「包名 + 类型签名」的永久自动收纳规则。
  *
  * ## 用户定稿的交互
  * - **不另造面板**：点收纳箱入口后，直接把「未收纳的通知」过滤掉、只显示「收纳中的通知」，
@@ -122,6 +127,12 @@ object NotifBoxUi {
 
     // ---------------- 安装入口 ----------------
 
+    /**
+     * 安装头部入口：分体式 `OplusQSSimpleHeader`（onInit / onFinishInflate 两个时机都挂，
+     * 谁先 inflate 完谁生效）与一体式 `OplusQSFooterImpl`（QS footer）各挂一次。
+     *
+     * @return 成功挂上的 hook 数量（0 = 两套 header 都没找到，入口不会出现）
+     */
     fun hookHeader(cl: ClassLoader?): Int {
         hookFakeAlpha(cl)
         var n = hookPanelSignal(cl)
@@ -879,77 +890,107 @@ object NotifBoxUi {
             if (XBridge.hookMethod(setM, cb) != null) n++
         }.onFailure { SLog.e("$TAG: setItemList 兜底挂钩失败", it) }
 
-        val oc = impl?.let { runCatching { Rt.methodByName(it, "access\$onClick", 3) }.getOrNull() }
-        if (oc != null) {
-            runCatching { oc.isAccessible = true }
+        // 点击入口跨版本兼容：
+        //   C16/C17 新实现 = NotificationPopupMenuImpl.performItemAction(row, item)
+        //   旧实现       = NotificationPopupMenuImpl.access$onClick(impl, item, row)
+        // 两个都存在就都挂；命中我们的 item 时都拦下默认动作。
+        var clickHooked = false
+        val newClick = impl?.let {
+            runCatching { Rt.methodByName(it, "performItemAction", 2) }.getOrNull()
+        }
+        if (newClick != null) {
+            runCatching { newClick.isAccessible = true }
             val cb = object : XMH() {
                 override fun beforeHookedMethod(param: XMP) {
-                    val item = param.args.getOrNull(1) ?: return
-                    // 规则项优先（「以后都收纳这类」）
-                    val rule = ruleItems[item]
-                    if (rule != null) {
-                        param.setResult(null)
-                        toggleRule(rule.first, rule.second)
-                        return
-                    }
-                    val act = ourItems[item] ?: return
-                    param.setResult(null)
-                    var key = act.first
-                    var sig = itemSigs[item]
-                    // ★ 3356：不管 key 是不是延后解析，都先把被长按的 row 的 entry 拿到 ——
-                    //   `archive()` 要用它记宽松身份（pkg|id|user），这是 key 对不上时的兜底。
-                    val rowArg = param.args.getOrNull(2)
-                    val ent0 = runCatching { Rt.callNoArg(rowArg, "getEntry") }.getOrNull()
-                    if (key.isEmpty()) {
-                        // ★ C17 延后解析：`access$onClick(impl, item, row)` 的第 3 个参数就是被长按的 row
-                        val rr = rowArg
-                        val ent = ent0
-                        val k2 = NotifBox.keyOf(ent)
-                        if (k2 == null) {
-                            SLog.i(
-                                "$TAG: 点击时仍取不到 key（row=" +
-                                    (rr?.javaClass?.simpleName ?: "null") + "）"
-                            )
-                            return
-                        }
-                        key = k2
-                        sig = NotifBoxRules.signatureOf(ent)
-                    }
-                    // 以"当前是否已收纳"为准（延后解析时插入那一刻的状态不可靠）
-                    if (!NotifBox.isArchived(key)) {
-                        // ★ 收纳 = 收下这一条 **+ 记一条永久规则**（这个 App 这类通知以后都自动收纳）
-                        NotifBox.archive(key, ent0)
-                        if (sig != null) {
-                            NotifBoxRules.add(
-                                NotifBoxRules.Rule(
-                                    pkg = sig.first,
-                                    sig = sig.second,
-                                    appName = NotifBoxRules.appNameOf(sig.first),
-                                    typeName = ""
-                                )
-                            )
-                            SLog.i("$TAG: 收纳并记规则 " + sig.first + " / " + sig.second)
-                        } else {
-                            // ★ 3354：只收了 key、没记规则 —— 外部用户「点收纳没反应」的
-                            //   第二大嫌疑（没有规则兜底，就只剩 key 命中这一条路）。
-                            SLog.i("$TAG: 收纳但没记规则（sig=null，只存了 key）")
-                        }
-                    } else {
-                        // ★ 移出收纳 = 放回这一条 **+ 取消那条规则**（同一个操作，两个效果）
-                        NotifBox.restore(key)
-                        if (sig != null && NotifBoxRules.matches(sig.first, sig.second)) {
-                            NotifBoxRules.remove(sig.first, sig.second)
-                            SLog.i("$TAG: 移出收纳并取消规则 " + sig.first + " / " + sig.second)
-                        }
-                    }
+                    handleArchiveClick(
+                        param,
+                        param.args.getOrNull(1),
+                        param.args.getOrNull(0)
+                    )
                 }
             }
-            if (XBridge.hookMethod(oc, cb) != null) n++
-        } else {
+            if (XBridge.hookMethod(newClick, cb) != null) {
+                clickHooked = true
+                n++
+            }
+        }
+        val oldClick = impl?.let {
+            runCatching { Rt.methodByName(it, "access\$onClick", 3) }.getOrNull()
+        }
+        if (oldClick != null) {
+            runCatching { oldClick.isAccessible = true }
+            val cb = object : XMH() {
+                override fun beforeHookedMethod(param: XMP) {
+                    handleArchiveClick(
+                        param,
+                        param.args.getOrNull(1),
+                        param.args.getOrNull(2)
+                    )
+                }
+            }
+            if (XBridge.hookMethod(oldClick, cb) != null) {
+                clickHooked = true
+                n++
+            }
+        }
+        if (!clickHooked) {
             SLog.i("$TAG: 长按菜单点击钩子没挂上（impl=" + (impl != null) + "）")
         }
         SLog.i("$TAG: 长按菜单「收纳」挂上=$n")
         return n
+    }
+
+    /** 长按菜单「收纳/移出收纳」点击（新老入口共用） */
+    private fun handleArchiveClick(param: XMP, item0: Any?, rowArg: Any?) {
+        val item = item0 ?: return
+        // 规则项优先（「以后都收纳这类」）
+        val rule = ruleItems[item]
+        if (rule != null) {
+            param.setResult(null)
+            toggleRule(rule.first, rule.second)
+            return
+        }
+        val act = ourItems[item] ?: return
+        param.setResult(null)
+        var key = act.first
+        var sig = itemSigs[item]
+        // 不管 key 是不是延后解析，都先把被长按的 row 的 entry 拿到
+        val ent0 = runCatching { Rt.callNoArg(rowArg, "getEntry") }.getOrNull()
+        if (key.isEmpty()) {
+            val k2 = NotifBox.keyOf(ent0)
+            if (k2 == null) {
+                SLog.i(
+                    "$TAG: 点击时仍取不到 key（row=" +
+                        (rowArg?.javaClass?.simpleName ?: "null") + "）"
+                )
+                return
+            }
+            key = k2
+            sig = NotifBoxRules.signatureOf(ent0)
+        }
+        // 以"当前是否已收纳"为准（延后解析时插入那一刻的状态不可靠）
+        if (!NotifBox.isArchived(key)) {
+            NotifBox.archive(key, ent0)
+            if (sig != null) {
+                NotifBoxRules.add(
+                    NotifBoxRules.Rule(
+                        pkg = sig.first,
+                        sig = sig.second,
+                        appName = NotifBoxRules.appNameOf(sig.first),
+                        typeName = ""
+                    )
+                )
+                SLog.i("$TAG: 收纳并记规则 " + sig.first + " / " + sig.second)
+            } else {
+                SLog.i("$TAG: 收纳但没记规则（sig=null，只存了 key）")
+            }
+        } else {
+            NotifBox.restore(key)
+            if (sig != null && NotifBoxRules.matches(sig.first, sig.second)) {
+                NotifBoxRules.remove(sig.first, sig.second)
+                SLog.i("$TAG: 移出收纳并取消规则 " + sig.first + " / " + sig.second)
+            }
+        }
     }
 
     /** 记住「被长按的那一行」（多路来源共用：prepare / createMenuList / onLongPress） */
@@ -1040,6 +1081,7 @@ object NotifBoxUi {
         // 插入时就把签名算好（点击时手里只有 key，反查 entry 不可靠）
         if (!deferred) NotifBoxRules.signatureOf(entry)?.let { itemSigs[item] = it }
 
+        // 插到「更多设置」之前；找不到那一项时退到倒数第二项（不抢最后一项的位置）
         var idx = -1
         for (i in list.indices) {
             if (isSettingItem(list[i])) {
@@ -1241,12 +1283,14 @@ object NotifBoxUi {
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
+    /** 外部刷新入口：只更新计数并重绘（用户定稿不要数字角标，count 目前不参与绘制） */
     fun update(v: View, count: Int) {
         val d = (v as? ImageView)?.drawable as? TrayDrawable ?: return
         d.count = count
         v.invalidate()
     }
 
+    /** 取色兜底：低版本没有 `Context#getColor` 时直接返回颜色值本身 */
     private fun Context.getColorSafe(c: Int) = runCatching {
         if (android.os.Build.VERSION.SDK_INT >= 23) getColor(c) else c
     }.getOrDefault(c)

@@ -1,7 +1,12 @@
 package com.oupao.wiz
 
 /**
- * 让「不可缩放（resizeableActivity=false）」的页面也能真正进小窗。
+ * 名称：让「不可缩放（resizeableActivity=false）」的页面也能真正进小窗
+ *
+ * 进程/调用方：system_server（ActivityInfo 静态判据 + ActivityRecord 构造）
+ * 关键点：只在「我们自己发小窗」的 4 秒宽限窗内生效——把 isResizeableMode 放行为 true、
+ *   把记录上名字含 resiz 的 boolean 字段和所属 Task 的 resizeable 按成 true；
+ *   构造钩子只走 after，绝不 returnEarly（否则记录未初始化会引发 NPE 级联）。
  *
  * ## 为什么需要（实测证据，2026-10-29）
  * - `startZoomWindow` 对这类页面返回 0，但系统最终按全屏显示：
@@ -92,6 +97,7 @@ class HookResizeFix(
         }
     }
 
+    /** 先按常见字段名取 ActivityInfo，取不到再扫一遍声明字段的类型 */
     private fun infoOf(rec: Any): Any? {
         for (n in arrayOf("info", "mActivityInfo", "mInfo")) {
             val v = runCatching { Rt.get(rec, n) }.getOrNull()

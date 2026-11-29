@@ -9,6 +9,9 @@ import java.util.concurrent.Executors
 /**
  * 闲鱼链接定向。
  *
+ * 进程/调用方：system_server（ATMS 的 `startActivity*` 与剪贴板钩子）；
+ *              对外入口 [onClip]、[retarget]、[takeOverShortClick]、[suppressWebTip]。
+ *
  * ## 要解决的问题
  *
  * 点开 / 复制闲鱼分享的链接时，会落到淘宝而不是闲鱼。

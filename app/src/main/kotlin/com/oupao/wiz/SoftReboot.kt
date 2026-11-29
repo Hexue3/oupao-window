@@ -4,17 +4,14 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * 软重启（只重启 zygote / system_server，不重启内核）。
+ * 名称：SoftReboot —— 软重启（只重启 zygote / system_server，不重启内核）
  *
- * 3131：**不再使用 `ksud soft-reboot`**。
- * 实测在 Zygisk Next + LSPosed 环境里，ksud 会执行各模块的 `emulated-soft-reboot.sh`：
- * Zygisk Next 的脚本调用 `zygiskd exit` 并留下 `/data/adb/modules/zygisksu/disable`，
- * 结果 LSPosed 不再注入模块，电源菜单按钮等所有 hook 全部消失（3128-3130 实测踩到）。
+ * 进程/调用方：SystemUI（发起）→ system_server（执行）→ 模块App（root 兜底）
+ * 关键点：不用 `ksud soft-reboot` —— 在 Zygisk Next 环境里它会 disable 模块注入，
+ *         导致所有 hook 消失；这里回到 init 的 `ctl.restart zygote`，zygiskd/lspd 保持存活。
+ *         模块 APK 更新后仍可能跑旧 dex，需要完整重启一次。
  *
- * 所以回到 init 的 `ctl.restart zygote`：它只重启 zygote 依赖链，zygiskd / lspd 保持存活，
- * LSPosed 仍能注入；代价是模块 APK 更新后可能仍跑旧 dex，模块更新后请完整重启一次。
- *
- * 为什么不在 SystemUI 里直接 `su`：电源菜单按钮挂在 SystemUI（uid 1000），
+ * 为什么不在 SystemUI 里直接 su：电源菜单按钮挂在 SystemUI（uid 1000），
  * KernelSU 的 su 授权是按 App 包名给的，SystemUI 拿不到 root。
  * 所以按钮只发一个广播：SystemUI → system_server；SELinux 拒绝时再转发 App 用 root 兜底。
  */

@@ -1,7 +1,11 @@
 package com.oupao.wiz
 
 /**
- * 抑制 ColorOS 的「应用跳转确认」弹窗（"即将离开 XX 打开其他应用"）。
+ * 名称：抑制 ColorOS 的「应用跳转确认」弹窗（"即将离开 XX 打开其他应用"）
+ *
+ * 进程/调用方：system_server（OplusActivityStartController）
+ * 关键点：不改系统设置（会被系统改回），直接把 isInterceptActivityStart() 压成 false；
+ *   受「应用间跳转小窗打开」开关控制。
  *
  * ## 为什么不用改设置
  *

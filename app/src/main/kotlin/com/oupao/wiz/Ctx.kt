@@ -3,11 +3,13 @@ package com.oupao.wiz
 import android.content.Context
 
 /**
- * 系统 Context 获取。对应原 smali 的 com.oupao.wiz.Ctx。
+ * 名称：系统 Context 获取与缓存
  *
- * 在模块自身进程里拿不到目标进程的 Context，因此通过反射
- * ActivityThread.currentActivityThread().getSystemContext() 取系统 Context。
- * 结果缓存，失败返回 null（调用方需自行判空）。
+ * 进程/调用方：通用（system_server / SystemUI / 模块 App）
+ * 关键点：反射 ActivityThread.currentActivityThread().getSystemContext() 取系统 Context；
+ *   SystemUI 进程另走 getSystemUiContext（系统 Context 包名为 "android"，
+ *   在 SystemUI 里读写 Settings 会被归属校验拒绝）。
+ *   结果缓存，失败返回 null，调用方需自行判空。
  */
 object Ctx {
 
@@ -46,7 +48,7 @@ object Ctx {
      *     拿到的 Context 包名与进程 uid 一致，归属校验能过。
      */
     @JvmStatic
-    fun sysUi(): Context? {
+    fun sysUi(allowCreate: Boolean = true): Context? {
         uiCtx?.let { return it }
         // 1) getSystemUiContext()
         runCatching {
@@ -59,6 +61,12 @@ object Ctx {
         }
         uiCtx?.let { return it }
         // 2) createPackageContext
+        // ★ 4059：SystemUI 刚加载、Application 还没创建时**绝不能**走这条。
+        //   它会重入 LoadedApk 构造，其他模块挂在 Application.onCreate 上的钩子
+        //   此时被提前触发、classloader 还是 null → NPE → 回退失败。
+        //   实测：Lyricon 状态栏歌词模块被我们拖挂，关掉本模块 SystemUI 作用域即恢复。
+        //   拿不到就先返回 null，Caps 会 3s 后重试；Application 就绪后再走。
+        if (!allowCreate && isSystemUiProcess()) return null
         runCatching {
             val base = get() ?: return@runCatching
             val c = base.createPackageContext("com.android.systemui", 0)
@@ -66,6 +74,14 @@ object Ctx {
         }
         return uiCtx
     }
+
+    /** 当前进程是不是 SystemUI（用 ActivityThread 的进程名/包名判断，失败按否处理） */
+    private fun isSystemUiProcess(): Boolean = runCatching {
+        val at = Class.forName("android.app.ActivityThread")
+        val v = runCatching { at.getMethod("currentProcessName").invoke(null) as? String }.getOrNull()
+            ?: runCatching { at.getMethod("currentPackageName").invoke(null) as? String }.getOrNull()
+        v == "com.android.systemui"
+    }.getOrDefault(false)
 
     /** dp → px；取不到 Context 时原值返回 */
     @JvmStatic

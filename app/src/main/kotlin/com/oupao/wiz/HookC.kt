@@ -3,7 +3,7 @@ package com.oupao.wiz
 import java.lang.ClassLoader
 
 /**
- * CPU 超额保活。对应原 smali 的 com.oupao.wiz.HookC。
+ * CPU 超额保活。对应 HookC。
  *
  * 背景：Android 的 ProcessRecord.killLocked() 会因「excessive cpu」/「bgLimit」
  * 杀掉后台进程。本 hook 拦住它——只要被杀的进程名正是当前保活任务所属包名，
@@ -21,7 +21,7 @@ class HookC : XMH() {
             if (!isCpuKill) return
 
             // 优先用 Dock 记录的包名；没有就从当前 task 反查
-            val pkg = Dock.sPkg ?: Win.taskPkg(Hooks.task()).takeIf { it.isNotEmpty() } ?: return
+            val pkg = Dock.sPkg ?: Win.taskPkg(Hooks.task())?.takeIf { it.isNotEmpty() } ?: return
 
             val self = param.thisObject ?: return
             val procName = Rt.get(self, "processName") as? String ?: return
@@ -42,7 +42,7 @@ class HookC : XMH() {
                 XBridge.hookMethod(m, HookC())
                 SLog.i("CpuWatch: ProcessRecord.killLocked 已挂钩")
             }.onFailure {
-                // 装不上不影响其他功能，静默跳过（对齐原 smali 行为）
+                // 装不上不影响其他功能，静默跳过（对齐原实现行为）
             }
         }
     }

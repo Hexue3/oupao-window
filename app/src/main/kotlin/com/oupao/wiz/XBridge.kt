@@ -6,24 +6,21 @@ import java.lang.reflect.Member
 import java.lang.reflect.Method
 
 /**
- * libxposed 适配层。对应原 smali 的 com.oupao.wiz.XBridge + XBridge$1。
+ * 名称：XBridge —— hook 框架适配层（拦截器链 → before/after 两阶段）
  *
- * 职责：把 libxposed 的**拦截器链模型**（Hooker.intercept(Chain)）
- * 适配成老式 Xposed 的**两阶段模型**（before / after），
- * 这样其余 170 多个类可以沿用 XMH/XMP 写法，不必整体改造成 Chain 风格。
- *
- * Kotlin 化改进：
- *  1. defFor 从 50 行 if-else 链 → when 表达式（原 smali 里这段最易写错）
- *  2. XBridge$1 匿名内部类 → SAM lambda，少一个 class 文件
- *  3. hookMethod 返回真正的 [XUnhook]（原实现返回的是空壳，unhook 从未生效）
+ * 进程/调用方：所有被 hook 的进程（XInit 在回调里 attach 后，全局共用）
+ * 关键点：把框架的 Chain.intercept 模型包成 XMH.beforeHookedMethod / afterHookedMethod，
+ *         让其余上百个回调类保持简单写法；before 抛异常时仍要执行原方法，
+ *         proceed 的异常必须原样抛回（吞成 null 会让 system_server 状态不一致）；
+ *         基本类型返回值在 null 时给默认值，否则框架侧会 NPE。
  */
 object XBridge {
 
     /**
      * 由 XInit 在 onModuleLoaded / onPackageLoaded 等回调里注入。
      *
-     * 原 smali 里是 `.field public static xp:Lio/github/libxposed/api/XposedInterface;`，
-     * 供 Java 侧（Hooks/Diag 等）直接读取，所以必须是公开字段而不是私有 setter。
+     * 原实现是公开静态字段，供 Hooks/Diag 等直接读取，所以这里也必须是公开字段
+     * 而不是私有 setter。
      */
     @Volatile
     @JvmField
@@ -41,6 +38,10 @@ object XBridge {
 
     // ---------- hook 入口 ----------
 
+    /**
+     * 装一个 hook。返回可撤销句柄；任一环节失败都返回 null 并记日志（不抛异常，
+     * 调用方普遍靠 null 判断"没装上"）。
+     */
     @JvmStatic
     fun hookMethod(member: Member?, cb: XMH): XUnhook? {
         if (member == null) return null
@@ -89,7 +90,7 @@ object XBridge {
 
         // 未要求提前返回则调用原实现（用可能被 before 改过的参数）
         if (!p.returnEarly) {
-            // 1820fix: 原实现的异常要原样抛回业务代码（smali 就是这么做的）。
+            // 1820fix: 原实现的异常要原样抛回业务代码（原实现就是这么做的）。
             // 用 runCatching 吞成 null 会让 system_server 里被 hook 的方法状态不一致。
             p.result = chain.proceed(p.args)
         }

@@ -1,9 +1,13 @@
 package com.oupao.wiz
 
 /**
- * 直接放行应用跳转，跳过 ColorOS 的「即将离开 XX 打开其他应用」确认。
+ * 名称：直接放行应用跳转，跳过 ColorOS 的「即将离开 XX 打开其他应用」确认
  *
- * ## 调用链（dexdump 实证，oplus-services）
+ * 进程/调用方：system_server（oplus-services 的启动确认链路）
+ * 关键点：把 checkAllowStartActivity 的返回值按链路语义压成放行值——旧链路 0、
+ *   新版确认流程 -1；受「应用间跳转小窗打开」开关控制，关掉即恢复系统行为。
+ *
+ * ## 调用链（oplus-services）
  *
  * ```
  * OplusSecurityPermissionManager.checkAllowStartActivity(…): I

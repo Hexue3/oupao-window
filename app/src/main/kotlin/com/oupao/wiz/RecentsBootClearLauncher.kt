@@ -4,20 +4,13 @@ import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 3520：桌面进程静默清空多任务（唯一路径，没有 UI 兜底）。
+ * 名称：RecentsBootClearLauncher —— 桌面进程静默清空多任务列表（开机后一次）
  *
- * system_server 在开机完成 + user 0 解锁 + 开关打开时写
- * `sys.oupao.recents.clear_at`（见 [RecentsClearBoot]）。
- *
- * 这里 hook `com.android.launcher.Launcher.onCreate/onResume`，起后台线程：
- *  - 等时间戳出现；
- *  - **立即开始尝试** `ActivityTaskManager.getService().removeAllVisibleRecentTasks()`，
- *    失败每秒重试（vendor controller 未初始化时会 NPE，一就绪就成功）；
- *  - 成功后写 `cleared_at`，不再重复。
- *
- * 这条路就是桌面原生 `ActivityManagerWrapper.removeAllRecentTasks()` 的 binder 调用，
- * launcher 有 REMOVE_TASKS 权限，且进程已初始化；不需要打开多任务界面。
- * 3519 实测 +20s 能成功；3520 改成从时间戳出现就开始重试，尽量提前。
+ * 进程/调用方：Launcher（挂在 Launcher.onCreate/onResume 之后）
+ * 关键点：system_server 在开机 + user 0 解锁 + 开关打开时写 `sys.oupao.recents.clear_at`；
+ *         这里起后台线程等这个时间戳，出现即开始调 removeAllVisibleRecentTasks()，
+ *         失败每秒重试（vendor controller 未初始化时会 NPE，就绪后即成功），成功后写 cleared_at。
+ *         这条路等价于桌面原生 removeAllRecentTasks() 的 binder 调用，不需要打开多任务界面。
  */
 internal object RecentsBootClearLauncher {
 
@@ -29,6 +22,7 @@ internal object RecentsBootClearLauncher {
 
     private val silentStarted = AtomicBoolean(false)
 
+    /** 只装一次（onCreate/onResume 都会进来） */
     @Volatile
     private var installed = false
 
@@ -77,7 +71,7 @@ internal object RecentsBootClearLauncher {
 
     private fun silentLoop(ctx: android.content.Context) {
         try {
-            // 等 system_server 写完时间戳（解锁后才写）
+            // 等 system_server 写完时间戳（解锁后才写）；最多等 45s
             var at = 0L
             for (i in 0 until 90) {
                 at = clearAt()

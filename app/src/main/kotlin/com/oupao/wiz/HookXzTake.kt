@@ -3,7 +3,12 @@ package com.oupao.wiz
 import android.content.Intent
 
 /**
- * 通用接管点：`ActivityStarter.startActivityInner`。
+ * 名称：跨应用启动的通用接管点（ActivityStarter.startActivityInner）
+ *
+ * 进程/调用方：system_server
+ * 关键点：微信「用浏览器打开」绕过 ATMS 公开入口却必经这里，因此按
+ *   launchedFromPackage / packageName 判定是否改走小窗；命中且 fire 成功才取消原启动，
+ *   带 resultTo 的请求一律放行（否则回调丢失、对方永远等不到结果）。
  *
  * ## 为什么需要它
  *

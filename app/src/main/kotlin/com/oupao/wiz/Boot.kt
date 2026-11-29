@@ -3,7 +3,7 @@ package com.oupao.wiz
 import android.os.Process
 
 /**
- * 按包名分发 hook 安装。对应原 smali 的 com.oupao.wiz.Boot。
+ * 按包名分发 hook 安装。对应 Boot。
  *
  * 模块作用域 6 个包，真正装 hook 的是其中 4 个：
  *   android                    → system_server：装绝大部分功能
@@ -110,6 +110,12 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
         val pid = Process.myPid().toString()
         SLog.i("oupao: system_server 已加载 b" + Diag.BUILD + " pid=" + pid)
 
+        // 3792：**先把热区几何发布出去**。launcher 进程比 SystemUI 的 FlyS 同步更早拿到触摸，
+        //   以前要等 FlyS 第一次 sync 才写 sys.oupao.fly.r/.lr，开机头几秒 FlyGate 读到 0
+        //   → gate=false → 底面上滑手势和扇形菜单同时触发（用户："刚开机菜单穿透上滑手势"）。
+        runCatching { FlyS.publishGeometry(null) }
+            .onFailure { SLog.e("oupao: 早期发布热区几何失败", it) }
+
         // 3206：开机就把侧边栏占用区清掉（开关开着的话），
         // 让系统原生的边缘侧滑返回覆盖那一段。
         // 3207：开机那一刻 sysContext/prefs 往往还没就绪，所以再补两次。
@@ -132,12 +138,19 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
         } else {
             installFeatures(cl)
         }
+
+        // 3792：开机完成后空闲时预热扇形菜单的图标位图（第一次呼出不再现场做 getApplicationIcon）
+        runCatching { FlyFanH.prewarmAsync() }
+            .onFailure { SLog.e("oupao: 扇形菜单预热启动失败", it) }
         // 2829：能走到这里就说明模块在 system_server 里跑起来了（能力位 "sys"）
         Caps.report("sys", true)
 
         // 3502：重启后清空多任务列表（开关在 FlymeUI 页；线程内部等 boot_completed）
         runCatching { RecentsClearBoot.schedule() }
             .onFailure { SLog.e("oupao: RecentsClearBoot 排程失败", it) }
+        // 4338：清空全部时顺带清分身用户（997/998/999）的多任务
+        runCatching { RecentsClearBoot.install(cl) }
+            .onFailure { SLog.e("oupao: RecentsClearBoot 挂钩失败", it) }
 
         // 1820fix：通信通道 + 更新检查各自兜异常，绝不能被功能安装的异常带崩。
         // 原实现把这两步放在最后且不在 try 里 —— 一旦 installFeatures 抛出，
@@ -220,15 +233,38 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
 
         raw("installFeatures 开始 proc=" + proc)
         one("Hooks") { Hooks.installSystem(loader) }
+        one("HandBar") { HandBar.install(loader) }
+        one("TransFix") { TransFix.install(loader) }
+        one("FlymeWin") { FlymeWin.install(loader) }
         one("Mute") { Mute.install(loader) }
         one("Dock") { Dock.install(loader) }
         one("Zoom") { Zoom.install(loader) }
         one("FlyH") { FlyH.install(loader) }
+        // 4244：**抢流重新打开**，但换成 FreeShift 的结构（见 CornerPilfer 顶部注释）。
+        //   旧结论「pilferPointers 之后整条手势只剩 ACTION_CANCEL」是错的：
+        //   4230~4241 抢的是 WMS 自己那条 InputMonitor，不是我们的接收端；
+        //   本机实测（uid 0 app_process 用同一套 API）抢流后 MOVE/UP 全部照常到监视通道。
+        //   现在：监视通道既抢流又当菜单的事件源，App 收 CANCEL 停止滚动，菜单照常跟手。
+        // 4277：**去掉角区触摸层**（照 Free 的架构）。
+        //   Free 的窗口（CornerTouchRegionView）只在扇形激活后才 attach，
+        //   平时根本没有可触摸窗口 —— 所以点击/长按完全不受影响。
+        //   手势靠 InputMonitor（system_server 侧）收全量副本、不消费事件；
+        //   角区滑动成立后 pilferPointers 抢流，下层 App 不再滚。
+        //   带内起手（24dp 手势带）抢流会把流掐断 —— 这时按"断流 → 菜单停留"处理，
+        //   用户仍可点选（窗口由 FlyFanH.stay 打开触摸）。
+        runCatching { CornerPilfer.start() }
+            .onFailure { SLog.e("oupao: CornerPilfer.start 失败", it) }
         one("FlyB") { FlyB.install(loader) }
+        one("FlySideLaunch") { com.oupao.wiz.FlySideLaunch.install(loader) }
+        one("FlyForgetSize") { com.oupao.wiz.FlyForgetSize.install(loader) }
+        one("Guard") { com.oupao.wiz.Guard.install(loader) }
         // 让「不可调整大小」的 app 也能进 ColorOS 小窗（目前只为翻译应用放开）
         one("FlexFix") { com.oupao.wiz.FlexFix.install(loader) }
+        // 小窗底部联系人头像：只挂数据监听 + 1s 扫描，不增加 hook
+        runCatching { com.oupao.wiz.ContactBar.install() }
+            .onFailure { SLog.e("oupao: ContactBar 初始化失败", it) }
         // 3242：迷你窗位置记忆（MiniPos）**已移除** —— 无法稳定拦截迷你动画入口，
-        //   保留代码文件 MiniPos.java 供以后参考，但不再安装。
+        //   保留 MiniPos 实现供以后参考，但不再安装。
 
         runCatching {
             // 把主开关值同步到系统侧，供 SystemUI/侧边栏进程读取
@@ -242,8 +278,8 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
 
         featuresInstalled = true
         featuresInstalledIn = proc
-        SLog.k("oupao: 功能钩子安装完成 proc=" + proc + " ok=" + okNames.size + "/8 -> " + okNames)
-        raw("installFeatures 完成 ok=" + okNames.size + "/8 " + okNames)
+        SLog.k("oupao: 功能钩子安装完成 proc=" + proc + " ok=" + okNames.size + "/10 -> " + okNames)
+        raw("installFeatures 完成 ok=" + okNames.size + "/10 " + okNames)
     }
 
     // ---------- SystemUI ----------
@@ -273,6 +309,14 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
         Caps.report("notif", XBridge.hookCount > b)
         // 2909：系统手势小白条 —— 扇形菜单出现时藏起来，别让它跟着手势动
         runCatching { NavPill.install(cl) }.onFailure { SLog.e("oupao: NavPill.install 失败", it) }
+        // 4182 曾把角区抢流放在 SystemUI，但本机 SystemUI 是普通 app uid（u0_a249），既拿不到
+        //   ActivityThread.currentApplication()（实测打印「CornerPilfer 无 Context」），也没有
+        //   MONITOR_INPUT 权限 → 抢流从未真正跑起来，呼出菜单后底层 App 照旧滑动（4217 用户反馈）。
+        // 4218：抢流改回 system_server（见 installFeatures，与 FlyH 的指针旁听同进程）。
+        // 4178：角区手势的反向闸门 —— 角区起手时不让 ColorOS 的边缘返回消费者接手。
+        b = XBridge.hookCount
+        runCatching { BackGate.install(cl) }.onFailure { SLog.e("oupao: BackGate.install 失败", it) }
+        Caps.report("backgate", XBridge.hookCount > b)
         // 2954：控制中心（磁贴）收面板的**动效** —— system_server 发广播过来，
         //   由这里调 ROM 自己的 OplusSeparateQSPluginImpl.collapseQSPanel(anim=true)。
         b = XBridge.hookCount
@@ -356,6 +400,9 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
         b = XBridge.hookCount
         val recentsClear = runCatching { RecentsBootClearLauncher.install(cl) }.getOrDefault(false)
         Caps.reportWith(FlyGate.reportCtx(), "recents_clear", recentsClear && XBridge.hookCount > b)
+        // 4338：上滑悬停面板 —— 去掉分屏 + 浮窗常态加宽（数据层，不碰视图）
+        runCatching { Rapid.install(cl) }
+            .onFailure { raw("oupao: Rapid 挂载失败 " + it.javaClass.simpleName) }
     }
 
     // ---------- 诊断 ----------

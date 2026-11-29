@@ -4,7 +4,7 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * 3339：**平行小窗**（全屏二级页 + 同应用小窗主页），对应老 smali 版（v212）的 Split 机制。
+ * 3339：**平行小窗**（全屏二级页 + 同应用小窗主页），对应老版本（v212）的 Split 机制。
  *
  * ## 要解决的问题
  * 微信/QQ 全屏停在二级页（朋友圈 / 聊天页）时，从扇形菜单再选同一个应用：
@@ -156,7 +156,7 @@ object SplitGuard {
     private fun zoomTaskId(pkg: String, user: Int = -1): Int = runCatching {
         val c = Class.forName("android.app.ActivityTaskManager")
         val svc = Rt.invoke(Rt.methodByName(c, "getService", 0), null, null) ?: return -1
-        val list = Rt.callLoose(svc, "getTasks", arrayOf<Any?>(Integer.valueOf(30))) as? List<*> ?: return -1
+        val list = Rt.callLoose(svc, "getTasks", arrayOf<Any?>(java.lang.Integer.valueOf(30))) as? List<*> ?: return -1
         for (o in list) {
             val info = o ?: continue
             val vis = Rt.get(info, "isVisible")
@@ -180,7 +180,7 @@ object SplitGuard {
             val atms = Rt.get(w, "mAtms") ?: Rt.get(w, "mAtmService") ?: return@runCatching
             val m = Rt.method(atms.javaClass, "removeTask", arrayOf<Class<*>>(Integer.TYPE))
                 ?: return@runCatching
-            Rt.invoke(m, atms, arrayOf<Any?>(Integer.valueOf(tid)))
+            Rt.invoke(m, atms, arrayOf<Any?>(java.lang.Integer.valueOf(tid)))
         }
     }
 
@@ -286,7 +286,7 @@ object SplitGuard {
     private fun taskAlive(tid: Int): Boolean = runCatching {
         val c = Class.forName("android.app.ActivityTaskManager")
         val svc = Rt.invoke(Rt.methodByName(c, "getService", 0), null, null) ?: return@runCatching true
-        val list = Rt.callLoose(svc, "getTasks", arrayOf<Any?>(Integer.valueOf(30))) as? List<*> ?: return@runCatching true
+        val list = Rt.callLoose(svc, "getTasks", arrayOf<Any?>(java.lang.Integer.valueOf(30))) as? List<*> ?: return@runCatching true
         for (o in list) {
             val id = (Rt.get(o ?: continue, "taskId") as? Number)?.toInt() ?: continue
             if (id == tid) return@runCatching true
@@ -301,7 +301,7 @@ object SplitGuard {
             val c = Cfg.sysContext() ?: return@runCatching
             val am = c.getSystemService("activity") ?: return@runCatching
             val m = Rt.methodByName(am.javaClass, "moveTaskToFront", 2) ?: return@runCatching
-            Rt.invoke(m, am, arrayOf<Any?>(Integer.valueOf(tid), Integer.valueOf(0)))
+            Rt.invoke(m, am, arrayOf<Any?>(java.lang.Integer.valueOf(tid), java.lang.Integer.valueOf(0)))
             SLog.i("$TAG: 前拉二级页 task#$tid")
         }
     }
@@ -341,7 +341,7 @@ object SplitGuard {
     private fun topClassOf(pkg: String, tid: Int): String? = runCatching {
         val c = Class.forName("android.app.ActivityTaskManager")
         val svc = Rt.invoke(Rt.methodByName(c, "getService", 0), null, null) ?: return null
-        val list = Rt.callLoose(svc, "getTasks", arrayOf<Any?>(Integer.valueOf(30))) as? List<*> ?: return null
+        val list = Rt.callLoose(svc, "getTasks", arrayOf<Any?>(java.lang.Integer.valueOf(30))) as? List<*> ?: return null
         for (o in list) {
             val info = o ?: continue
             val id = (Rt.get(info, "taskId") as? Number)?.toInt() ?: continue

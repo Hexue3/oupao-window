@@ -10,7 +10,7 @@ import java.io.FileWriter
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 全局配置中心。对应原 smali 的 com.oupao.wiz.Cfg（1570 行 → 本文件约 320 行）。
+ * 全局配置中心。对应 Cfg（1570 行 → 本文件约 320 行）。
  *
  * 存储双通道（与原实现保持一致，顺序不可调换）：
  *   1. /data/data/com.oupao.wiz/files/cfg/<key>   —— 模块 App 侧写入（用户改设置）
@@ -57,6 +57,8 @@ object Cfg {
     const val K_ICON_SIZE = "oupao_icon_size"
 
     const val K_FLY_MASTER = "oupao_fly_master"
+    /** 横屏关闭小窗后忘掉记忆尺寸（Flyme小窗页） */
+    const val K_ZOOM_FORGET = "oupao_zoom_forget_size"
     const val K_FLY_CLOSE = "oupao_fly_close"
     const val K_FLY_LEFT = "oupao_fly_left"
     const val K_FLY_RIGHT = "oupao_fly_right"
@@ -64,8 +66,27 @@ object Cfg {
     const val K_FLY_MINI_EASY = "oupao_fly_mini_easy"
     const val K_FLY_MINI_SWIPE = "oupao_fly_mini_swipe"
     const val K_FLY_PINS = "oupao_fly_pins"
+    /** 独立两侧：左右各一套「扇形菜单 / 更多应用面板」固定应用 */
+    const val K_FLY_SIDE_SPLIT = "oupao_fly_side_split"
+    const val K_FLY_PINS_L = "oupao_fly_pins_l"
+    const val K_FLY_PINS_R = "oupao_fly_pins_r"
+    /** 内环 / 外环固定应用（各自独立一套；独立两侧时再加 _l/_r） */
+    const val K_FLY_PINS_IN = "oupao_fly_pins_in"
+    const val K_FLY_PINS_OUT = "oupao_fly_pins_out"
     const val K_FLY_RANGE = "oupao_fly_range"
     const val K_FLY_SCALE = "oupao_fly_scale"
+    /** 内环到主环的间距（百分比，相对主环半径） */
+    const val K_FLY_GAP_IN = "oupao_fly_gap_in"
+    /** 外环到主环的间距（百分比，相对主环半径） */
+    const val K_FLY_GAP_OUT = "oupao_fly_gap_out"
+    /** 内环显示的内容：pins=面板固定应用 / recent=最近应用 */
+    const val K_FLY_RING_CONTENT_IN = "oupao_fly_ring_content_in"
+    /** 外环显示的内容：pins=面板固定应用 / recent=最近应用 */
+    const val K_FLY_RING_CONTENT_OUT = "oupao_fly_ring_content_out"
+    /** 扇形张角（度） */
+    const val K_FLY_ANGLE = "oupao_fly_angle"
+    /** 展开朝向（度，整体弧线偏转；居中=0） */
+    const val K_FLY_DIR = "oupao_fly_dir"
     const val K_FLY_STAY_OFF = "oupao_fly_stay_off"
     const val K_FLY_UI = "oupao_fly_ui"
     const val K_FLY_UI_BAR = "oupao_fly_ui_bar"
@@ -84,6 +105,10 @@ object Cfg {
     const val K_ZOOM_MAX = "oupao_zoom_max"
     /** 3352：平行小窗（全屏二级页保留 + 另开小窗显示主界面）；默认关 */
     const val K_SPLIT_WIN = "oupao_split_win"
+    /** 4327：全屏上滑悬停的「多触发面板」——浮窗常态化加宽、去掉分屏（判定方在 launcher 进程） */
+    const val K_RAPID_WIDE = "oupao_rapid_wide"
+    /** 4327：屏蔽小窗左右两侧的边缘缩放/拖动（C17 新增，易误触；判定方在 system_server） */
+    const val K_NO_SIDE_DRAG = "oupao_no_side_drag"
     /** 锁屏数字键盘「滑动输入密码」（判定方在 SystemUI 进程） */
     const val K_KG_SLIDE = "oupao_keyguard_slide"
     /** Flyme 式「通知收纳」：手动把通知收进收纳箱（判定方在 SystemUI 进程） */
@@ -96,6 +121,28 @@ object Cfg {
     const val K_MINI_BIG = "oupao_mini_big"
     const val K_MINI_SCALE = "oupao_mini_scale"
 
+    /** 独立小白条：每个小窗一条独立于原生 caption 的手柄条（HandBar） */
+    const val K_HAND_BAR = "oupao_hand_bar"
+
+    /** 便捷/自由小窗双模式 */
+    const val K_DUAL_MODE = "oupao_dual_mode"
+
+    /** 新开小窗直接使用系统允许的最大缩放尺寸 */
+    const val K_OPEN_MAX = "oupao_open_max"
+
+    /** Flyme 小窗：内容向窗口顶部/底部扩展（顶部只给三个点留位置） */
+    const val K_FLYME_WIN = "oupao_flyme_win"
+
+    /** 小窗底部联系人头像：仅 QQ/微信/TIM，正常小窗态显示 */
+    const val K_CONTACT_BAR = "oupao_contact_bar"
+
+    /** 聚合支付：工具页入口 + 四个固定动作 */
+    const val K_PAY_ON = "oupao_pay_on"
+    const val K_PAY_WECHAT_PAYCODE = "oupao_pay_wechat_paycode"
+    const val K_PAY_WECHAT_SCAN = "oupao_pay_wechat_scan"
+    const val K_PAY_ALIPAY_PAYCODE = "oupao_pay_alipay_paycode"
+    const val K_PAY_ALIPAY_SCAN = "oupao_pay_alipay_scan"
+
     // ===== 全局字母引索 =====
     const val K_IDX_MASTER = "oupao_idx_master"
     const val K_IDX_RIGHT = "oupao_idx_right"
@@ -107,8 +154,6 @@ object Cfg {
     const val K_IDX_VIB = "oupao_idx_vib"
     const val K_IDX_SIDE = "oupao_idx_side"
     const val K_IDX_PINS = "oupao_idx_pins"
-    /** 2841：小窗模式那份固定应用（与面板模式、引索条面板完全独立） */
-    const val K_DESK_PINS = "oupao_desk_pins"
     /** 固定应用的「显式清空」标记：saveStr 拒绝空串，用 "0" 代表空列表 */
     const val PINS_EMPTY = "0"   // 索引条自己的固定应用（与面板/小窗独立）
     const val K_GAME_BLOCK = "oupao_game_block"
@@ -169,7 +214,8 @@ object Cfg {
     /** 3114：轻量打开（合并 通知点击/应用间跳转/设置页 三个小窗开关） */
     const val K_LIGHT_OPEN = "oupao_light_open"
 
-    // 轻量打开的场景开关（默认值见 DEFAULTS；默认尽量保持 3466 行为）
+    // 轻量打开的场景开关：**子项默认全关**（DEFAULTS 里全是 false，lightGate 的 def 也是 0）。
+    // 总开关 oupao_light_open 同样默认关；打开总开关后还需要逐个打开要用的场景。
     const val K_LIGHT_NOTIF_PORT = "oupao_light_notif_port"
     const val K_LIGHT_NOTIF_LAND = "oupao_light_notif_land"
     const val K_LIGHT_QS = "oupao_light_qs"
@@ -447,7 +493,7 @@ object Cfg {
 
     /** 列表型配置键：迁移时至少要像个包名列表（或空列表标记 "v1:"/"0"） */
     private val LIST_KEYS = setOf(
-        K_BUBBLE_APPS, K_NOHU_APPS, K_SUG_INFO_APPS, K_FLY_PINS, K_IDX_PINS, K_DESK_PINS,
+        K_BUBBLE_APPS, K_NOHU_APPS, K_SUG_INFO_APPS, K_FLY_PINS, K_IDX_PINS,
         "oupao_pins", "clones"
     )
 
@@ -606,6 +652,15 @@ object Cfg {
     @JvmStatic
     fun sugMaster(): Boolean = masterOn() && getStr(K_SUG_MASTER, "0") == "1"
 
+    /**
+     * 4061：消息提醒页总开关（沿用 `oupao_bub_v2`，UI 文案改为「启用功能」）。
+     *
+     * 合并气泡成为唯一形态后，这个键不再表示「合并/分离」，而是
+     * 消息气泡 + 信息气泡 + 屏蔽悬浮通知的总闸门；三个功能改为逐应用开关。
+     */
+    @JvmStatic
+    fun msgMaster(): Boolean = masterOn() && getInt(K_BUB_V2, 0) == 1
+
     @JvmStatic
     fun gameMaster(): Boolean = masterOn() && getInt(K_GAME_MASTER, 0) == 1
 
@@ -651,6 +706,7 @@ object Cfg {
         K_SUG_MASTER -> sugMaster()
         K_GAME_MASTER -> gameMaster()
         K_FLYOP_MASTER -> flyopMaster()
+        K_PAY_ON -> payOn()
         else -> getInt(key, 0) == 1
     }
 
@@ -661,6 +717,18 @@ object Cfg {
     // 现在统一缺省 0，只有用户明确打开并落盘后才生效。
     private fun flyopGate(key: String, def: Int = 0) =
         masterOn() && flyopMaster() && getInt(key, def) == 1
+
+    /** 「Flyme菜单」页总开关下的门控 */
+    private fun flyGate(key: String, def: Int = 0) =
+        masterOn() && flyMaster() && getInt(key, def) == 1
+
+    /** 「Flyme式UI」页面总开关（K_FLY_UI）下的门控 */
+    private fun flyUiGate(key: String, def: Int = 0) =
+        masterOn() && flyUi() && getInt(key, def) == 1
+
+    /** 「轻量打开」页：总开关就是 oupao_light_open，子项都挂它 */
+    private fun lightGate(key: String, def: Int = 0) =
+        masterOn() && plainGate(K_LIGHT_OPEN, 0) && getInt(key, def) == 1
 
     private fun sugGate(key: String, def: Int = 0) =
         masterOn() && sugMaster() && getInt(key, def) == 1
@@ -694,6 +762,29 @@ object Cfg {
     @JvmStatic fun cornerOff() = flyopGate(K_CORNER_OFF)
     @JvmStatic fun hideIcon() = plainGate(K_HIDE_ICON, 0)
 
+    /** 独立小白条（默认关）：开启后藏掉原生底部手柄，改挂独立手柄层。
+     *  双模式已解耦（原生手柄也能用），这里不再强制。 */
+    @JvmStatic fun handBar(): Boolean = flyopGate(K_HAND_BAR, 0)
+
+    /** 小窗底部联系人头像（默认关）：仅 QQ/微信/TIM，正常小窗态显示 */
+    @JvmStatic fun contactBar(): Boolean = flyopGate(K_CONTACT_BAR, 0)
+
+    /** 聚合支付：工具页「聚合支付」的四个动作 */
+    @JvmStatic fun payOn(): Boolean = flyGate(K_PAY_ON, 1)
+    @JvmStatic fun payWechatPaycode(): Boolean = flyGate(K_PAY_WECHAT_PAYCODE, 1)
+    @JvmStatic fun payWechatScan(): Boolean = flyGate(K_PAY_WECHAT_SCAN, 1)
+    @JvmStatic fun payAlipayPaycode(): Boolean = flyGate(K_PAY_ALIPAY_PAYCODE, 1)
+    @JvmStatic fun payAlipayScan(): Boolean = flyGate(K_PAY_ALIPAY_SCAN, 1)
+
+    /** 新开小窗默认最大（默认关）：新窗口直接开到系统允许的最大小窗尺寸 */
+    @JvmStatic fun openMax(): Boolean = flyopGate(K_OPEN_MAX, 0)
+
+    /** 便捷/自由小窗双模式（默认关） */
+    @JvmStatic fun dualMode() = flyopGate(K_DUAL_MODE, 0)
+
+    /** Flyme 小窗（默认关）：内容上移到三个点下方、底部下移到窗口底（仅独立小白条开启时） */
+    @JvmStatic fun flymeWin(): Boolean = flyopGate(K_FLYME_WIN, 0)
+
     /**
      * 应用间跳转 → 小窗打开。
      *
@@ -705,20 +796,20 @@ object Cfg {
      */
     @JvmStatic fun crossZoom() = plainGate(K_LIGHT_OPEN, 0)
 
-    /** 3114：三个「小窗打开」合并成一个「轻量打开」（通知点击 / 应用间跳转 / 设置页） */
-    @JvmStatic fun settingsZoom() = plainGate(K_LIGHT_OPEN, 0)
-
     // ===== 轻量打开：按场景细分 =====
-    @JvmStatic fun lightNotifPort() = plainGate(K_LIGHT_NOTIF_PORT, 1)
-    @JvmStatic fun lightNotifLand() = plainGate(K_LIGHT_NOTIF_LAND, 1)
-    @JvmStatic fun lightQs() = plainGate(K_LIGHT_QS, 1)
-    @JvmStatic fun lightJumpSettings() = plainGate(K_LIGHT_JUMP_SETTINGS, 1)
-    @JvmStatic fun lightJumpThird() = plainGate(K_LIGHT_JUMP_THIRD, 1)
-    @JvmStatic fun lightShare() = plainGate(K_LIGHT_SHARE, 1)
-    @JvmStatic fun lightText() = plainGate(K_LIGHT_TEXT, 1)
-    @JvmStatic fun lightGame() = plainGate(K_LIGHT_GAME, 0)
+    @JvmStatic fun lightNotifPort() = lightGate(K_LIGHT_NOTIF_PORT, 0)
+    @JvmStatic fun lightNotifLand() = lightGate(K_LIGHT_NOTIF_LAND, 0)
+    @JvmStatic fun lightQs() = lightGate(K_LIGHT_QS, 0)
+    @JvmStatic fun lightJumpSettings() = lightGate(K_LIGHT_JUMP_SETTINGS, 0)
+    @JvmStatic fun lightJumpThird() = lightGate(K_LIGHT_JUMP_THIRD, 0)
+    @JvmStatic fun lightShare() = lightGate(K_LIGHT_SHARE, 0)
+    @JvmStatic fun lightText() = lightGate(K_LIGHT_TEXT, 0)
+    @JvmStatic fun lightGame() = lightGate(K_LIGHT_GAME, 0)
 
     @JvmStatic fun appKeep() = masterOn() && sugMaster() && getInt(K_APP_KEEP, 0) == 1
+
+    /** 「Flyme小窗」页：横屏关闭小窗后忘掉记忆尺寸（默认关＝保持原生行为） */
+    @JvmStatic fun zoomForgetSize() = flyopGate("oupao_zoom_forget_size", 0)
 
     @JvmStatic fun flyMaster() = plainGate(K_FLY_MASTER, 0)
 
@@ -782,6 +873,12 @@ object Cfg {
     }
     @JvmStatic fun flyLeft() = plainGate(K_FLY_LEFT)
     @JvmStatic fun flyRight() = plainGate(K_FLY_RIGHT)
+
+    /** 独立两侧：开启后左右各一套固定应用，且强制「更多应用」走面板模式 */
+    @JvmStatic fun flySideSplit() = plainGate(K_FLY_SIDE_SPLIT)
+    @JvmStatic fun setFlySideSplit(b: Boolean) {
+        runCatching { save(K_FLY_SIDE_SPLIT, b) }
+    }
     @JvmStatic fun flyUi() = plainGate(K_FLY_UI, 0)
     @JvmStatic fun flyUiBar() = plainGate(K_FLY_UI_BAR)
 
@@ -795,7 +892,7 @@ object Cfg {
      *
      * 默认 **关**（改动面很大，用户自己开）。
      */
-    @JvmStatic fun noSplash() = plainGate(K_NO_SPLASH, 0)
+    @JvmStatic fun noSplash() = flyUiGate(K_NO_SPLASH, 0)
 
     /**
      * 多任务界面里隐藏「小窗应用」。
@@ -806,6 +903,8 @@ object Cfg {
      */
     @JvmStatic
     fun recentsHideFreeform(c: Context? = null): Boolean {
+        // 「Flyme式UI」页面总开关关掉时整页功能都不该生效
+        if (!flyUi()) return false
         // 3146：只保留 权威 prefs → 文件；Global / 属性通道已删除
         if (prefsReady()) return crossProcGate(K_RECENTS_HIDE_FREEFORM)
         if (!masterOn()) return false
@@ -821,15 +920,21 @@ object Cfg {
      * 判定方在 **system_server**（Boot 里等 `sys.boot_completed=1` 后执行一次），
      * 普通文件通道即可；默认关。
      */
-    @JvmStatic fun recentsClearBoot() = plainGate(K_RECENTS_CLEAR_BOOT, 0)
+    @JvmStatic fun recentsClearBoot() = flyUiGate(K_RECENTS_CLEAR_BOOT, 0)
 
     /**
      * 小窗数量上限（1~10）的开关。判定方在 system_server，普通文件通道即可。
      */
-    @JvmStatic fun zoomMaxOn() = plainGate(K_ZOOM_MAX_ON, 0)
+    @JvmStatic fun zoomMaxOn() = flyUiGate(K_ZOOM_MAX_ON, 0)
 
     /** 3352：平行小窗（全屏二级页 + 小窗主界面），默认关 */
-    @JvmStatic fun splitWin() = plainGate(K_SPLIT_WIN, 0)
+    @JvmStatic fun splitWin() = flyopGate(K_SPLIT_WIN, 0)
+
+    /** 4327：上滑悬停面板——浮窗常态化加宽、去掉分屏（launcher 进程判定，默认关） */
+    @JvmStatic fun rapidWide() = plainGate(K_RAPID_WIDE, 0)
+
+    /** 4327：屏蔽小窗左右两侧的边缘缩放/拖动（C17 新增，默认关） */
+    @JvmStatic fun noSideDrag() = flyopGate(K_NO_SIDE_DRAG, 0)
 
     /**
      * 3308：**只有上限=1** 时才启用模块自己的「屏蔽贴边 + 串行关旧窗」。
@@ -866,7 +971,7 @@ object Cfg {
     }
 
     /** 小窗叠放自动错开（默认开；只有数量上限开着时才生效）。 */
-    @JvmStatic fun zoomCascade() = plainGate(K_ZOOM_CASCADE, 0)
+    @JvmStatic fun zoomCascade() = flyUiGate(K_ZOOM_CASCADE, 0)
 
     /**
      * 锁屏数字键盘「滑动输入密码」。
@@ -875,7 +980,7 @@ object Cfg {
      * [globalFlag] 的候选里已经包含 [Ctx.sysUi]，所以这里不用额外传 Context。
      */
     @JvmStatic
-    fun keyguardSlide(): Boolean = crossProcGate(K_KG_SLIDE)
+    fun keyguardSlide(): Boolean = flyUi() && crossProcGate(K_KG_SLIDE)
 
     /**
      * Flyme 式「通知收纳」总开关。
@@ -893,7 +998,7 @@ object Cfg {
 
     /** 屏蔽侧边栏边缘滑动（判定方 com.coloros.smartsidebar） */
     @JvmStatic
-    fun sidebarNoSwipe(): Boolean = crossProcGate(K_SIDEBAR_NOSWIPE)
+    fun sidebarNoSwipe(): Boolean = flyUi() && crossProcGate(K_SIDEBAR_NOSWIPE)
 
     /**
      * 「判定方在别的进程」的布尔开关统一读法。
@@ -1000,7 +1105,7 @@ object Cfg {
     @JvmStatic fun sugInstall() = sugGate(K_SUG_INSTALL)
     @JvmStatic fun sugKeep() = sugGate(K_SUG_KEEP)
     @JvmStatic fun sugLink() = sugGate(K_SUG_LINK)
-    @JvmStatic fun sugMsg() = sugGate(K_SUG_MSG, 0)
+    @JvmStatic fun sugMsg() = msgMaster()
     @JvmStatic fun sugMusic() = sugGate(K_SUG_MUSIC)
     @JvmStatic fun sugTorch() = sugGate(K_SUG_TORCH)
     @JvmStatic fun sugWeb() = sugGate(K_SUG_WEB)
@@ -1012,10 +1117,10 @@ object Cfg {
      * [Hooks.onNotify] 把包名写死成微信/QQ → 等于永远走不到。
      * 现在入口放开：微信/QQ 走各自的开关，其余应用一律看这个键。
      */
-    @JvmStatic fun sugMsgAll() = sugGate(K_SUG_MSG, 0)
+    @JvmStatic fun sugMsgAll() = msgMaster()
 
-    /** 信息气泡：头像气泡右侧显示消息内容（跟随气泡总开关；默认开） */
-    @JvmStatic fun sugInfo() = sugGate(K_SUG_INFO, 0)
+    /** 信息气泡：头像气泡右侧显示消息内容（跟随消息提醒总开关；逐应用名单控制） */
+    @JvmStatic fun sugInfo() = msgMaster()
 
     /** 该包要不要显示消息内容 = 信息气泡开关 && 生效应用名单（留空=全部） */
     @JvmStatic fun sugInfoAppOn(pkg: String) = sugInfo() && inList(K_SUG_INFO_APPS, pkg)
@@ -1082,9 +1187,9 @@ object Cfg {
     @JvmStatic
     fun wordOn(): Boolean = runCatching { getInt(K_SUG_WORD, 0) == 1 }.getOrDefault(false)
 
-    /// 其它应用（非微信/QQ）是否也要屏蔽悬浮通知。默认关。
+    /// 4061：屏蔽悬浮通知与消息气泡共用「消息提醒」总开关；逐应用名单控制
     @JvmStatic
-    fun nohuAll(): Boolean = masterOn() && eggMaster() && getInt(K_NOHU_ALL, 0) != 0
+    fun nohuAll(): Boolean = msgMaster()
 
     // ================= 生效应用白名单（留空 = 全部应用） =================
 
@@ -1149,6 +1254,16 @@ object Cfg {
     @JvmStatic
     fun bubDblClose(): Boolean = getBoolRaw(K_BUB_DBL_CLOSE, false)
 
+    /** 气泡竖向滑动：0=关闭(切换消息) / 1=下滑关闭 / 2=上滑关闭 / 3=上下滑都关闭；旧值 1 仍是下滑关闭 */
+    const val K_BUB_SWIPE_CLOSE = "oupao_bub_swipe_close"
+
+    @JvmStatic
+    fun bubSwipeMode(): Int {
+        // 按字符串读：getInt 走文件只读一字节，2/3 会被当成 1
+        val s = runCatching { getStr(K_BUB_SWIPE_CLOSE, "0") }.getOrDefault("0").trim()
+        return s.toIntOrNull()?.coerceIn(0, 3) ?: 0
+    }
+
     /** 长按电源键菜单里的「软重启」按钮（默认开） */
     @JvmStatic
     fun powerSoftReboot(): Boolean =
@@ -1200,12 +1315,40 @@ object Cfg {
 
     @JvmStatic fun iconSize() = intOf(K_ICON_SIZE, 100, 80, 120)
     @JvmStatic fun flyScale() = intOf(K_FLY_SCALE, 100, 80, 120)
+    /** 内环间距：默认 24%（= 当前版本的 0.24×主环半径） */
+    @JvmStatic fun flyGapInPct() = intOf(K_FLY_GAP_IN, 24, 0, 60)
+    /** 外环间距：默认 24% */
+    @JvmStatic fun flyGapOutPct() = intOf(K_FLY_GAP_OUT, 24, 0, 60)
+    /** 扇形张角：默认 74°（= 当前版本的 8°~82°）；最小 48° */
+    @JvmStatic fun flyAngleDeg() = intOf(K_FLY_ANGLE, 74, 48, 84)
+    /** 展开朝向：默认 0°（居中）；最大 ±5° */
+    @JvmStatic fun flyDirDeg() = intOf(K_FLY_DIR, 0, -5, 5)
+    /** 内环/外环显示内容：pins=面板固定应用（默认） / recent=最近应用 */
+    @JvmStatic fun flyRingContentIn(): String = ringContent(K_FLY_RING_CONTENT_IN)
+    @JvmStatic fun flyRingContentOut(): String = ringContent(K_FLY_RING_CONTENT_OUT)
+    private fun ringContent(key: String): String {
+        val v = runCatching { getStr(key, "pins") }.getOrNull()
+        return if (v == "recent") "recent" else "pins"
+    }
+
+    /**
+     * 某环在给定张角下最多能显示的图标数（真菜单与设置页预览同口径）。
+     * ring：0=主 1=内 2=外。主环张角 48° 时最小 3（含「更多」），74° 回到 6。
+     */
+    @JvmStatic fun fanRingCap(ring: Int, spanDeg: Int): Int {
+        val s = if (spanDeg < 48) 48 else if (spanDeg > 84) 84 else spanDeg
+        return when (ring) {
+            1 -> ((s / (74.0f / 3.0f)).toInt() + 1).coerceIn(1, 4)
+            2 -> ((s / (74.0f / 6.0f)).toInt() + 1).coerceIn(1, 7)
+            else -> (3 + ((s - 48) * 3.0f / 26.0f).toInt()).coerceIn(3, 6)
+        }
+    }
     @JvmStatic fun miniScale() = intOf(K_MINI_SCALE, 135, 110, 200)
 
     /**
      * 侧边栏触发区宽度。
      *
-     * 已对照 1741 smali 核实：下界 0x18=24、上界 0x28=40，默认值字符串为 "84"。
+     * 已对照 1741 版核实：下界 0x18=24、上界 0x28=40，默认值字符串为 "84"。
      * 也就是说默认值 84 会被夹到 40 —— 这是原实现里的既存矛盾（疑似上界本应是 400）。
      * 为保持行为完全一致，此处**原样保留**上界 40，未在迁移中"顺手修正"。
      * 若确认是笔误，改成 400 即可，但那属于功能变更，请单独验证。
@@ -1230,6 +1373,8 @@ object Cfg {
     /** 「更多应用」呼出方式：panel=悬浮面板 / window=原页面小窗 */
     @JvmStatic
     fun moreMode(): String {
+        // 独立两侧时强制走面板模式：不允许切到「小窗模式更多应用」
+        if (flySideSplit()) return "panel"
         // 3145+：newest-wins（面板里切换模式写系统侧文件；属主已修正，写入能落地）
         val v = runCatching { rawStr("oupao_more_mode", null) }.getOrNull()
         return if (v.isNullOrEmpty()) "panel" else v
@@ -1247,7 +1392,17 @@ object Cfg {
                 com.oupao.wiz.Ev.it("com.oupao.wiz.MODE").putExtra("mode", v)
             )
         }
-        // system_server 里能写；App 进程里会被 SELinux 拒，忽略即可
+        // 双文件通道：App 侧写 APP_DIR（自己的 data 目录，能写、且 writeStr 会 chmod 0644 可读），
+        // 系统侧写 SYS_DIR；moreMode() 的 rawStr 会两边都读、按 mtime 取较新的那份。
+        // ★ 之前只写 SYS_DIR：App 进程写会被 SELinux 拒 → 小窗页切「面板」永远落不了盘，
+        //   系统侧读到的还是旧的 "window"（现象：切面板后再次打开仍是小窗；反向正常）。
+        persistMoreMode(v)
+    }
+
+    /** 把「更多应用」呼出方式写入两份文件 + 本进程 prefs（供 moreMode() 的 rawStr 读取） */
+    @JvmStatic
+    fun persistMoreMode(v: String) {
+        runCatching { writeStr("$APP_DIR/oupao_more_mode", v) }
         runCatching { writeStr("$SYS_DIR/oupao_more_mode", v) }
         runCatching { saveStr("oupao_more_mode", v) }
     }
@@ -1303,9 +1458,21 @@ object Cfg {
     @JvmStatic
     fun flyPins(): String = pinsOf(K_FLY_PINS)
 
-    /** 小窗模式那套 */
-    @JvmStatic
-    fun deskPins(): String = pinsOf(K_DESK_PINS)
+    /** 独立两侧时，按侧（1=左 2=右）取/写那一套固定应用 */
+    /** 环：0=主 1=内 2=外；side：1=左 2=右。独立两侧时按侧加 _l/_r 后缀。 */
+    @JvmStatic fun pinsKeyFor(ring: Int, side: Int): String {
+        val base = when (ring) {
+            1 -> K_FLY_PINS_IN
+            2 -> K_FLY_PINS_OUT
+            else -> K_FLY_PINS
+        }
+        return if (flySideSplit()) base + (if (side == 1) "_l" else "_r") else base
+    }
+    @JvmStatic fun ringPins(ring: Int, side: Int): String = pinsOf(pinsKeyFor(ring, side))
+    @JvmStatic fun writeRingPins(ring: Int, side: Int, v: String) =
+        writePinsKey(pinsKeyFor(ring, side), v)
+    @JvmStatic fun sidePins(side: Int): String = ringPins(0, side)
+    @JvmStatic fun writeSidePins(side: Int, v: String) = writeRingPins(0, side, v)
 
     /** 引索条固定应用面板那套 */
     @JvmStatic
@@ -1313,9 +1480,6 @@ object Cfg {
 
     @JvmStatic
     fun setIdxPins(v: String) = writePinsKey(K_IDX_PINS, v)
-
-    @JvmStatic
-    fun setDeskPins(v: String) = writePinsKey(K_DESK_PINS, v)
 
     /**
      * 扇形菜单用的固定应用。
@@ -1328,20 +1492,12 @@ object Cfg {
      */
     @JvmStatic
     fun fanPins(): String {
-        // 2846：按「更多应用」的呼出方式取**对应那一套**（三套彼此独立）
-        val v = if ("window".equals(moreMode())) deskPins() else flyPins()
+        // 独立两侧：菜单数据 = 该侧「更多应用面板」数据（同一套，按侧取）
+        // 否则按「更多应用」的呼出方式取对应那一套（三套彼此独立）
+        // 4.0-4307：已彻底移除「更多应用小窗模式」，固定应用统一走面板那套
+        val v = if (flySideSplit()) sidePins(Pins.curSide) else flyPins()
         return if (v == PINS_EMPTY) "" else v
     }
-
-    /**
-     * 2841：小窗模式那套固定应用（`K_DESK_PINS`）。
-     *
-     * 与小窗版「更多应用」页共用；Global 优先（跨进程唯一可靠通道），文件兜底。
-     */
-
-
-    /** 2841：写小窗模式那套（App 侧写文件+广播；system_server 侧直接写 Global/文件） */
-
 
     /**
      * 2844：**固定应用的唯一写入口**。
@@ -1424,9 +1580,9 @@ object Cfg {
     }
 
     /**
-     * 读字符串。**默认值可以是 null**（与原版 smali 一致）。
+     * 读字符串。**默认值可以是 null**（与原实现一致）。
      *
-     * 为什么：Java 侧有些调用会传 null 作为默认值（如 Mus.pick 的 getStr(key, null)）。
+     * 为什么：部分调用会传 null 作为默认值（如 Mus.pick 的 getStr(key, null)）。
      * 如果参数声明为非空 String，Kotlin 会在进入函数体前做非空检查并抛 NPE，
      * 异常在调用点抛出、被 catch 吞掉 → 函数等于永返回默认值，表现就是「功能永远不生效」。
      */
@@ -1594,7 +1750,7 @@ object Cfg {
      *
      * 与 [rawInt] 的区别：rawInt 会先查 App 侧目录，而这里只读
      * `/data/system/oupao_cfg/<key>`，用于「确认系统侧文件到底有没有落盘」。
-     * 读不到返回 -2（smali 原实现用的是 -2 而不是 -1）。
+     * 读不到返回 -2（原实现用的是 -2 而不是 -1）。
      */
     @JvmStatic
     fun probeSys(key: String): Int {
@@ -1797,8 +1953,10 @@ object Cfg {
         // 3146：`persist.oupao.*` 通道**整段删除**。
         // 实测 `SystemProperties.set` 在 system_server 里一直 FAIL，历史上从没生效过；
         // 现在所有判定进程都能读远程 prefs，不需要这条假通道。
-        // 「应用间跳转小窗」开关变化时，同步 ColorOS 的 app_start_confirm 设置
-        // （开=关掉系统确认弹窗，关=还原）。⚠️ 只能在 **App 进程**做：
+        // **「轻量打开」总开关**变化时，同步 ColorOS 的 app_start_confirm 设置
+        // （开=关掉系统确认弹窗，关=还原）。注意绑的是总开关 K_LIGHT_OPEN，
+        // 不是「应用间跳转」子项：关子项不会恢复系统确认弹窗，必须关总开关。
+        // ⚠️ 只能在 **App 进程**做：
         // system_server 读写 Settings.Global 与执行 su 都会被拒（见 JumpConfirm）。
         // ⚠️ 对 QQ 自己画的确认框无效（那是 QQ 进程内的对话框）。
         // 「隐藏桌面图标」：只禁用/启用桌面图标那个 alias，不需要重启桌面，
@@ -2062,13 +2220,13 @@ object Cfg {
     /**
      * 【接收方】把广播里带来的开关值落到 /data/system/oupao_cfg/。
      *
-     * 与原 smali 逐条对齐（54 个键）：
+     * 与原实现逐条对齐（54 个键）：
      *   putOne(intent, key)    —— 布尔量：getIntExtra(key, -1)，<0 忽略，
      *                              否则 writeOne(SYS_DIR/key, v == 1)
      *   putOneStr(intent, key) —— 字符串量：getStringExtra(key)，null 忽略，
      *                              否则 writeStr(SYS_DIR/key, value)
      *   putNumber(intent, key) —— 数字量：Integer 或可解析的 String，
-     *                              否则 writeStr(SYS_DIR/key, String.valueOf(v))
+     *                              否则 writeStr(SYS_DIR/key, v.toString())
      *
      * 注意：这是「从 Intent 读值写本地」，和 push() 的「读本地写 Intent」
      * 正好相反——之前两个方向写反了，系统侧永远收不到用户设置。
@@ -2111,6 +2269,18 @@ object Cfg {
         runCatching { FlyS.sync() }
         // 3206：开关拨动后立刻同步「侧边栏占用区」，否则要等重启才生效
         runCatching { Cfg.applySidebarRegion() }
+        // Flyme 小窗 / 隐藏三点 / 双模式：拨完立刻刷新当前小窗的顶部留白与三点显隐。
+        // 只有 Flyme小窗 开着时才做——功能关时保持原有 capClean 行为不变（不额外 relayout）。
+        runCatching {
+            val touched = intent.hasExtra(K_FLYME_WIN) ||
+                intent.hasExtra(K_CAP_CLEAN) ||
+                intent.hasExtra(K_DUAL_MODE)
+            if (touched && flymeWin()) {
+                com.oupao.wiz.Hooks.main()?.post {
+                    runCatching { com.oupao.wiz.Cap.refreshNow() }
+                }
+            }
+        }
         // 跳转确认弹窗的同步放在 App 侧的 save() 里做（system_server 无权改），见 JumpConfirm。
     }
 
@@ -2207,8 +2377,8 @@ object Cfg {
             // 2847：**push 不再携带小窗/引索两套**。
             //   它们各自写入时走 writePinsKey → 广播 → system_server 回写自己那个 key。
             //   以前放在 push 里会在切换模式时把三套互相灌成一份。
-            // 2844：不再把 idx/desk 两个 key 发出去。
-            //   它们以前会 `takeIf{isNotEmpty()}`，而 idxPins()/deskPins() 空时
+            // 2844：不再把 idx key 发出去。
+            //   它以前会 `takeIf{isNotEmpty()}`，而 idxPins() 空时
             //   **回退 flyPins()** → 把面板数据灌进另一个 key，
             //   两边互相覆盖——这就是用户看到的「串」。
             putS(i, K_FLY_RANGE, getStr(K_FLY_RANGE, "40"))
@@ -2261,8 +2431,8 @@ object Cfg {
     /** 上一次触发索引条重建的固定应用值（key=value），避免同值重复重建 */
     private var lastPinsBcast: String = ""
 
-    /** 2841：三套固定应用的 key 集合 */
-    private fun isPinsKey(k: String) = k == K_FLY_PINS || k == K_IDX_PINS || k == K_DESK_PINS
+    /** 2841：固定应用的 key 集合（小窗 desk 那套已移除） */
+    private fun isPinsKey(k: String) = k == K_FLY_PINS || k == K_IDX_PINS
 
     private fun putOneStr(intent: android.content.Intent, key: String) {
         runCatching {
@@ -2321,7 +2491,10 @@ object Cfg {
         K_SUG_MUSIC, K_SUG_INSTALL, K_SUG_WEB, K_SUG_BROWSER,
         K_FLY_STAY_OFF, K_NOHU_ALL,
         K_FLY_MASTER, K_FLY_UI, K_FLY_UI_BAR, K_FLY_BORDER_OFF, K_NO_SPLASH,
-        K_HIDE_ICON,
+        K_HIDE_ICON, K_OPEN_MAX, K_DUAL_MODE, K_FLYME_WIN, K_HAND_BAR,
+        K_CONTACT_BAR,
+        K_PAY_WECHAT_PAYCODE, K_PAY_WECHAT_SCAN, K_PAY_ALIPAY_PAYCODE, K_PAY_ALIPAY_SCAN,
+        K_PAY_ON,
         K_FLY_LEFT,
         K_FLY_RIGHT, K_FLY_MINI, K_FLY_MINI_EASY, K_MINI_BIG, K_GAME_MASTER,
         K_GAME_BLOCK_SUG, K_GAME_BLOCK, K_FLYOP_MASTER,
@@ -2357,7 +2530,7 @@ object Cfg {
 
     /** 原版 apply() 里的字符串键 */
     private val STR_KEYS = listOf(
-        K_MUSIC_PKG, K_BUB_POS, K_BUB_POS_LAND, K_FLY_PINS, K_IDX_PINS, K_DESK_PINS,
+        K_MUSIC_PKG, K_BUB_POS, K_BUB_POS_LAND, K_FLY_PINS, K_IDX_PINS,
         K_FLY_RANGE, K_FLY_CLOSE, K_FLY_SCALE, K_ICON_SIZE, K_IDX_SIDE,
         // 生效应用白名单（留空 = 全部应用）
         K_BUBBLE_APPS, K_NOHU_APPS, K_SUG_INFO_APPS,
@@ -2393,6 +2566,8 @@ object Cfg {
         K_NO_SPLASH to false,
         // 隐藏桌面图标：默认关
         K_HIDE_ICON to false,
+        // Flyme 小窗：默认关（改变小窗内容布局，用户主动开）
+        K_FLYME_WIN to false,
         // 消息头像气泡：默认关（用户要求默认关闭，需要时再开）
         K_SUG_MSG to false,
         // 信息气泡默认关
@@ -2410,9 +2585,9 @@ object Cfg {
         // 3114：轻量打开（通知/跳转/设置页合并）默认关
         K_LIGHT_OPEN to false,
         // 场景开关：默认尽量保持 3466 行为（通知/设置/应用间跳转/控制中心开；游戏内跳转关）
-        K_LIGHT_NOTIF_PORT to true, K_LIGHT_NOTIF_LAND to true, K_LIGHT_QS to true,
-        K_LIGHT_JUMP_SETTINGS to true, K_LIGHT_JUMP_THIRD to true,
-        K_LIGHT_SHARE to true, K_LIGHT_TEXT to true, K_LIGHT_GAME to false,
+        K_LIGHT_NOTIF_PORT to false, K_LIGHT_NOTIF_LAND to false, K_LIGHT_QS to false,
+        K_LIGHT_JUMP_SETTINGS to false, K_LIGHT_JUMP_THIRD to false,
+        K_LIGHT_SHARE to false, K_LIGHT_TEXT to false, K_LIGHT_GAME to false,
         // 2830：屏蔽侧边栏滑动，默认**关**（2799 起默认不屏蔽；必须与
         // SideDock.swipeAllowed() 的「没写过=放行」保持一致，否则 push 会把它当 true 发出去）
         K_SIDEBAR_NOSWIPE to false,
@@ -2424,6 +2599,10 @@ object Cfg {
         K_ZOOM_MAX_ON to false,
         // 3352：平行小窗默认关（行为与出厂/旧版一致，用户自己开）
         K_SPLIT_WIN to false,
+        // 4327：上滑悬停面板加宽默认关（改多任务界面的触发表单，用户自己开）
+        K_RAPID_WIDE to false,
+        // 4327：屏蔽小窗两侧拖动默认关
+        K_NO_SIDE_DRAG to false,
         // 锁屏滑动输入：默认关（会改变锁屏输入方式，用户自己开）
         K_KG_SLIDE to false,
         // 小窗叠放自动错开：默认关（用户要求所有功能开关默认关闭；只在「限制小窗数量」开着时才起作用）
@@ -2432,6 +2611,14 @@ object Cfg {
         K_NOTIF_BOX to false,
         // 自动收纳静默通知：默认关（用户自己要开才自动收）
         K_NOTIF_BOX_AUTO to false,
+        // 小窗底部联系人头像：默认关（只有 QQ/微信/TIM 小窗才出现）
+        K_CONTACT_BAR to false,
+        // 聚合支付：四个工具动作默认全开
+        K_PAY_ON to true,
+        K_PAY_WECHAT_PAYCODE to true,
+        K_PAY_WECHAT_SCAN to true,
+        K_PAY_ALIPAY_PAYCODE to true,
+        K_PAY_ALIPAY_SCAN to true,
 
     )
 }

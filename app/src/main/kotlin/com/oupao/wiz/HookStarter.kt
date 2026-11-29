@@ -21,6 +21,9 @@ class HookStarter : XMH() {
 
     override fun beforeHookedMethod(param: XMP) {
         val starter = param.thisObject ?: return
+        // 4040：FileZoom.startZoomWindow 内部会再走一次 ActivityStarter，
+        // 带标记的那次启动不做任何接管（否则自己拦截自己，递归/双开）。
+        if (runCatching { isFileZoomStart(starter) }.getOrDefault(false)) return
         // 2932：控制中心/磁贴 → 「**先收控制中心、再出小窗**」。
         //   注入派（inject）只能改参数、启动仍立即发生 → 小窗先出、面板后收（用户一直抱怨的顺序）。
         //   改成 preempt：拦下本次启动 + 立即发一条 collapsePanels（SystemUI 自己的收起动画）
@@ -61,8 +64,6 @@ class HookStarter : XMH() {
      */
     private fun takeAsZoom2852(param: XMP, starter: Any?): Boolean {
         if (starter == null) return false
-        // 2979：选择器类启动一律不接管
-        if (CrossZoom.chooserJustSeen()) return false
         if (preempting.get() == true) return false
         if (CrossZoom.inZoomNow()) return false
         if (!Cfg.crossZoom()) return false
@@ -73,25 +74,73 @@ class HookStarter : XMH() {
             ?: return false
 
         val caller = (readField(starter, "mCallingPackage") as? String)
-            ?: (request?.let { readField(it, "callingPackage") } as? String)
+            ?: (request?.let { readField(it, "callingPackage") as? String })
             ?: scanCaller(param)
-            ?: return false
+            ?: run {
+                // 2026-11-26：file:// 的打开有时拿不到 caller（QQ 先起 MT Main 那条路），
+                // 静默放行会变成全屏；这里留一行，下次日志能直接看到是 caller 丢了。
+                if (CrossZoom.isFileOpenIntent(intent)) {
+                    SLog.r("XZinj", "XZinj: fileOpen 拿不到 caller → 放行原启动 dat=" +
+                        intent.dataString?.take(60), 600L)
+                }
+                return false
+            }
 
         val target = CrossZoom.targetPkg(intent)
             ?: CrossZoom.resolveTarget(Cfg.sysContext(), intent)
         val hasResult = request?.let { readField(it, "resultTo") } != null
+        // ★ 4040：文件打开（content:// / file://）改走 ROM 自己的小窗启动通道：
+        //   OplusZoomWindowManagerService.startZoomWindow(intent, bundle, user, callPkg,
+        //   intentGrants) —— 内部 ActivityStarter.setIntentGrants(intentGrants)，把这次原启动
+        //   要授予的 URI 权限一起交过去，所以既是一次到位的小窗，也不会「无法读取文件」。
+        //   （4028~4035 那套「放行原启动 + 注入 windowingMode=100 + 900ms 兜底转窗」已删除：
+        //    它只是把 windowingMode 改成 100，尺寸按柔性任务算、没有 ROM 的 zoom 初始化，
+        //    最后靠兜底缩一下，还会把当时的前台全屏 task 卷进转换。）
+        //   拿不到 intentGrants 就放行原启动（全屏）—— 宁可不开小窗，也不丢文件读取权限。
+        // 为什么放在 chooserJustSeen 之前：
+        //   QQ「用其他应用打开」走的是系统选择器转发，那一次如果被 2979 那条
+        //   「选择器类启动一律不接管」提前 return，就永远转不了了。
+        if (target != null && caller != target &&
+            (intent.data?.scheme == "content" || intent.data?.scheme == "file") &&
+            CrossZoom.isFileOpenIntent(intent) && Cfg.lightJumpThird()
+        ) {
+            val user0 = (request?.let { intField(it, "userId") } ?: userId())
+                .let { if (it < 0) 0 else it }
+            // 4040：文件打开改走 ROM 自己的小窗启动通道
+            //   `OplusZoomWindowManagerService.startZoomWindow(intent, bundle, user, pkg, grants)`：
+            //   它内部 `ActivityStarter.setIntentGrants(intentGrants)`，把这次启动原本要授予的
+            //   URI 权限一起带过去 → 既是一次到位的小窗，content:// 也不会「无法读取文件」。
+            //   之前 4028~4035 那套「放行原启动 + 注入 extra_window_mode=100 / LaunchScenario=1」
+            //   只是把 windowingMode 改成 100：尺寸按柔性任务算（大半屏）、没有 ROM 的
+            //   enterZoom/initZoomTaskState 初始化，最后靠 900ms 兜底缩一下（顺带把前台
+            //   全屏 task 也卷进转换）。那套已整段删除，不再叠补丁。
+            if (CrossZoom.isChooserTarget(target)) return false
+            val grants = request?.let {
+                readField(it, "intentGrants") ?: readField(it, "mIntentGrants")
+            }
+            // 2026-11-26：file:// 不需要 URI 授权，grant=null 也要走 FileZoom。
+            //   QQ 先起 MT Main（file://）那条路就是没有 grants，旧逻辑直接放行全屏，
+            //   用户看到「另一个版本的 MT 不能小窗跳转」。
+            if (grants == null && intent.data?.scheme != "file") {
+                // 拿不到原启动的 URI 授权凭据 → 不自己重发（会丢权限），放行原启动（全屏）
+                SLog.r("XZinj", "XZinj: fileOpen 无 intentGrants → 放行原启动 -> " + target, 600L)
+                return false
+            }
+            // callPkg 用原启动 request 里的 callingPackage（ROM 自己也这么取），
+            // 保证 startZoomWindow 内部的 callingPackage 判定与这次启动完全一致。
+            val callPkg = request?.let { readField(it, "callingPackage") as? String } ?: caller
+            val opened = runCatching {
+                FileZoom.open(intent, optionsBundle(starter, request), user0, callPkg, grants)
+            }.getOrDefault(false)
+            SLog.r("XZinj", "XZinj: fileOpen startZoomWindow ok=" + opened + " -> " + target, 600L)
+            return opened
+        }
+
+        // 2979：选择器类启动一律不接管
+        if (CrossZoom.chooserJustSeen()) return false
+
         val take = CrossZoom.shouldTake(intent, caller, target, hasResult)
         if (!take) {
-            // ★ 3359+（C17/C16 实测）：content:// / file:// 的文件打开**不能取消原启动**
-            //   （取消后 URI 临时授权就没了，MT 能起来但读不到文件 → 自己 finish）。
-            //   但用户要的是 C16 那样「以小窗打开」，所以这里**只注入 zoom 参数、放行原启动**：
-            //   原启动保留 → 授权在；ActivityOptions 带小窗键 → 系统按小窗起。
-            if (hasResult && caller != target && !CrossZoom.isSystemApp(target) &&
-                CrossZoom.isFileOpenIntent(intent)
-            ) {
-                val okInj = runCatching { injectZoomOptions(starter, request) }.getOrDefault(false)
-                SLog.r("XZinj", "XZinj: fileOpen → 注入小窗放行 inj=" + okInj + " -> " + target, 400L)
-            }
             return false
         }
         if (hasResult) {
@@ -123,6 +172,15 @@ class HookStarter : XMH() {
         } finally {
             preempting.set(false)
         }
+    }
+
+    /** 这次启动是不是 FileZoom 自己发起的（带 EXTRA_STARTED 标记） */
+    private fun isFileZoomStart(starter: Any): Boolean {
+        val request = readField(starter, "mRequest")
+        val it0 = (readField(starter, "mIntent") as? Intent)
+            ?: (request?.let { readField(it, "intent") as? Intent })
+            ?: return false
+        return it0.getIntExtra(FileZoom.EXTRA_STARTED, 0) == 1
     }
 
     /** 2939：就地把 zoom 参数写进这次启动的 ActivityOptions（不取消启动）。 */
@@ -305,7 +363,8 @@ class HookStarter : XMH() {
         // ★ 3359+：content:// / file:// 的文件打开——不取消原启动，只补 zoom 参数。
         //   （原启动保留才能保住 URI 临时授权；options 带小窗键 → 仍按小窗打开。）
         //   ★ 同应用内部跳转（日历待办卡片 → CreateEventOrTaskActivity）**不注入**，保持全屏。
-        if (CrossZoom.isFileOpenIntent(intent)) {
+        //   ★ 3952：注入前必须看「应用间跳转」开关。
+        if (CrossZoom.isFileOpenIntent(intent) && Cfg.lightJumpThird()) {
             val caller0 = (readField(starter, "mCallingPackage") as? String)
                 ?: (request?.let { readField(it, "callingPackage") } as? String)
             val target0 = CrossZoom.targetPkg(intent)
@@ -313,8 +372,9 @@ class HookStarter : XMH() {
             if (caller0 != null && caller0 == target0) return
             // 安装器/系统文件处理应用 → 保持全屏（不要开成小窗）
             if (target0 != null && CrossZoom.isSystemApp(target0)) return
-            val ok = runCatching { injectZoomOptions(starter, request) }.getOrDefault(false)
-            SLog.r("XZinj", "XZinj: fileOpen → 注入小窗放行 inj=" + ok + " -> " + (target0 ?: "?"), 400L)
+            // 4040：文件打开统一由 takeAsZoom2852 里的 FileZoom（ROM startZoomWindow +
+            // intentGrants）接管；这里不再注入 options，避免又变成 windowingMode=100 的假小窗。
+            SLog.r("XZinj", "XZinj: fileOpen → 交给 FileZoom（此处不注入） -> " + (target0 ?: "?"), 600L)
             return
         }
         // 2933：**去掉「已注入」标记**。
@@ -385,16 +445,27 @@ class HookStarter : XMH() {
         caller: String? = null,
         resolvedPkg: String? = null,
     ): String? {
-        if (intent.getIntExtra(EXTRA_SOURCE, 0) == SOURCE_NOTIFICATION) return "notification"
+        // ★ 3952：通知来源也要看子开关。
+        if (intent.getIntExtra(EXTRA_SOURCE, 0) == SOURCE_NOTIFICATION) {
+            return if (Cfg.lightNotifPort() || Cfg.lightNotifLand()) "notification" else null
+        }
         if (intent.getBooleanExtra(EXTRA_QUICK_SETTINGS, false)) {
             return if (Cfg.lightQs()) "control_center" else null
         }
         val fromSystemUi = systemUiUid > 0 &&
             (callingUid == systemUiUid || realCallingUid == systemUiUid || requestRealUid == systemUiUid)
         val target = intent.component?.packageName ?: intent.`package` ?: return null
+        // ★ 4055/4056：官方文字选择/分享器打开网页或搜索（VIEW http(s) / PROCESS_TEXT → 浏览器）
+        //   不再当「同应用子页」全屏。实测链路：android.ext.services → mark.via.Trampoline →
+        //   mark.via.Shell；以及 com.coolapk.market → com.heytap.browser.SearchActivity（PROCESS_TEXT）。
+        //   两次都带 resultTo，被下面的同应用规则和 CrossZoom 的 webResult 规则挡成全屏。
+        //   浏览器网页/搜索这一跳注入小窗即可（不取消原启动，resultTo 保留）；设置子页、
+        //   非浏览器 App-Link 仍保持全屏。
+        val webBrowser = (CrossZoom.isWebLaunch(intent) || CrossZoom.isTextSearchTarget(intent, target)) &&
+                CrossZoom.isBrowserPkg(target)
         // 同应用内部子页（设置 → 设置子页、QQ → QQ 子页）：resultTo 也不注入小窗。
         // 用户实测：系统设置里点某个选项，子页被 HookStarter 的 settings_result 分支注入成了小窗。
-        if (hasResult && !caller.isNullOrEmpty() && caller == target) {
+        if (hasResult && !caller.isNullOrEmpty() && caller == target && !webBrowser) {
             SLog.r("XZinj", "XZinj: 同应用子页 + resultTo → 全屏 " + caller + " -> " + target, 800L)
             return null
         }
@@ -436,7 +507,9 @@ class HookStarter : XMH() {
         // ★ 2973（用户：QQ 分享到微信还是全屏）：
         //   分享带 `FLAG_ACTIVITY_FORWARD_RESULT`，所以 takeReason 会因 `forwardResult` 放行（不能取消）。
         //   但**注入**小窗是安全的：不取消原启动，分享结果照常回 QQ。
+        //   ★ 3952：注入前必须看「分享」子开关。
         if (CrossZoom.isSdkShare(intent, target)) {
+            if (!Cfg.lightShare()) return null
             // ★ 2974：如果这一跳实际落到**选择器**（ColorOS「分身选择器」就是），
             //   或目标应用**有分身**→ 不注入。否则选择器会出现在小窗里（用户实测）。
             // ★ 2976：有分身的应用会先弹「选择打开的应用」。
@@ -467,7 +540,11 @@ class HookStarter : XMH() {
         }
         // 网页 + FORWARD_RESULT：Chooser 转发出来的链接（QQ「其他应用打开」→ 浏览器）。
         // 这类也是 resultTo，但不能取消；用注入通道，既保留结果又按小窗起。
+        // 游戏内这类跳转归「游戏内跳转」开关，否则归「应用间跳转」。
         if (webForward) {
+            val inGame = runCatching { Sug.isGameFg() }.getOrDefault(false)
+            val on = if (inGame) Cfg.lightGame() else Cfg.lightJumpThird()
+            if (!on) return null
             SLog.r(
                 "XZinj",
                 "XZinj: 网页 FORWARD_RESULT → 注入小窗 " + caller + " -> " + target,
@@ -476,16 +553,70 @@ class HookStarter : XMH() {
             return "web_forward"
         }
         if (hasResult && CrossZoom.isSettingsTarget(target)) {
+            // 传送门拖拽进设置（caller=com.oplus.contentportal，action=…settings.ViewDrag）：
+            // 用户是在设置页里拖内容，不是"打开一个新页面"，原地全屏。
+            val act0 = intent.action ?: ""
+            if (caller == "com.oplus.contentportal" || act0.contains("ViewDrag")) {
+                SLog.r("XZinj", "XZinj: 传送门拖拽 → 全屏 " + caller + " -> " + target, 400L)
+                return null
+            }
+            // ColorOS 设置内部子页（通知与控制中心 → 状态栏/控制中心…）走的是
+            // `oplus.intent.settings.action.*`，callingUid 可能是 system_server(1000)，
+            // 所以 caller 看起来不是 com.android.settings，单靠 caller 判据挡不住。
+            // 这类动作属于设置页原地翻页，必须全屏。
+            if (act0.startsWith("oplus.intent.settings.") ||
+                act0.startsWith("com.oplus.settings.") ||
+                act0.startsWith("com.android.settings.")
+            ) {
+                SLog.r("XZinj", "XZinj: 设置内部 action → 全屏 " + caller + " -> " + target + " act=" + act0, 400L)
+                return null
+            }
+            // 设置应用**内部**跳自己的子页（通知与控制中心 → 状态栏/控制中心…）：
+            // 和传送门拖拽同一类，属于原地翻页，不能注入 zoom。
+            // 不能只看 fg==target：小窗/转场时 Sug.fgPkg() 可能还是桌面或旧应用，
+            // 会把全屏设置页的子页注入成小窗。
+            if (CrossZoom.isSettingsTarget(caller) || caller == target) {
+                SLog.r("XZinj", "XZinj: 设置内部子页 → 全屏 " + caller + " -> " + target, 400L)
+                return null
+            }
+            // 目标就是当前前台这个应用（设置页里点自己的子页、传送门把内容拖到设置）：
+            // 这是应用内部动作，原地全屏，不能再塞一个小窗任务。
+            // 之前只看 isSettingsTarget、不看前台，于是「全屏设置里点一下变成小窗」。
+            val fg = Sug.fgPkg()
+            if (fg != null && fg == target) return null
+            // 尊重「轻量打开 → 设置页」开关：关掉就全屏。
+            // 之前这条注入完全不看开关，和 CrossZoom 的 settingsTarget 判据互相打架。
+            if (!Cfg.lightJumpSettings()) return null
             SLog.r("XZinj", "XZinj: 设置页 + resultTo → 注入小窗 " + caller + " -> " + target, 400L)
             return "settings_result"
         }
         // 2890：磁贴点出来的设置页是走 PendingIntent 的 —— 不抢启动，但必须注入。
         if (pendingIntent != null) {
-            if (!isTileLike(intent, target)) return null
-            return if (Cfg.lightQs()) "control_center_pending" else null
+            if (isTileLike(intent, target)) return if (Cfg.lightQs()) "control_center_pending" else null
+            // 通知中心点击：ColorOS 16 的 SystemUI 直接把 contentIntent 发出去
+            // （StatusBarNotificationActivityStarter 里 setNotificationTypeStarterLog 那层
+            //  只写 launch_source_type，zoom 参数靠我们注入）。这里按「PI 创建方 == 目标包」
+            // 认通知：通知的 contentIntent 由应用自己创建，磁贴/系统 PI 的创建方是 SystemUI。
+            if (target in SKIP_TARGETS) return null
+            val creator = pendingIntentCreator(pendingIntent)
+            val notifOn = notifGateOn()
+            if (creator != null && creator == target) {
+                // 用 Log.i 而不是 SLog：日志静默(oupao_log_quiet=1)时 SLog 整段不输出，
+                // 「通知点击到底有没有注入」这类关键判断必须留痕。
+                android.util.Log.i(
+                    "oupao",
+                    "XZinj: 通知 PendingIntent caller=" + caller + " creator=" + creator +
+                        " -> " + target + " on=" + notifOn + " act=" + intent.action,
+                )
+                if (notifOn) return "notification_pending"
+            }
+            return null
         }
         if (target in SKIP_TARGETS) return null
         if (fromSystemUi) {
+            // ★ 开关归属：SystemUI 的**非 PendingIntent** 启动 = 控制中心磁贴/快捷开关
+            //   （ColorOS 16/17 的通知点击都是 contentIntent.send，走上面的 pendingIntent 分支，
+            //    按「竖屏/横屏打开通知」判，不会被这里误当成磁贴）。
             if (!Cfg.lightQs()) return null
             // 2892：磁贴的 action 不一定带 quicksettings/QS_TILE（实测 com.android.phone 那条是
             //   android.settings.NETWORK_OPERATOR_SETTINGS），所以这里改用同一个 isTileLike 判据，
@@ -499,6 +630,14 @@ class HookStarter : XMH() {
         if (CrossZoom.fromControlCenter(target)) {
             return if (Cfg.lightQs()) "control_center_launcher" else null
         }
+        // ★ 4055：浏览器网页（官方分享器/文字菜单的「打开/搜索」）→ 注入小窗。
+        //   放在最后：前面的 launcher/选择器/分享/设置等闸门仍然优先。
+        //   这类启动本质是 PROCESS_TEXT（选文字 → 搜索/打开），归「文本操作」开关。
+        if (webBrowser) {
+            if (!Cfg.lightText()) return null
+            SLog.r("XZinj", "XZinj: 浏览器网页 → 注入小窗 " + caller + " -> " + target, 400L)
+            return "web_browser"
+        }
         return null
     }
 
@@ -511,6 +650,23 @@ class HookStarter : XMH() {
             target.contains("settings", true) ||
             target == "com.android.phone" ||
             target == "com.oplus.wirelesssettings"
+    }
+
+    /** PendingIntentRecord 的创建方包名（通知的 contentIntent = 发通知的那个应用）。 */
+    private fun pendingIntentCreator(pi: Any?): String? {
+        if (pi == null) return null
+        (readField(pi, "packageName") as? String)?.let { if (it.isNotEmpty()) return it }
+        val key = readField(pi, "key")
+        return key?.let { readField(it, "packageName") as? String }
+    }
+
+    /** 「竖屏/横屏打开通知」：按当前屏幕方向取对应开关。 */
+    private fun notifGateOn(): Boolean {
+        val land = runCatching {
+            Cfg.sysContext()?.resources?.configuration?.orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        }.getOrDefault(false)
+        return if (land) Cfg.lightNotifLand() else Cfg.lightNotifPort()
     }
 
     private fun optionsBundle(starter: Any, request: Any?): Bundle? {

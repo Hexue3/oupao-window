@@ -11,7 +11,12 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * 3284：模块界面「一键导出日志」——导出后直接拉起系统分享。
+ * 名称：一键导出日志（root 打包 + 系统分享）
+ *
+ * 进程/调用方：模块 App（用 root 执行 shell 收集系统侧日志）
+ * 关键点：把模块日志、LSPosed 日志、logcat/dmesg/dumpsys、ANR/tombstone/dropbox
+ *   拷到 cache 再打成 zip 分享；中间目录打完包立即删、zip 十分钟后自动删，
+ *   下次导出前也会先清一次残留。
  *
  * 打包内容（都是为了"排除我们自己的 bug"能一次看全）：
  *  ```
