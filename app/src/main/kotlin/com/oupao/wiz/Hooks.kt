@@ -366,6 +366,8 @@ class Hooks private constructor() {
             val v0_0 = task
             // 关窗动作一开始就收联系人卡片
             try { ContactBar.onZoomClosed(Win.taskId(v0_0)) } catch (ignore: Throwable) {}
+            // 4467：窗口被关闭 → 忘记它记住的迷你窗位置（下次重新开窗回默认）
+            runCatching { MiniUI.clearPos(v0_0) }
             val now = SystemClock.uptimeMillis()
             if (now - closeAt < 800L) {
                 val sameCap = v1_0 != null && v1_0 === closeCap
@@ -765,7 +767,193 @@ class Hooks private constructor() {
             return
         }
 
+        /**
+         * 4467：迷你窗放大后，底部上滑会让 ROM 启动"比例弹簧动画"把它缩回原生迷你尺寸
+         * （bounds 不变、只改 scale，所以 Task.setBounds 抓不到）。放大态下直接跳过这个
+         * 弹簧动画的启动，尺寸就不动。
+         */
+        private fun installMiniScaleKeep(p5: ClassLoader) {
+            try {
+                val cls = Rt.cls(p5, "com.android.server.wm.FlexibleTaskScaleManager") ?: run {
+                    SLog.i("MiniBig: 未找到 FlexibleTaskScaleManager")
+                    return
+                }
+                var n = 0
+                for (m in cls.declaredMethods) {
+                    if (m.name != "startSameRatioScaleSpringAnimInAnimHandler" &&
+                        m.name != "startMultiRatioScaleSpringAnimInAnimHandler"
+                    ) continue
+                    XBridge.hookMethod(m, XMH.before { p ->
+                        if (!Cfg.miniBig()) return@before
+                        if (MiniUI.memW == 0 || MiniUI.memTid == 0) return@before
+                        val t = p.argOrNull(0) ?: return@before
+                        if (Win.taskId(t) != MiniUI.memTid) return@before
+                        if (MiniUI.isMini(t) && !MiniUI.isBig()) return@before
+                        p.result = null
+                        p.returnEarly = true
+                        SLog.r("r-miniup", "MiniBig: 跳过比例弹簧 " + m.name, 300L)
+                    })
+                    n++
+                    SLog.i("MiniBig: 比例弹簧已挂钩 " + m.name)
+                }
+                SLog.i("MiniBig: 比例弹簧拦截 n=" + n)
+            } catch (t: Throwable) {
+                SLog.e("MiniBig: installMiniScaleKeep EX", t)
+            }
+        }
+
+        /**
+         * 4467：迷你窗的"默认几何"来自 OplusZoomDisplay.getDefaultZoomScaleBounds /
+         * getDefaultMiniZoomScaleBounds（getZoomBounds 内部就是调它们）。
+         * 放大态下把返回矩形按配置倍数放大，系统后续所有默认尺寸计算都会变大，
+         * 上滑收拢也不会再缩回原始迷你尺寸。
+         */
+        private fun installMiniDisplayBounds(p5: ClassLoader) {
+            try {
+                val cls = Rt.cls(p5, "com.android.server.wm.OplusZoomDisplay") ?: run {
+                    SLog.i("MiniBig: 未找到 OplusZoomDisplay")
+                    return
+                }
+                var n = 0
+                for (m in cls.declaredMethods) {
+                    // 追踪证实：手势/旋转期间真正被查询的是这些"当前比例"取值方法。
+                    // 放大态下统一按倍数放大返回值（float 是比例，int 是像素宽）。
+                    if (m.name == "getCurrRatioMiniFlexibleScale" ||
+                        m.name == "getCurrRatioMaxFlexibleScale" ||
+                        m.name == "getCurrRatioMinFlexibleScale" ||
+                        m.name == "getDefaultFlexibleScale" ||
+                        m.name == "getCurrentRatioMiniVisualWidth" ||
+                        m.name == "getCurrentRatioDefaultVisualWidth" ||
+                        m.name == "getCurrentRatioMaxVisualWidth" ||
+                        m.name == "getCurrentRatioMinVisualWidth"
+                    ) {
+                        val isFloat = m.returnType == Float::class.javaPrimitiveType
+                        if (!isFloat && m.returnType != Integer.TYPE) continue
+                        XBridge.hookMethod(m, XMH.after { p ->
+                            if (!Cfg.miniBig()) return@after
+                            if (MiniUI.memW == 0 || MiniUI.memTid == 0) return@after
+                            // openMax 已把默认值拉到最大，此时不要再叠乘
+                            if (m.name == "getDefaultFlexibleScale" && Cfg.openMax()) return@after
+                            val k = Cfg.miniScale() / 100f
+                            if (k <= 1.001f) return@after
+                            if (isFloat) {
+                                val f = (p.result as? Number)?.toFloat() ?: return@after
+                                if (f <= 0.02f || f > 1.5f) return@after
+                                val v = Math.min(f * k, 1f)
+                                p.setResult(v)
+                                SLog.r(
+                                    "r-minikeep",
+                                    "MiniBig: " + m.name + " " + f + " -> " + v, 400L
+                                )
+                            } else {
+                                val w = (p.result as? Number)?.toInt() ?: return@after
+                                if (w <= 0 || w > 4000) return@after
+                                val v = Math.round(w * k)
+                                p.setResult(v)
+                                SLog.r(
+                                    "r-minikeep",
+                                    "MiniBig: " + m.name + " " + w + " -> " + v, 400L
+                                )
+                            }
+                        })
+                        n++
+                        SLog.i("MiniBig: 尺寸取值已挂钩 " + m.name)
+                    }
+                    if (m.name != "getDefaultZoomScaleBounds" &&
+                        m.name != "getDefaultMiniZoomScaleBounds"
+                    ) continue
+                    if (!android.graphics.Rect::class.java.isAssignableFrom(m.returnType)) continue
+                    XBridge.hookMethod(m, XMH.after { p ->
+                        if (!Cfg.miniBig()) return@after
+                        if (MiniUI.memW == 0 || MiniUI.memTid == 0) return@after
+                        val r = p.result as? Rect ?: return@after
+                        if (r.width() <= 0 || r.width() >= MiniUI.memW - 16) return@after
+                        val k = Cfg.miniScale() / 100f
+                        if (k <= 1.001f) return@after
+                        val w = Math.round(r.width() * k)
+                        val h = Math.round(r.height() * k)
+                        val x = r.left + (r.width() - w) / 2
+                        val y = r.top + (r.height() - h) / 2
+                        p.setResult(Rect(x, y, x + w, y + h))
+                        SLog.r(
+                            "r-minikeep",
+                            "MiniBig: " + m.name + " 放大 " + r.width() + " -> " + w, 300L
+                        )
+                    })
+                    n++
+                    SLog.i("MiniBig: 默认几何已挂钩 " + m.name)
+                }
+                SLog.i("MiniBig: 默认几何放大 n=" + n)
+            } catch (t: Throwable) {
+                SLog.e("MiniBig: installMiniDisplayBounds EX", t)
+            }
+        }
+
+        /**
+         * 返回挪到所选角落后的小矩形；不需要挪（0=关闭 / 不是迷你尺寸）返回 null。
+         *
+         * @param bw      该窗口布局宽（按比例判断是否迷你，横竖屏通用）
+         * @param screenW/screenH 当前方向的屏幕尺寸（取该窗口 displayArea 的 bounds；拿不到用 displayMetrics）
+         */
+        internal fun applyCornerRect(
+            r: Rect, bw: Int = 0, screenW: Int = 0, screenH: Int = 0,
+            cornerCode: Int = Cfg.miniCorner()
+        ): Rect? {
+            val corner = cornerCode
+            if (corner == 0) return null
+            if (r.width() <= 0 || r.height() <= 0) return null
+            val c = Cfg.sysContext() ?: return null
+            val dm = c.resources.displayMetrics
+            val sw = if (screenW > 0) screenW else dm.widthPixels
+            val sh = if (screenH > 0) screenH else dm.heightPixels
+            if (sw <= 0 || sh <= 0) return null
+            // 只有"迷你窗"尺寸才挪：按布局宽比例（迷你≈0.25~0.32；小窗≈0.8+）
+            if (bw > 0) {
+                if (r.width() > bw * 0.45f) return null
+            } else if (r.width() > maxOf(sw, sh) * 0.35f) return null
+            // 4529：间距不再写死 dp，而是**从系统默认落点反推**（默认在右上）。
+            //   这样左下/右下和默认右上用的是同一份边距 —— 横屏、窄边距、不同机型都一致。
+            //   取短边那一侧（默认贴右上时是右/上边距），避免默认在别处时算出大得离谱的间距。
+            val sideGap = Math.max(0, Math.min(r.left, sw - r.right))
+            val vertGap = Math.max(0, Math.min(r.top, sh - r.bottom))
+            // 角码：1=左上 2=左下 3=右下（0=关闭，跟随系统默认，不动）
+            val x = if (corner == 1 || corner == 2) sideGap else sw - r.width() - sideGap
+            val y = if (corner == 1) vertGap else sh - r.height() - vertGap
+            return Rect(x, y, x + r.width(), y + r.height())
+        }
+
+        /**
+         * 4467：记住迷你窗位置 —— 逐帧回调里记录"迷你尺寸"的可见矩形；
+         * 小窗缩回迷你窗时（onMiniAnim）用它作为动画目标，回到拖走前的位置。
+         */
+        private fun installMiniKeepPos(p5: ClassLoader) {
+            try {
+                val cls = Rt.cls(p5, "com.android.server.wm.FlexibleTaskController") ?: run {
+                    SLog.i("MiniKeepPos: 未找到 FlexibleTaskController")
+                    return
+                }
+                val m = cls.declaredMethods.firstOrNull {
+                    it.name == "notifyFlexibleTaskChanged" && it.parameterCount == 6
+                } ?: run {
+                    SLog.i("MiniKeepPos: 未找到 notifyFlexibleTaskChanged(6)")
+                    return
+                }
+                XBridge.hookMethod(m, XMH.after { p ->
+                    if (!Cfg.miniKeepPos()) return@after
+                    val task = p.argOrNull(1) ?: return@after
+                    val rect = p.argOrNull(2) as? Rect ?: return@after
+                    MiniUI.rememberPos(task, rect)
+                })
+                SLog.i("MiniKeepPos: 已挂钩")
+            } catch (t: Throwable) {
+                SLog.e("MiniKeepPos: install EX", t)
+            }
+        }
+
         private fun installMiniAnim(p5: ClassLoader) {
+            installMiniKeepPos(p5)
+            installMiniScaleKeep(p5)
+            installMiniDisplayBounds(p5)
             var v0_3: Class<*>? = null
             try {
                 v0_3 = Rt.cls(p5, "com.android.server.wm.FlexibleWindowAnimator")
@@ -1891,6 +2079,63 @@ class Hooks private constructor() {
 
         private fun onMiniAnim(p8: XMP) {
             try {
+                // 4467：转迷你窗的回弹动画目标直接改到所选角落（动画一开始就朝目标走，不再闪）
+                val a0 = p8.args
+                if (a0 != null && a0.size >= 6) {
+                    val tgt = a0[1] as? Rect
+                    val task = a0[2]
+                    if (tgt != null && task != null) {
+                        // 4467：优先级 —— 设置了「停靠位置」就固定落那个角；
+                        //   只有「关闭」（0）时才用「记住迷你窗位置」。
+                        // 4530：之前是先看记住的位置，所以设了"左下"也会被上次拖到的位置覆盖
+                        //   （现象：有时左上、有时左下）。用户的显式设置必须优先。
+                        val kept = MiniUI.posOf(task)
+                        val bw = (Rt.callNoArg(task, "getBounds") as? Rect)?.width() ?: 0
+                        // 4526：不能用"屏宽的 35%"判断迷你 —— 横屏屏宽 2640，正常小窗只有 ~900，
+                        //   会被误判成迷你目标，于是切便捷/自由时弹簧目标又被换成旧迷你矩形（跳顶部）。
+                        //   改成按**该窗口布局宽的比例**（迷你 ≈0.25~0.32，便捷/自由 ≈0.8+），横竖屏通用。
+                        val miniTarget = bw > 0 && tgt.width() <= bw * 0.45f
+                        val use = if (kept != null && miniTarget && kept.width() <= bw * 0.45f) kept else null
+                        // displayArea 的 bounds 是**当前方向**的真实屏幕尺寸（displayMetrics 可能还没转过来）
+                        val disp = runCatching {
+                            Rt.callNoArg(
+                                Rt.callNoArg(task, "getDisplayArea"), "getBounds"
+                            ) as? Rect
+                        }.getOrNull()
+                        // 4533/4534：横屏落点按呼出侧 —— 左侧菜单 → 左上，右侧菜单 → 系统默认右上；
+                        //   横屏**不看**「停靠位置」设置，但「记住迷你窗位置」仍然优先参与（见下方 chosen）。
+                        val dispW = disp?.width() ?: 0
+                        val dispH = disp?.height() ?: 0
+                        val land = dispW > 0 && dispH > 0 && dispW > dispH
+                        val side = MiniUI.openSideOf(task)
+                        val cornerCode = if (land) {
+                            if (side == 1) 1 else -1   // -1 = 不改目标（保持系统默认右上）
+                        } else Cfg.miniCorner()
+                        if (land) {
+                            SLog.r("r-minicorner", "MiniCorner: 横屏 side=" + side +
+                                (if (cornerCode == 1) " -> 左上" else " -> 系统默认右上"), 300L)
+                        }
+                        val cornerRect = if (cornerCode >= 0)
+                            applyCornerRect(tgt, bw, dispW, dispH, cornerCode) else null
+                        // 4534：横屏仍然要支持「记住迷你窗位置」——
+                        //   横屏优先级 = 记住的位置 > 呼出侧（左上/系统默认右上）；
+                        //   竖屏保持 = 停靠位置设置 > 记住的位置。
+                        val chosen: Rect? = if (land) (use ?: cornerRect) else (cornerRect ?: use)
+                        if (chosen != null) {
+                            a0[1] = chosen
+                            if (bw > 0) {
+                                a0[3] = java.lang.Float.valueOf(
+                                    chosen.width().toFloat() / bw.toFloat()
+                                )
+                            }
+                            if (chosen === use) {
+                                SLog.r("r-minikeep", "MiniKeepPos: 回到记住位置 -> " + chosen, 300L)
+                            } else {
+                                SLog.r("r-minicorner", "MiniCorner: anim 落点 -> " + chosen, 300L)
+                            }
+                        }
+                    }
+                }
                 if (Cfg.miniBig() && MiniUI.memW != 0 && MiniUI.memTid != 0) {
                     val v1_1 = p8.args
                     if (v1_1 != null && v1_1.size >= 6) {

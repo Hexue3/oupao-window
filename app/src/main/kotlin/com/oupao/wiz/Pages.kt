@@ -642,6 +642,47 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                         title = "长按迷你窗放大与静音",
                         summary = "长按迷你小窗放大到 135%，长按超小窗静音/恢复声音",
                     ),
+                    RowSpec(
+                        key = "oupao_mini_keep_pos",
+                        title = "记住迷你窗位置",
+                        summary = "拖走迷你窗后再缩回迷你窗会回到拖到的位置；关闭窗口后复原",
+                    ),
+                    RowSpec(
+                        title = "迷你窗停靠位置",
+                        summary = "转迷你窗时落在屏幕哪个角（关闭 = 跟随系统默认，不干预落点）",
+                        kind = RowKind.CHOICE,
+                        choice = ChoiceSpec(
+                            labels = listOf("关闭", "左上", "左下", "右下"),
+                            codes = listOf("RT", "LT", "LB", "RB"),
+                            current = {
+                                when (Cfg.miniCorner()) {
+                                    1 -> "LT"
+                                    2 -> "LB"
+                                    3 -> "RB"
+                                    else -> "RT"
+                                }
+                            },
+                            write = { code ->
+                                Cfg.saveStr(
+                                    Cfg.K_MINI_CORNER,
+                                    when (code) {
+                                        "LT" -> "1"
+                                        "LB" -> "2"
+                                        "RB" -> "3"
+                                        else -> "0"
+                                    }
+                                )
+                            },
+                            display = { code ->
+                                when (code) {
+                                    "LT" -> "左上"
+                                    "LB" -> "左下"
+                                    "RB" -> "右下"
+                                    else -> "关闭"
+                                }
+                            },
+                        ),
+                    ),
                 )
             ),
             CardSpec(
@@ -1981,7 +2022,7 @@ private fun saveSlider(key: String, value: Int) {
     runCatching {
         val v = value.toString()
         Cfg.saveStr(key, v)
-        Ev.send(Ev.it("com.oupao.wiz.CFG").putExtra(key, v))
+        Ev.send(Ev.it("io.github.hexue3.oupao.CFG").putExtra(key, v))
         Cfg.push()
     }
 }

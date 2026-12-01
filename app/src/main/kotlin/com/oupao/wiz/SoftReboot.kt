@@ -17,7 +17,7 @@ import android.content.Intent
  */
 object SoftReboot {
 
-    const val ACTION = "com.oupao.wiz.SOFT_REBOOT"
+    const val ACTION = "io.github.hexue3.oupao.SOFT_REBOOT"
 
     /** SystemUI 侧调用：先让 system_server 走 ctl.restart；失败再由它转发给 App 用 root 兜底 */
     @JvmStatic
@@ -43,7 +43,7 @@ object SoftReboot {
             if (!ok) {
                 runCatching {
                     val i = Intent(ACTION)
-                        .setPackage("com.oupao.wiz")
+                        .setPackage(BuildConfig.APPLICATION_ID)
                         .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
                     Cfg.sysContext()?.sendBroadcast(i)
                 }

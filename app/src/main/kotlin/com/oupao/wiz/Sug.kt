@@ -1041,7 +1041,7 @@ class Sug {
             } catch (__e_v1: Throwable) {
                 return false
             }
-            if ((v0_2 == null) || ((v0_2 == "com.oupao.wiz") || ((v0_2 == "com.android.systemui") || (fgHome())))) {
+            if ((v0_2 == null) || ((v0_2 == BuildConfig.APPLICATION_ID) || ((v0_2 == "com.android.systemui") || (fgHome())))) {
                 return false
             } else {
                 return true
@@ -1229,7 +1229,7 @@ class Sug {
         fun onDesktop(): Boolean {
             try {
                 var p = fgPkgWin()
-                if ((p != null) && (p == "android" || p == "com.oupao.wiz"
+                if ((p != null) && (p == "android" || p == BuildConfig.APPLICATION_ID
                                 || p == "com.android.systemui")) {
                     p = null
                 }
@@ -1294,7 +1294,7 @@ class Sug {
                     if (pkg == null) {
                         continue
                     }
-                    if (pkg == "com.oupao.wiz" || pkg == "com.android.systemui") {
+                    if (pkg == BuildConfig.APPLICATION_ID || pkg == "com.android.systemui") {
                         continue
                     }
                     if (isHomePkg(pkg)) {
@@ -1439,7 +1439,7 @@ class Sug {
         fun fgPkg(): String? {
             try {
                 val win = fgPkgWin()
-                if ((win != null) && (win != "android") && (win != "com.oupao.wiz")
+                if ((win != null) && (win != "android") && (win != BuildConfig.APPLICATION_ID)
                         && (win != "com.android.systemui")) {
                     return win
                 }
@@ -3127,7 +3127,7 @@ class Sug {
                         val v2_0 = p5[1]
                         if (v2_0 is String) {
                             val v2_1 = v2_0 as String
-                            if ((Cfg.sugInstall()) && ("com.oupao.wiz" != v2_1)) {
+                            if ((Cfg.sugInstall()) && (BuildConfig.APPLICATION_ID != v2_1)) {
                                 if (v0_0 >= 2) {
                                     val v1_7 = p5[2]
                                     if (v1_7 is android.os.Bundle) {
@@ -3240,7 +3240,7 @@ class Sug {
                 v3_1.append(" data=")
                 v3_1.append(v2_0)
                 SLog.i(v3_1.toString())
-                if ((v0_0) && ((!v1_2) && ((v2_0 != null) && (!v2_0.startsWith("com.oupao.wiz"))))) {
+                if ((v0_0) && ((!v1_2) && ((v2_0 != null) && (!v2_0.startsWith(BuildConfig.APPLICATION_ID))))) {
                     val v5: String
                     if (v2_0.startsWith("package:")) {
                         v5 = v2_0.substring(8)

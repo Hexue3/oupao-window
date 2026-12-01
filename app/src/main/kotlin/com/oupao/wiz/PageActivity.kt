@@ -24,6 +24,24 @@ class PageActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_PAGE = "oupao_subpage"
+
+        /** 当前最上层的子页：气泡位置编辑器等浮层要挂到它上面才看得见 */
+        @JvmField var top: PageActivity? = null
+    }
+
+    override fun onResume() {
+        super.onResume()
+        top = this
+    }
+
+    override fun onPause() {
+        if (top === this) top = null
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (top === this) top = null
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,6 +53,13 @@ class PageActivity : ComponentActivity() {
         }
         setupWindow()
         setContent { PageRoot(page) }
+        // 编辑器里切过方向导致本页重建：等布局量好再自动把编辑器打开
+        if (com.oupao.wiz.MainActivity.posEditWanted) {
+            window.decorView.postDelayed(
+                { runCatching { com.oupao.wiz.MainActivity.openPosEditor() } },
+                200L
+            )
+        }
     }
 
     /** 与 MainActivity 一致的 edge-to-edge / 状态栏处理，避免进出页时状态栏闪一下。 */

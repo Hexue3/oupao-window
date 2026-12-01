@@ -229,7 +229,7 @@ class FlyH {
         }
 
         @JvmStatic
-        fun cloneLaunch(p11: String, p12: String, p13: Int) {
+        fun cloneLaunch(p11: String, p12: String, p13: Int, side: Int = 0) {
             var v0_3: android.content.ComponentName? = null
             var v1_1: android.content.Intent? = null
             try {
@@ -260,7 +260,7 @@ class FlyH {
                 override fun open() {
                     cloneLaunchNow(fIntent, fCn, fPkg, fUser)
                 }
-            })
+            }, side)
             return
         }
 
@@ -527,17 +527,18 @@ class FlyH {
         }
 
         @JvmStatic
-        fun go(p10: android.content.Intent, p11: String) {
+        fun go(p10: android.content.Intent, p11: String, side: Int = 0) {
             // 3303：所有开窗请求统一走 ZoomGate：
             //   - 串行执行（上一扇窗真正出现后再开下一扇）；
             //   - 开窗前收敛 / 开窗后复查都在那里；
             //   - 同一应用已有可见小窗 → 只聚焦；
             //   - 忙时只保留最新的请求。
+            // 4531：side = 这次从哪个角区菜单呼出的（横屏转迷你时落同侧）
             ZoomGate.request(p11, -1, object : ZoomGate.Opener {
                 override fun open() {
                     goNow(p10, p11)
                 }
-            })
+            }, side)
         }
 
         @JvmStatic
@@ -1458,6 +1459,9 @@ class FlyH {
         @JvmStatic
         fun launch(p7: String) {
             try {
+                // 4531：菜单呼出时 FlyH.show 已把侧别写进 Pins.curSide；
+                //   带上它，横屏转迷你时窗口落同一侧（左角菜单→左、右角菜单→右）。
+                val sd = com.oupao.wiz.Pins.curSide
                 if (!p7.startsWith("tool#")) {
                     if (p7 != "@more") {
                         val v0_1 = p7.split("#").toTypedArray()
@@ -1466,7 +1470,7 @@ class FlyH {
                         if (v0_1.size >= 3) {
                             val v1_6 = Integer.parseInt(v0_1[2])
                             if (v1_6 > 0) {
-                                cloneLaunch(v2_0, v3_0, v1_6)
+                                cloneLaunch(v2_0, v3_0, v1_6, sd)
                                 return
                             }
                         }
@@ -1476,7 +1480,7 @@ class FlyH {
                         v5_1.setComponent(v4_1)
                         v5_1.setPackage(v2_0)
                         v5_1.addFlags(268435456)
-                        go(v5_1, v2_0)
+                        go(v5_1, v2_0, sd)
                     } else {
                         // 4.0-4307：已彻底移除「更多应用小窗模式」，@more 一律弹悬浮面板
                         SLog.i("Fly: @more -> panel")
@@ -1506,7 +1510,7 @@ class FlyH {
                 } else {
                     val c2 = Cfg.sysContext()
                     if (c2 != null) {
-                        c2.sendBroadcast(android.content.Intent("com.oupao.wiz.SHOWMORE")
+                        c2.sendBroadcast(android.content.Intent("io.github.hexue3.oupao.SHOWMORE")
                             .setPackage("android"))
                         SLog.i("Fly: openMore -> 请求 system_server 弹面板")
                     }

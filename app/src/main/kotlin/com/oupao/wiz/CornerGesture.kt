@@ -9,10 +9,8 @@ import android.view.MotionEvent
  * ## 事件源（唯一）
  * 只用 WMS 的指针旁听（[FlyH.reg] 注册的 `WindowManagerPolicyConstants.PointerEventListener`，
  * 内部是 `PointerEventDispatcher0`）。它是 `SPY | DO_NOT_PILFER`：
- *   · 收到屏幕所有触摸的**副本**，不消费，点击照常落到 App；
- *   · **任何 `pilferPointers` 都打断不了它**。
- * 所以不管这条手势被 App、Launcher 还是系统手势服务持有，
- * 也不管 [CornerPilfer] 有没有抢流，菜单都能一路跟手到 UP。
+ * 收到屏幕触摸的副本，不消费，点击照常落到 App。
+ * `DO_NOT_PILFER` 不保证不会收到 `CANCEL`；取消时仅清理，不启动选择。
  *
  * ## 抢流（与菜单解耦）
  * [CornerPilfer] 自己拿一条 InputMonitor 通道，只在"这确实是一条角区呼出手势"时
@@ -22,7 +20,8 @@ import android.view.MotionEvent
  * ## 状态机
  *   IDLE  --DOWN 落在角区且门禁放行-->  TRACK
  *   TRACK --位移达到呼出判据-------->  show + 振动  -->  MENU
- *   TRACK/MENU --UP / CANCEL-------->  收尾：选中→启动；否则按「松手自动收起」收起/停留
+ *   TRACK/MENU --UP----------------->  选中→启动；否则按「松手自动收起」收起/停留
+ *   TRACK/MENU --CANCEL------------->  收起并清理，不启动选择
  *
  * 硬约束：
  *   ① 输入法弹出 / 游戏 / 锁屏时整条手势不接：不振动、不建菜单；
@@ -211,8 +210,15 @@ object CornerGesture {
             reset()
             return
         }
-        // 旁听通道是 DO_NOT_PILFER 的，CANCEL 只可能是系统真的结束了这条手势 → 按松手收尾
-        finish(x = Float.NaN, y = Float.NaN, why = "断流")
+        // DO_NOT_PILFER 不保证不会收到 CANCEL；取消只清理，不启动选择。
+        try {
+            FlyFanH.hide(true)
+        } catch (t: Throwable) {
+            SLog.e("CornerGesture: 取消异常", t)
+        } finally {
+            runCatching { FlyState.setOpen(false) }
+            reset()
+        }
     }
 
     /**

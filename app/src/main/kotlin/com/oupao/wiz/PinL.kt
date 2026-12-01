@@ -31,7 +31,7 @@ class PinL(private val c: String) : android.view.View.OnClickListener {
             } else {
                 val user = if (parts.size >= 3) parts[2].toIntOrNull() ?: 0 else 0
                 ctx.sendBroadcast(
-                    android.content.Intent("com.oupao.wiz.CLONE")
+                    android.content.Intent("io.github.hexue3.oupao.CLONE")
                         .putExtra("pkg", parts[0])
                         .putExtra("cls", parts[1])
                         .putExtra("user", user)
@@ -39,7 +39,7 @@ class PinL(private val c: String) : android.view.View.OnClickListener {
             }
         } else {
             ctx.sendBroadcast(
-                android.content.Intent("com.oupao.wiz.TOOL").putExtra("id", c.substring(5))
+                android.content.Intent("io.github.hexue3.oupao.TOOL").putExtra("id", c.substring(5))
             )
         }
         MainActivity.finishNow()

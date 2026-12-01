@@ -21,8 +21,8 @@ import android.view.View
  */
 object NavPill {
 
-    private const val ACTION_HIDE = "com.oupao.wiz.PILL_HIDE"
-    private const val ACTION_SHOW = "com.oupao.wiz.PILL_SHOW"
+    private const val ACTION_HIDE = "io.github.hexue3.oupao.PILL_HIDE"
+    private const val ACTION_SHOW = "io.github.hexue3.oupao.PILL_SHOW"
 
     private val main = Handler(Looper.getMainLooper())
 

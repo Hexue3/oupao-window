@@ -327,7 +327,8 @@ object ContactBar {
             // ★ 3984：横屏改成竖着一列贴在小窗侧边（和小白条同侧逻辑），不再横在窗口下面挡内容。
             //   竖排时宽度只有 66dp、高度约 190dp（三个头像 + 名字）。
             landCard = screenW() > screenH()
-            // 3986：横屏再收窄（66dp → 50dp），让窗口靠左时也能塞进左边空隙
+            // 3986：横屏收窄，让窗口靠左时也能塞进左边空隙；4528 维持 32dp 窄条，
+            //   圆角改为 8dp（宽条方案用户不要）
             cardW = if (landCard) dp(32).coerceAtLeast(dp(28)) else baseW
                     .coerceAtLeast(dp(200))
                     .coerceAtMost(screenW())
@@ -357,7 +358,8 @@ object ContactBar {
             nightCard = isNight()
             cardView.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = (if (screenW() > screenH()) dp(22) else dp(18)).toFloat()
+                // 4528：横屏 32dp 窄条用 8dp 小圆角（18dp 在窄条上会被裁成胶囊），竖屏保持 18dp
+                cornerRadius = (if (screenW() > screenH()) dp(8) else dp(18)).toFloat()
                 // 4012：暗色底按 COS 暗色样式档位（DarkMode_style_key）取，不再写死
                 setColor(if (nightCard) Dark.cardColor() else 0xFFFFFFFF.toInt())
             }
@@ -506,7 +508,12 @@ object ContactBar {
                         }
                     }
                 }
-                item.addView(iv, LinearLayout.LayoutParams(dp(36), dp(36)))
+                // 4526：横屏按卡片可用宽度收（同 render()），否则内容会横向溢出 32dp 的卡片
+                val landA = screenW() > screenH()
+                val itemW = if (landA) (cardW - 2 * dp(PAD_DP)).coerceAtLeast(dp(16))
+                        else dp(62)
+                val ivS = if (landA) Math.min(dp(36), itemW) else dp(36)
+                item.addView(iv, LinearLayout.LayoutParams(ivS, ivS))
                 val tv = TextView(c)
                 tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                 tv.setTextColor(if (isNight()) 0xE6FFFFFF.toInt() else 0xE6000000.toInt())
@@ -514,12 +521,13 @@ object ContactBar {
                 tv.ellipsize = android.text.TextUtils.TruncateAt.END
                 tv.gravity = Gravity.CENTER
                 tv.text = Pay.label(alias)
-                val tlp = LinearLayout.LayoutParams(dp(62), LinearLayout.LayoutParams.WRAP_CONTENT)
+                val tlp = LinearLayout.LayoutParams(itemW, LinearLayout.LayoutParams.WRAP_CONTENT)
                 tlp.topMargin = dp(2)
                 item.addView(tv, tlp)
-                val ilp = LinearLayout.LayoutParams(dp(62), LinearLayout.LayoutParams.WRAP_CONTENT)
+                val ilp = LinearLayout.LayoutParams(itemW, LinearLayout.LayoutParams.WRAP_CONTENT)
                 if (rv.childCount > 0) {
-                    ilp.marginStart = dp(4)
+                    if (landA) ilp.topMargin = dp(ITEM_GAP_DP)
+                    else ilp.marginStart = dp(ITEM_GAP_DP)
                 }
                 rv.addView(item, ilp)
             }
@@ -557,14 +565,17 @@ object ContactBar {
                 tv.ellipsize = android.text.TextUtils.TruncateAt.END
                 tv.gravity = Gravity.CENTER
                 tv.text = rec.name ?: ""
-                val tlp = LinearLayout.LayoutParams(dp(ITEM_W_DP), LinearLayout.LayoutParams.WRAP_CONTENT)
+                // 4526：横屏卡片只有 32dp 宽，文字也必须按卡片可用宽度给，否则 58dp 宽会溢出卡片外
+                val itemW = if (landA) (cardW - 2 * dp(PAD_DP)).coerceAtLeast(dp(16))
+                        else dp(ITEM_W_DP)
+                val tlp = LinearLayout.LayoutParams(itemW, LinearLayout.LayoutParams.WRAP_CONTENT)
                 tlp.topMargin = dp(2)
                 item.addView(tv, tlp)
-                val itemW = if (screenW() > screenH()) Math.min(dp(ITEM_W_DP), cardW - dp(6))
-                        else dp(ITEM_W_DP)
                 val ilp = LinearLayout.LayoutParams(itemW, LinearLayout.LayoutParams.WRAP_CONTENT)
                 if (rv.childCount > 0) {
-                    ilp.marginStart = dp(ITEM_GAP_DP)
+                    // 4526：竖排时用 topMargin；原来一律 marginStart，会横向把头像顶偏出卡片
+                    if (landA) ilp.topMargin = dp(ITEM_GAP_DP)
+                    else ilp.marginStart = dp(ITEM_GAP_DP)
                 }
                 rv.addView(item, ilp)
             }

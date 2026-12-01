@@ -50,7 +50,7 @@ class RxInit private constructor() : Runnable, ThreadFactory {
                 if (z > 0) {
                     cmd = cmd.substring(0, z)
                 }
-                return cmd.startsWith("com.oupao.wiz") ||
+                return cmd.startsWith(BuildConfig.APPLICATION_ID) ||
                     cmd.contains("system_server") ||
                     cmd.contains("com.android.systemui")
             } catch (t: Throwable) {

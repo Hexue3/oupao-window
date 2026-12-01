@@ -235,6 +235,10 @@ class FlyFan(c: android.content.Context) : android.view.View(c) {
             if (dot < 6.0f) dot = 6.0f
             var gap = (d - 3.0f * dot) / 4.0f
             if (gap < 4.0f) gap = 4.0f
+            // 4443：三点「更多」按钮跟随系统暗色。亮色=蓝底白点，暗色=菜单深色底白点，
+            // 与 FANBG(Dark.menuColor()) 保持同一套观感，避免暗色下突兀的亮蓝圆。
+            MORE_BG.color = if (runCatching { Dark.isNight() }.getOrDefault(false))
+                Dark.cardColor() else -13335809
             val oldBg = MORE_BG.alpha
             val oldDot = MORE_DOT.alpha
             MORE_BG.alpha = (oldBg * alpha).toInt()

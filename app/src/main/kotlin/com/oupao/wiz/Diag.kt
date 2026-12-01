@@ -102,7 +102,7 @@ class Diag {
                 v0_5.write(v4)
                 v0_5.close()
                 android.system.Os.chmod("/data/system/oupao_diag", 420)
-                val v0_8 = java.io.FileOutputStream("/data/data/com.oupao.wiz/files/diag")
+                val v0_8 = java.io.FileOutputStream("/data/data/" + BuildConfig.APPLICATION_ID + "/files/diag")
                 v0_8.write(v4)
                 v0_8.close()
             } catch (__io: Throwable) {
@@ -149,8 +149,8 @@ class Diag {
                 v0_11.append(v1_4.value as String)
                 v0_11.append("\n")
             }
-            val v0_16 = android.content.Intent("com.oupao.wiz.DIAG")
-                .setPackage("com.oupao.wiz").putExtra("data", v0_11.toString())
+            val v0_16 = android.content.Intent("io.github.hexue3.oupao.DIAG")
+                .setPackage(BuildConfig.APPLICATION_ID).putExtra("data", v0_11.toString())
             // 先把诊断数据落盘：回包的 extra 一旦丢失，App 侧还能从 /data/system/oupao_diag 读到
             try {
                 flush()
@@ -207,7 +207,7 @@ class Diag {
         @JvmStatic
         fun readAll(p5: StringBuilder) {
             try {
-                readOne(p5, "/data/data/com.oupao.wiz/files/diag")
+                readOne(p5, "/data/data/" + BuildConfig.APPLICATION_ID + "/files/diag")
             } catch (__e_v0: Throwable) {
                 return
             }
@@ -263,7 +263,7 @@ class Diag {
         @JvmStatic
         fun sendReq(p3: android.content.Context) {
             try {
-                p3.sendBroadcast(Ev.it("com.oupao.wiz.DIAG_REQ").putExtra("build", BUILD))
+                p3.sendBroadcast(Ev.it("io.github.hexue3.oupao.DIAG_REQ").putExtra("build", BUILD))
                 SLog.i("Diag: req sent")
                 return
             } catch (__ex: Throwable) {

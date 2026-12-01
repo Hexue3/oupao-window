@@ -32,11 +32,11 @@ import android.os.Looper
  *
  * system_server 侧只能拿到 `IStatusBarService.collapsePanels()`（**无动画**），
  * 所以 2893–2932 一直是「控制中心直接消失」。现在改成：
- * system_server 发广播 `com.oupao.wiz.QS_COLLAPSE` → 本进程调 ROM 的带动画收起。
+ * system_server 发广播 `io.github.hexue3.oupao.QS_COLLAPSE` → 本进程调 ROM 的带动画收起。
  */
 object QsCollapse {
 
-    private const val ACTION = "com.oupao.wiz.QS_COLLAPSE"
+    private const val ACTION = "io.github.hexue3.oupao.QS_COLLAPSE"
     private const val PLUGIN = "com.oplus.systemui.plugins.qs.OplusSeparateQSPluginImpl"
 
     /**

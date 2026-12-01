@@ -132,7 +132,7 @@ class LogCenter(private val context: Context) {
         refresh()
         SLog.listener = logListener
         runCatching {
-            val filter = IntentFilter("com.oupao.wiz.DIAG")
+            val filter = IntentFilter("io.github.hexue3.oupao.DIAG")
             if (android.os.Build.VERSION.SDK_INT >= 33) {
                 appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
             } else {

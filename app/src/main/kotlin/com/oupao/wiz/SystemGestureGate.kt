@@ -40,6 +40,9 @@ object SystemGestureGate {
                 override fun beforeHookedMethod(p: XMP) {
                     try {
                         val e = p.args.getOrNull(0) as? android.view.MotionEvent ?: return
+                        // 4467：放大态迷你窗在底部上滑手势期间被 ROM 收拢 → 缩一下再放大。
+                        // 在手势事件里同步把窗口钉回放大尺寸，杜绝这一跳。
+                        runCatching { MiniUI.pin() }
                         when (e.actionMasked) {
                             android.view.MotionEvent.ACTION_DOWN -> {
                                 suppressing = inCorner(e.rawX, e.rawY)

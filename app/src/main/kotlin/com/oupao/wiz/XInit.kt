@@ -78,7 +78,7 @@ class XInit : XposedModule() {
         if (loader != null) {
             // 模块自己也在作用域里（框架靠这个把 service binder / 远程 prefs 送进 App 进程）。
             // 这里只接配置，绝不能把功能钩子装进自己：那些 hook 会拦自己的 AMS/窗口调用，UI 直接崩。
-            if (pkg == "com.oupao.wiz") {
+            if (pkg == BuildConfig.APPLICATION_ID) {
                 Cfg.attachRemote(this)
                 return
             }
@@ -98,7 +98,7 @@ class XInit : XposedModule() {
             return
         }
         if (loader != null) {
-            if (pkg == "com.oupao.wiz") {
+            if (pkg == BuildConfig.APPLICATION_ID) {
                 Cfg.attachRemote(this)
                 return
             }

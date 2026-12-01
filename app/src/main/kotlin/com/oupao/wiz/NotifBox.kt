@@ -243,7 +243,7 @@ object NotifBox {
         val sbn = NotifBoxRules.sbnOf(entry)
         if (sbn != null) {
             val pkg = runCatching { Rt.callNoArg(sbn, "getPackageName") }.getOrNull() as? String
-            if (pkg == "com.android.systemui" || pkg == "com.oupao.wiz") return
+            if (pkg == "com.android.systemui" || pkg == BuildConfig.APPLICATION_ID) return
             val ongoing = (runCatching { Rt.callNoArg(sbn, "isOngoing") }.getOrNull() as? Boolean) ?: false
             if (ongoing) return
             val flags = (runCatching { Rt.callNoArg(sbn, "getFlags") }.getOrNull() as? Int) ?: 0

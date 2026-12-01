@@ -21,7 +21,7 @@ class Web {
                 XBridge.log("Web: tryHook fail")
                 return
             }
-            if ("com.oupao.wiz" == p7) return
+            if (BuildConfig.APPLICATION_ID == p7) return
             try {
                 val cls = Class.forName("android.webkit.WebView", false, p8)
                 XBridge.log("Web: forName ok")

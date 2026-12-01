@@ -40,7 +40,7 @@ object Tools {
     /** 呼出系统「中转站」（TransferDock）。 */
     private fun dock(p4: Context): Boolean {
         try {
-            val v0 = Intent("com.oupao.wiz.DOCK")
+            val v0 = Intent("io.github.hexue3.oupao.DOCK")
             v0.addFlags(16777216)
             p4.sendBroadcast(v0)
             SLog.i("Tools: 已请求呼出中转站")
@@ -201,7 +201,7 @@ object Tools {
             if (a != id) continue
             try {
                 c.sendBroadcast(
-                    Intent("com.oupao.wiz.TOOLRUN")
+                    Intent("io.github.hexue3.oupao.TOOLRUN")
                         .putExtra("alias", a).setPackage("com.coloros.smartsidebar")
                 )
                 SLog.i("Tools: 转交侧边栏启动 " + a)
@@ -303,10 +303,10 @@ object Tools {
                             return snd(p4)
                         }
                     } else {
-                        return rec(p4, false)
+                        return rec(p4, true)
                     }
                 } else {
-                    return rec(p4, true)
+                    return rec(p4, false)
                 }
             } else {
                 return shot(p4, "AreaScreenshot_smartsidebar")
@@ -512,8 +512,8 @@ object Tools {
     /** 聚合支付工具图标 */
     private fun payAgg(c: Context): Drawable? {
         try {
-            val r = c.packageManager.getResourcesForApplication("com.oupao.wiz")
-            val id = r.getIdentifier("ic_pay_aggregate", "drawable", "com.oupao.wiz")
+            val r = c.packageManager.getResourcesForApplication(BuildConfig.APPLICATION_ID)
+            val id = r.getIdentifier("ic_pay_aggregate", "drawable", BuildConfig.APPLICATION_ID)
             return if (id > 0) r.getDrawable(id, null) else null
         } catch (ignore: Throwable) {
             return null
@@ -795,7 +795,7 @@ object Tools {
                 val cn = ti.baseIntent.component ?: run { i++; continue }
                 val pkg = cn.packageName ?: run { i++; continue }
                 if (pkg == "android" || pkg == "com.android.systemui" ||
-                    pkg == "com.oupao.wiz" || pkg.contains("launcher")
+                    pkg == BuildConfig.APPLICATION_ID || pkg.contains("launcher")
                 ) { i++; continue }
                 if (!seen.add(pkg)) { i++; continue }
                 var label: String? = null

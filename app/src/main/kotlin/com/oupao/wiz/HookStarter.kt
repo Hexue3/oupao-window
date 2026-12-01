@@ -156,7 +156,7 @@ class HookStarter : XMH() {
             SLog.r("XZinj", "XZinj: resultTo → 注入放行 inj=" + okInj + " -> " + target, 400L)
             return false
         }
-        if (target != null && (target == "com.android.systemui" || target == "com.oupao.wiz")) return false
+        if (target != null && (target == "com.android.systemui" || target == BuildConfig.APPLICATION_ID)) return false
 
         val user = (request?.let { intField(it, "userId") } ?: userId()).let { if (it < 0) 0 else it }
 

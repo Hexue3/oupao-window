@@ -2,7 +2,6 @@ package com.oupao.wiz
 
 import android.os.Binder
 import android.os.SystemClock
-import android.util.DisplayMetrics
 import android.view.InputChannel
 import android.view.InputDevice
 import android.view.InputEvent
@@ -10,24 +9,9 @@ import android.view.InputEventReceiver
 import android.view.MotionEvent
 
 /**
- * 名称：角区抢流监视通道（InputMonitor）
- *
- * 进程／调用方：system_server
- *
- * 只做一件事：申请一条手势监视通道（monitorGestureInput），位移达到"这确实是一条角区
- * 呼出手势"的判据时 `pilferPointers()` 抢流，让底层 App 不再跟着滚。
- *
- * **不驱动菜单**：菜单的事件源是 WMS 旁听（`PointerEventDispatcher0`，`SPY|DO_NOT_PILFER`），
- * 抢流打断不了它。所以这里抢流成功与否、之后本通道还收不收事件，都不影响菜单。
- * （4.0-4285~4292 曾用本通道驱动菜单，边缘起手时抢流会把整条流掐断 → 菜单只剩一闪，
- *   这就是"范围内能呼出、屏幕外起手不行"的根因。）
- *
- * 接收器挂**主线程 Looper**（Free 的 InputMonitorCompat.getInputReceiver 同款；
- * 本机实测 HandlerThread 上抢流后收不到后续事件）。
- *
- * ColorOS 17 上 `monitorGestureInput` 是三参数
- *   `(IBinder monitorToken, String name, int displayId)`；
- * 下面 3/2/1 参数三种签名都试一遍，跨版本兼容。
+ * system_server 的角区防滚通道。菜单仍由 WMS 旁听驱动；
+ * monitor 使用主 Looper，兼容三参及旧版 monitorGestureInput 签名。
+ * pilfer 只代表本次调用完成，不能阻止 ROM 随后重新注入一条流。
  */
 object CornerPilfer {
 
@@ -66,14 +50,8 @@ object CornerPilfer {
     private var pointerId = -1
     private var postPilfer = 0
 
-    /**
-     * 这条手势是否起手于系统手势带内（左右各 24dp / 底部 77px）。
-     *
-     * ★ 带内起手**绝不抢流**：本机实测（15:13 日志）边带/底部带内的手势一旦 pilfer，
-     *   InputDispatcher 会把整条流（连同我们的旁听通道）一起 CANCEL → 菜单只能闪一下。
-     *   这类手势本来就被系统的输入消费者持有，App 收不到事件、不会滚，不需要抢流。
-     */
-    private var inBand = false
+    private var injectionHooked = false
+    private var systemUiUid = -1
 
     /** monitorToken 必须保活：它死了 IMS 会把通道一起回收 */
     private var token: Binder? = null
@@ -152,6 +130,7 @@ object CornerPilfer {
             SLog.e("CornerPilfer: " + wms.javaClass.name + " 里没有 mInputManager", null)
             return null
         }
+        installInjectionHook(ims.javaClass)
         // 1) 三参数（本机唯一存在的那个）
         findMethod(ims.javaClass, "monitorGestureInput", 3)?.let { m ->
             val r = invokeIms(ims, m, true)
@@ -173,6 +152,37 @@ object CornerPilfer {
             null
         )
         return null
+    }
+
+    private fun installInjectionHook(cls: Class<*>) {
+        if (injectionHooked) return
+        var c: Class<*>? = cls
+        var method: java.lang.reflect.Method? = null
+        while (c != null && method == null) {
+            method = c.declaredMethods.firstOrNull {
+                it.name == "injectInputEventToTarget" &&
+                    it.parameterTypes.contentEquals(arrayOf(InputEvent::class.java,
+                        Integer.TYPE, Integer.TYPE)) && it.returnType == java.lang.Boolean.TYPE
+            }
+            c = c.superclass
+        }
+        val m = method ?: return
+        injectionHooked = XBridge.hookMethod(m, object : XMH() {
+            override fun beforeHookedMethod(param: XMP) {
+                val e = param.args.getOrNull(0) as? MotionEvent ?: return
+                if (e.edgeFlags and CornerInput.REPLAY_EDGE == 0) return
+                val ctx = Cfg.sysContext() ?: return
+                if (systemUiUid < 0) systemUiUid = runCatching {
+                    ctx.packageManager.getApplicationInfo("com.android.systemui", 0).uid
+                }.getOrDefault(-1)
+                val uid = Binder.getCallingUid()
+                if (systemUiUid < 0 || uid != systemUiUid || Binder.getCallingPid() == android.os.Process.myPid()) return
+                val packages = ctx.packageManager.getPackagesForUid(uid) ?: return
+                if (packages.size != 1 || packages[0] != "com.android.systemui") return
+                if (CornerInput.suppressReplay(e)) param.setResult(true)
+            }
+        }) != null
+        SLog.i("CornerPilfer: IMS replay hook=$injectionHooked method=${m.declaringClass.name}")
     }
 
     private fun invokeIms(ims: Any, m: java.lang.reflect.Method, three: Boolean): Any? {
@@ -226,6 +236,8 @@ object CornerPilfer {
 
     private fun handle(e: MotionEvent) {
         if (!e.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) return
+        CornerInput.observe(e, monitor = true)
+        if (e.edgeFlags and CornerInput.REPLAY_EDGE != 0) return
         lastEvAt = SystemClock.uptimeMillis()
         if (seen == 0L && e.actionMasked == MotionEvent.ACTION_DOWN) {
             SLog.i("CornerPilfer: 监视通道已通，收到首个事件")
@@ -248,8 +260,8 @@ object CornerPilfer {
                 side = 0
                 pointerId = -1
                 postPilfer = 0
-                inBand = false
-                // 抢流时间不在这里清：屏幕外起手会被系统重新下发 DOWN，清了就认不出 CANCEL 副本
+                // 每条原始流独立决定抢流；回注已在 IMS 入口按原流身份处理。
+                pilferedAt = 0L
                 if (e.pointerCount != 1) return
                 if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) return
                 if (runCatching { CornerGesture.blockedNow() }.getOrDefault(false)) return
@@ -263,14 +275,6 @@ object CornerPilfer {
                 pointerId = e.getPointerId(0)
                 downX = e.rawX
                 downY = e.rawY
-                inBand = inSystemGestureBand(e.rawX, e.rawY, dm)
-                if (inBand) {
-                    SLog.r(
-                        "r-pilfer-band",
-                        "CornerPilfer: 带内起手 → 不抢流（系统消费者持有，App 不会滚）", 1000L
-                    )
-                    return
-                }
                 tracking = true
             }
 
@@ -311,7 +315,6 @@ object CornerPilfer {
     }
 
     private fun pilferNow() {
-        if (inBand) return
         val now = SystemClock.uptimeMillis()
         if (pilferedRecently(now)) return
         val mon = monitor ?: return
@@ -331,16 +334,5 @@ object CornerPilfer {
             "CornerPilfer: 已抢流 side=" + side + " d=" + downX.toInt() + "," + downY.toInt() +
                 " seen=" + seen
         )
-    }
-
-    /**
-     * 起手点是否在系统手势带里（左右各 24dp、底部 28dp）。
-     * 本机实测带值：左右 67px、底部 77px（屏 1216×2640）；用 dp 覆盖略大一点更安全。
-     */
-    private fun inSystemGestureBand(x: Float, y: Float, dm: DisplayMetrics): Boolean {
-        val d = dm.density
-        val edge = 24f * d
-        val bottom = 28f * d
-        return x <= edge || x >= dm.widthPixels - edge || y >= dm.heightPixels - bottom
     }
 }

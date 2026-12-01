@@ -10,7 +10,7 @@ class `MainActivity$C6` : android.view.View.OnClickListener {
     override fun onClick(p5: android.view.View) {
         try {
             if (!MainActivity.diagRx) {
-                p5.context.registerReceiver(`Diag$Recv`(), android.content.IntentFilter("com.oupao.wiz.DIAG"))
+                p5.context.registerReceiver(`Diag$Recv`(), android.content.IntentFilter("io.github.hexue3.oupao.DIAG"))
                 MainActivity.diagRx = true
             }
         } catch (t: Throwable) {

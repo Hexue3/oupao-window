@@ -35,13 +35,13 @@ import android.view.View
  */
 object SideDock {
 
-    const val ACTION = "com.oupao.wiz.DOCK"
+    const val ACTION = "io.github.hexue3.oupao.DOCK"
 
     /** 3221：按 alias 调 ROM 自己的 PageRoutUtils.startSysTool(bean) 启动工具 */
-    const val ACTION_TOOLRUN = "com.oupao.wiz.TOOLRUN"
+    const val ACTION_TOOLRUN = "io.github.hexue3.oupao.TOOLRUN"
 
     /** 3291：模块 App 拨动「屏蔽侧边栏」开关时发过来，立刻同步拦截/还原（替代 1.5s 常驻轮询） */
-    const val ACTION_GATE = "com.oupao.wiz.SIDEBAR_GATE"
+    const val ACTION_GATE = "io.github.hexue3.oupao.SIDEBAR_GATE"
 
     private const val CLS_PANEL = "com.oplus.smartsidebar.panelview.edgepanel.mainpanel.UserPanelView"
     private const val CLS_MAIN = "com.oplus.smartsidebar.panelview.edgepanel.PanelMainView"

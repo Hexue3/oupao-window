@@ -28,7 +28,7 @@ object NotifFly {
     )
 
     /** 这几个来源不该进小窗。 */
-    private val SKIP = setOf("com.oupao.wiz", "com.android.systemui", "android")
+    private val SKIP = setOf(BuildConfig.APPLICATION_ID, "com.android.systemui", "android")
 
     @Volatile
     private var installed = false

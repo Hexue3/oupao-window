@@ -29,7 +29,7 @@ object JumpConfirm {
      * 早先放 `/data/system/oupao_cfg/` 写不进去（App 进程没有 /data/system 写权限，
      * 那条路径只有 system_server 能写），导致还原时读不到原值、错误地回落成 1。
      */
-    private const val REMEMBER = "/data/data/com.oupao.wiz/files/cfg/app_start_confirm_prev"
+    private const val REMEMBER = "/data/data/" + BuildConfig.APPLICATION_ID + "/files/cfg/app_start_confirm_prev"
 
     /** 由 App 进程在开关变化时调用（后台线程里跑，别阻塞 UI） */
     @JvmStatic

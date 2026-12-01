@@ -52,6 +52,8 @@ class MainActivity : androidx.activity.ComponentActivity() {
         @JvmField var pgSv: Array<android.widget.ScrollView?>? = null
         @JvmField var posBubble: android.widget.TextView? = null
         @JvmField var posOverlay: android.widget.FrameLayout? = null
+        /** 编辑器当前挂在哪个容器上（可能是 MainActivity.pageBox，也可能是 PageActivity 的 decorView） */
+        @JvmField var posHost: android.view.ViewGroup? = null
         /** 位置编辑器是否打开着：切方向会旋转重建界面，重建后要自动把编辑器再打开 */
         @JvmField var posEditWanted: Boolean = false
         /** 为编辑另一个方向而强制请求的屏幕方向（0=横屏 1=竖屏）；-1 = 没锁 */
@@ -91,6 +93,8 @@ class MainActivity : androidx.activity.ComponentActivity() {
 
         /** 编辑器打开期间独享返回：只关闭编辑器，不退出模块界面。 */
         @JvmField var posBackCb: Any? = null
+        /** 位置编辑器返回回调注册在哪个 Activity 上（可能是 PageActivity） */
+        @JvmField var posBackAct: android.app.Activity? = null
 
         /** 给「临时开启屏幕常亮」那一行加 › 箭头，点行进第 7 页（屏幕常亮页）。 */
         @JvmStatic fun addKeepArrow(p8: android.widget.LinearLayout, p9: android.content.Context) {
@@ -624,9 +628,7 @@ class MainActivity : androidx.activity.ComponentActivity() {
             } catch (ignore: Throwable) {
             }
             try {
-                if (com.oupao.wiz.MainActivity.inst != null) {
-                    unregPosBack(com.oupao.wiz.MainActivity.inst!!)
-                }
+                unregPosBack(null)
             } catch (ignore: Throwable) {
             }
             com.oupao.wiz.MainActivity.detachPosOverlay()
@@ -639,7 +641,7 @@ class MainActivity : androidx.activity.ComponentActivity() {
         @JvmStatic fun regPosBack(a: android.app.Activity?) {
             if (a == null || android.os.Build.VERSION.SDK_INT < 33) return
             try {
-                unregPosBack(a)
+                unregPosBack(null)
                 val cb = object : android.window.OnBackInvokedCallback {
                     override fun onBackInvoked() {
                         closePosEditor()
@@ -649,6 +651,7 @@ class MainActivity : androidx.activity.ComponentActivity() {
                     android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, cb
                 )
                 posBackCb = cb
+                posBackAct = a
             } catch (ignore: Throwable) {
             }
         }
@@ -656,14 +659,19 @@ class MainActivity : androidx.activity.ComponentActivity() {
         @JvmStatic fun unregPosBack(a: android.app.Activity?) {
             try {
                 val cb = posBackCb
-                if (cb != null && a != null) {
-                    a.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(
+                // a 为空或与注册者不同时，按注册时记下的 Activity 解绑（编辑器可能在 PageActivity 上）
+                val act = a ?: posBackAct
+                if (cb != null && act != null &&
+                    (a == null || a === posBackAct)
+                ) {
+                    act.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(
                         cb as android.window.OnBackInvokedCallback
                     )
                 }
             } catch (ignore: Throwable) {
             }
             posBackCb = null
+            posBackAct = null
         }
 
         @JvmStatic fun detachPosOverlay() {
@@ -674,17 +682,17 @@ class MainActivity : androidx.activity.ComponentActivity() {
                 return
             }
             if (v0_0 != null) {
-                val v1 = com.oupao.wiz.MainActivity.pageBox
-                if (v1 != null) {
+                // 可能在 pageBox，也可能在 PageActivity 的 decorView：按实际父容器移除
+                val v1 = v0_0.parent
+                if (v1 is android.view.ViewGroup) {
                     v1.removeView(v0_0)
                 }
             }
             com.oupao.wiz.MainActivity.posOverlay = null
+            com.oupao.wiz.MainActivity.posHost = null
             com.oupao.wiz.MainActivity.posBubble = null
             try {
-                if (com.oupao.wiz.MainActivity.inst != null) {
-                    unregPosBack(com.oupao.wiz.MainActivity.inst!!)
-                }
+                unregPosBack(null)
             } catch (ignore: Throwable) {
             }
             return
@@ -693,7 +701,8 @@ class MainActivity : androidx.activity.ComponentActivity() {
         /** 编辑器里切方向：强制把界面转到另一个方向 */
         @JvmStatic fun switchPosDir() {
             try {
-                val a = com.oupao.wiz.MainActivity.inst
+                // 子页里编辑时转的是 PageActivity，不是后台上存在的 MainActivity
+                val a = com.oupao.wiz.PageActivity.top ?: com.oupao.wiz.MainActivity.inst
                 if (a == null) {
                     return
                 }
@@ -714,7 +723,7 @@ class MainActivity : androidx.activity.ComponentActivity() {
             try {
                 if (com.oupao.wiz.MainActivity.posReqOrientation != -1) {
                     com.oupao.wiz.MainActivity.posReqOrientation = -1
-                    val a = com.oupao.wiz.MainActivity.inst
+                    val a = com.oupao.wiz.PageActivity.top ?: com.oupao.wiz.MainActivity.inst
                     if (a != null) {
                         a.requestedOrientation = -1   // SCREEN_ORIENTATION_UNSPECIFIED
                     }
@@ -1162,9 +1171,17 @@ class MainActivity : androidx.activity.ComponentActivity() {
         }
 
         @JvmStatic fun openPosEditor() {
-            val v0: android.widget.FrameLayout?
+            // 4089 起设置子页跑在独立 PageActivity 里，MainActivity.pageBox 在后台不可见；
+            // 编辑器必须挂到当前前台 Activity 的根容器，否则点了没反应、要返回一次才露面。
+            val top = com.oupao.wiz.PageActivity.top
+            val v0: android.view.ViewGroup?
             try {
-                v0 = com.oupao.wiz.MainActivity.pageBox
+                v0 = if (top != null) {
+                    (top.window?.decorView as? android.view.ViewGroup)
+                        ?: com.oupao.wiz.MainActivity.pageBox
+                } else {
+                    com.oupao.wiz.MainActivity.pageBox
+                }
             } catch (__e_v0: Throwable) {
                 return
             }
@@ -1172,7 +1189,8 @@ class MainActivity : androidx.activity.ComponentActivity() {
                 com.oupao.wiz.MainActivity.detachPosOverlay()
                 com.oupao.wiz.MainActivity.posEditWanted = true
                 com.oupao.wiz.MainActivity.posPage = com.oupao.wiz.MainActivity.cur
-                com.oupao.wiz.SLog.i("Pos: open editor pageBoxH=" + v0.height)
+                com.oupao.wiz.MainActivity.posHost = v0
+                com.oupao.wiz.SLog.i("Pos: open editor pageBoxH=" + v0.height + " top=" + (top != null))
                 val v1 = v0.context
                 val v2_1 = android.widget.FrameLayout(v1)
                 // 与模块界面一致的柔和暗色遮罩
@@ -1181,11 +1199,7 @@ class MainActivity : androidx.activity.ComponentActivity() {
                 v0.addView(v2_1, android.widget.FrameLayout.LayoutParams(-1, -1))
                 com.oupao.wiz.MainActivity.posOverlay = v2_1
                 try {
-                    if (v1 is android.app.Activity) {
-                        com.oupao.wiz.MainActivity.regPosBack(v1)
-                    } else if (com.oupao.wiz.MainActivity.inst != null) {
-                        com.oupao.wiz.MainActivity.regPosBack(com.oupao.wiz.MainActivity.inst!!)
-                    }
+                    com.oupao.wiz.MainActivity.regPosBack(top ?: com.oupao.wiz.MainActivity.inst)
                 } catch (ignore: Throwable) {
                 }
                 val v3_8 = android.widget.TextView(v1)
@@ -1438,14 +1452,24 @@ class MainActivity : androidx.activity.ComponentActivity() {
         @JvmStatic fun prepDirs() {
             var v0_2: java.io.File? = null
             try {
-                val v0_3 = java.io.File("/data/data/com.oupao.wiz/files")
+                val v0_3 = java.io.File("/data/data/" + BuildConfig.APPLICATION_ID + "/files")
                 v0_3.mkdirs()
-                val v1_4 = java.io.File("/storage/emulated/0/Android/data/com.oupao.wiz/files/cfg")
+                val v1_4 = java.io.File("/storage/emulated/0/Android/data/" + BuildConfig.APPLICATION_ID + "/files/cfg")
                 v1_4.mkdirs()
                 v0_3.setReadable(true, false)
                 v0_3.setWritable(true, false)
                 v1_4.setReadable(true, false)
                 v1_4.setWritable(true, false)
+                // 4519：修配置目录/系统侧文件属主。
+                //   原来这一步在 /data/system/oupao.log 的 setWritable 之后，App 进程改不了
+                //   那个文件会抛异常 → 直接 return → fixPerms 从来没跑过。
+                //   su 可能弹授权/失败，**必须放后台线程**，不能卡住主线程。
+                try {
+                    Thread({
+                        runCatching { com.oupao.wiz.Cfg.fixPerms() }
+                    }, "Oupao-FixPerms").also { it.isDaemon = true }.start()
+                } catch (ignore: Throwable) {
+                }
                 v0_2 = java.io.File("/data/system/oupao.log")
             } catch (__e_v0: Throwable) {
                 return
@@ -2150,9 +2174,9 @@ class MainActivity : androidx.activity.ComponentActivity() {
             com.oupao.wiz.Cfg.resetNotifBoxOffOnce()
         } catch (ignore: Throwable) {
         }
-        // 4420：每次打开模块界面都自动检查一次更新（私有仓库 Releases）
+        // 4420：每次打开模块界面都自动检查一次更新（开源仓库 Releases）
         try {
-            com.oupao.wiz.Update.autoCheck()
+            com.oupao.wiz.Update.autoCheck(this)
         } catch (ignore: Throwable) {
         }
         // 4433：提前拉本次版本的更新日志，弹窗直接用缓存
@@ -2160,7 +2184,20 @@ class MainActivity : androidx.activity.ComponentActivity() {
             com.oupao.wiz.Update.prefetchChangelog()
         } catch (ignore: Throwable) {
         }
-        // 4429：更新日志面板由 CouiShell 的 ChangelogSheet 弹（COUI BottomSheet）
+        // 4439：更新面板由 CouiShell 的 UpdatePanel 弹（COUI 悬浮 Dialog）
+        // 4439：下载进度要发通知，进界面时补一次通知权限（Android 13+ 运行时权限）
+        try {
+            com.oupao.wiz.Update.permissionRequester = {
+                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4439)
+                }
+            }
+            com.oupao.wiz.Update.ensureNotifyPermission()
+        } catch (ignore: Throwable) {
+        }
         // 每次打开模块都按配置同步一次桌面图标
         try {
             com.oupao.wiz.Cfg.applyHideIconState(com.oupao.wiz.Cfg.hideIcon())

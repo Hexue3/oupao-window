@@ -168,7 +168,7 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
      * 钩子安装要做大量反射（找类 + 注册几十个 hook），放在 system_server
      * 主线程上会拖慢它、甚至触发 ANR，所以一律丢到独立线程。
      */
-    /** 调试用：清掉幂等标记并立刻重装功能钩子（配合广播 com.oupao.wiz.REINSTALL） */
+    /** 调试用：清掉幂等标记并立刻重装功能钩子（配合广播 io.github.hexue3.oupao.REINSTALL） */
     @JvmStatic
     fun forceReinstall() {
         raw("forceReinstall：清除标记并重装")

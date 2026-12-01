@@ -27,7 +27,7 @@ class `Web$H` : XMH() {
                         XBridge.log("Web: match $pkg")
                         val ctx = (p7.thisObject as? android.webkit.WebView)?.context
                         if (ctx != null) {
-                            val intent = Ev.it("com.oupao.wiz.URL")
+                            val intent = Ev.it("io.github.hexue3.oupao.URL")
                             intent.putExtra("url", v0)
                             ctx.sendBroadcast(intent)
                             XBridge.log("Web: sent")

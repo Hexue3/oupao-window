@@ -41,7 +41,7 @@ class TestNotif : android.content.BroadcastReceiver() {
                 return
             }
             val act = i?.action
-            if ("com.oupao.wiz.TEST_NOTIF_CANCEL" == act) {
+            if ("io.github.hexue3.oupao.TEST_NOTIF_CANCEL" == act) {
                 nm.cancel(if (i == null) ID else i.getIntExtra("nid", ID))
                 SLog.i("TestNotif: 已撤销测试通知")
                 return
@@ -49,7 +49,7 @@ class TestNotif : android.content.BroadcastReceiver() {
             // 调试用：把两个「生效应用」名单清空（= 界面默认全关），并关掉屏蔽总开关。
             // 因为 /data/system/oupao_cfg 只有 system_server 能写，root 也写不了，
             // 所以必须借 App 进程走 Cfg.save*/push 这条正规通道。
-            if ("com.oupao.wiz.RESET_LISTS" == act) {
+            if ("io.github.hexue3.oupao.RESET_LISTS" == act) {
                 Cfg.saveList(Cfg.K_BUBBLE_APPS, java.util.ArrayList<String>())
                 Cfg.saveList(Cfg.K_NOHU_APPS, java.util.ArrayList<String>())
                 Cfg.save(Cfg.K_NOHU_ALL, false)
@@ -58,15 +58,15 @@ class TestNotif : android.content.BroadcastReceiver() {
                 return
             }
             // 调试用：开关「轻量打开」（通知点击/应用间跳转/设置页 合并后的开关）
-            if ("com.oupao.wiz.FLY_ON" == act || "com.oupao.wiz.FLY_OFF" == act) {
-                val on = "com.oupao.wiz.FLY_ON" == act
+            if ("io.github.hexue3.oupao.FLY_ON" == act || "io.github.hexue3.oupao.FLY_OFF" == act) {
+                val on = "io.github.hexue3.oupao.FLY_ON" == act
                 Cfg.save(Cfg.K_LIGHT_OPEN, on)
                 SLog.i("TestNotif: light_open=" + on)
                 return
             }
 
             // 3288：一次性清掉 App 私有目录里的历史死键文件（root/system_server 删不了）
-            if ("com.oupao.wiz.PURGE_LEGACY" == act) {
+            if ("io.github.hexue3.oupao.PURGE_LEGACY" == act) {
                 com.oupao.wiz.LegacyPurge.run()
                 SLog.i("TestNotif: LegacyPurge 已执行")
                 return
@@ -117,7 +117,7 @@ class TestNotif : android.content.BroadcastReceiver() {
                 // 不指定 pkg 时保持原来的"自己给自己弹"行为。
                 var fp = i?.getStringExtra("pkg")
                 if (fp == null || fp.isEmpty()) {
-                    fp = "com.oupao.wiz"
+                    fp = BuildConfig.APPLICATION_ID
                 }
                 Sug.pkg = fp
                 Sug.kPkg = fp
@@ -133,7 +133,7 @@ class TestNotif : android.content.BroadcastReceiver() {
                 Sug.kPi = null
                 Sug.txt = ""
                 Sug.bmp = Sug.circleFitIcon(
-                    c.packageManager.getApplicationIcon("com.oupao.wiz"),
+                    c.packageManager.getApplicationIcon(BuildConfig.APPLICATION_ID),
                     Ui.dp(c, 46)
                 )
                 Sug.testBypass = true

@@ -270,8 +270,8 @@ private fun CouiApp(activity: MainActivity) {
                         else -> LogPage()
                     }
                 }
-                // 4429：首次安装 / 升级后第一次打开界面，弹一次更新日志（COUI BottomSheet）
-                ChangelogSheet()
+                // 4439：更新面板（首次升级的日志 / 检测到的新版本）统一从这里弹
+                UpdatePanel()
             }
         }
     }
@@ -309,13 +309,19 @@ internal fun ShellTabBar(selected: Int) {
 
 // ---------------------------------------------------------------- 检查更新
 
-/** 更新日志面板：COUI 悬浮 Dialog，内容异步从 Release 正文取。 */
+/** 更新面板：检测到新版本 / 升级后首次打开时自动弹出；正文 + 进度条 + 更新/暂停/继续/安装/关闭。 */
 @Composable
-private fun ChangelogSheet() {
+private fun UpdatePanel() {
     val colors = rememberPageColors()
-    var visible by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("正在获取更新日志…") }
-    LaunchedEffect(Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val visible = Update.panelVisible
+    var legacyNotes by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
+        // 新版本的日志在 check() 里已经取好，不用再拉
+        if (Update.phase == Update.Phase.AVAILABLE || Update.phase == Update.Phase.DOWNLOADING ||
+            Update.phase == Update.Phase.PAUSED || Update.phase == Update.Phase.READY
+        ) return@LaunchedEffect
         if (Update.shouldShowChangelog()) {
             Update.markChangelogShown()
             // 内容在 App 启动时已经预取；没拉完就等它（最多 4s），保证弹出瞬间正文已在
@@ -326,17 +332,42 @@ private fun ChangelogSheet() {
                 kotlinx.coroutines.delay(80)
                 notes = Update.cachedChangelog()
             }
-            text = (notes ?: "").ifBlank { "暂无更新日志" }
-            visible = true
+            legacyNotes = (notes ?: "").ifBlank { "暂无更新日志" }
+            return@LaunchedEffect
         }
+        // 手动检查且已是最新：按需取当前版本的日志
+        var notes = Update.cachedChangelog()
+        if (notes == null) {
+            notes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Update.notesForCurrent() }
+        }
+        legacyNotes = notes.ifBlank { "暂无更新日志" }
+    }
+
+    if (!visible) return
+
+    val isNew = Update.phase == Update.Phase.AVAILABLE ||
+        Update.phase == Update.Phase.DOWNLOADING ||
+        Update.phase == Update.Phase.PAUSED ||
+        Update.phase == Update.Phase.READY
+    val body = when {
+        isNew -> Update.latestNotes.ifBlank { "暂无更新日志" }
+        legacyNotes == null -> "正在获取更新日志…"
+        else -> legacyNotes ?: ""
+    }
+    val title = if (isNew) "发现新版本 " + Update.latestName else "更新日志 · " + BuildConfig.VERSION_NAME
+    val phase = Update.phase
+    val confirm = when {
+        !isNew -> com.itos.coui.dialog.CouiDialogAction(text = "知道了", onClick = { Update.closePanel() })
+        phase == Update.Phase.DOWNLOADING -> com.itos.coui.dialog.CouiDialogAction(text = "暂停", onClick = { Update.pause() })
+        phase == Update.Phase.PAUSED -> com.itos.coui.dialog.CouiDialogAction(text = "继续", onClick = { Update.resume() })
+        phase == Update.Phase.READY -> com.itos.coui.dialog.CouiDialogAction(text = "安装", onClick = { Update.install(ctx) })
+        else -> com.itos.coui.dialog.CouiDialogAction(text = "立即更新", onClick = { Update.download() })
     }
     com.itos.coui.dialog.Dialog(
-        onDismissRequest = { visible = false },
-        confirmAction = com.itos.coui.dialog.CouiDialogAction(
-            text = "知道了",
-            onClick = { visible = false },
-        ),
-        title = "更新日志 · " + BuildConfig.VERSION_NAME,
+        onDismissRequest = { Update.closePanel() },
+        confirmAction = confirm,
+        dismissAction = com.itos.coui.dialog.CouiDialogAction(text = "关闭", onClick = { Update.closePanel() }),
+        title = title,
         visible = visible,
     ) {
         Column(
@@ -344,12 +375,30 @@ private fun ChangelogSheet() {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 4.dp)
         ) {
-            CouiText(text, kind = CouiTextKind.ItemSummary, color = colors.summary)
+            if (isNew && (phase == Update.Phase.DOWNLOADING || phase == Update.Phase.PAUSED || phase == Update.Phase.READY)) {
+                CouiText(
+                    when (phase) {
+                        Update.Phase.READY -> "已下载完成，点「安装」继续"
+                        Update.Phase.PAUSED -> "已暂停 " + Update.progress + "%"
+                        else -> "正在下载 " + Update.progress + "%"
+                    },
+                    kind = CouiTextKind.ItemSummary,
+                    color = colors.accent,
+                )
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(colors.divider)) {
+                    val frac = (Update.progress / 100f).coerceIn(0.01f, 1f)
+                    Box(Modifier.fillMaxWidth(if (Update.progress > 0) frac else 0.01f).height(4.dp)
+                        .clip(CircleShape).background(colors.accent))
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+            CouiText(body, kind = CouiTextKind.ItemSummary, color = colors.summary)
         }
     }
 }
 
-/** 主页「更新」卡：点一下 = 检查 / 下载 / 安装（按当前状态自动切换）。 */
+/** 主页「更新」卡：点击 = 检查并弹日志面板 / 下载 / 暂停 / 继续 / 安装（按状态切换）。 */
 @Composable
 private fun UpdateCard() {
     val colors = rememberPageColors()
@@ -360,6 +409,7 @@ private fun UpdateCard() {
         Update.Phase.UP_TO_DATE -> "已是最新"
         Update.Phase.AVAILABLE -> Update.latestName
         Update.Phase.DOWNLOADING -> Update.progress.toString() + "%"
+        Update.Phase.PAUSED -> "已暂停"
         Update.Phase.READY -> "待安装"
         Update.Phase.ERROR -> "失败"
         else -> "—"
@@ -369,10 +419,16 @@ private fun UpdateCard() {
         Item(
             onClick = {
                 when (Update.phase) {
-                    Update.Phase.AVAILABLE -> Update.download(ctx)
+                    Update.Phase.AVAILABLE -> Update.download()
+                    Update.Phase.DOWNLOADING -> Update.pause()
+                    Update.Phase.PAUSED -> Update.resume()
                     Update.Phase.READY -> Update.install(ctx)
-                    Update.Phase.CHECKING, Update.Phase.DOWNLOADING -> Unit
-                    else -> Update.check(ctx)
+                    Update.Phase.CHECKING -> Unit
+                    else -> {
+                        // 没检查 / 已是最新：检查一次并弹日志面板
+                        Update.attach(ctx)
+                        Update.checkAndShow()
+                    }
                 }
             },
             summary = {
@@ -388,6 +444,8 @@ private fun UpdateCard() {
             CouiText(
                 when (Update.phase) {
                     Update.Phase.AVAILABLE -> "下载新版本"
+                    Update.Phase.DOWNLOADING -> "下载中 · 点击暂停"
+                    Update.Phase.PAUSED -> "已暂停 · 点击继续"
                     Update.Phase.READY -> "安装新版本"
                     else -> "检查更新"
                 },
@@ -532,7 +590,83 @@ private fun HomePage() {
                 },
             )
         }
+
+        // 4517：配置备份 / 恢复（主页底部）
+        CouiCard(
+            title = "配置备份",
+            footer = "备份文件是 JSON，只包含本模块的设置项；恢复会覆盖当前全部设置并重建界面",
+        ) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val scope = rememberCoroutineScope()
+            val exportDoc = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+            ) { uri -> if (uri != null) scope.launch { exportTo(ctx, uri) } }
+            val importDoc = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+            ) { uri -> if (uri != null) scope.launch { importFrom(ctx, uri) } }
+            Item(
+                onClick = { exportDoc.launch("oupao-config-" + BuildConfig.VERSION_NAME + ".json") },
+                summary = {
+                    CouiText(
+                        "把当前所有开关、固定应用、名单导出成 JSON 文件",
+                        kind = CouiTextKind.ItemSummary,
+                        color = colors.summary,
+                        maxLines = 2,
+                    )
+                },
+                trailing = { CouiIcon(CouiIcons.Filled.Next, colors.disabled, 18.dp) },
+            ) {
+                CouiText("备份配置", kind = CouiTextKind.ItemTitle, color = colors.title)
+            }
+            Divider(startIndent = CouiPageDefaults.rowPadding, endIndent = 0.dp, color = colors.divider)
+            Item(
+                onClick = {
+                    importDoc.launch(
+                        arrayOf("application/json", "text/plain", "application/octet-stream")
+                    )
+                },
+                summary = {
+                    CouiText(
+                        "从备份文件恢复，会覆盖当前全部设置",
+                        kind = CouiTextKind.ItemSummary,
+                        color = colors.summary,
+                        maxLines = 2,
+                    )
+                },
+                trailing = { CouiIcon(CouiIcons.Filled.Next, colors.disabled, 18.dp) },
+            ) {
+                CouiText("恢复配置", kind = CouiTextKind.ItemTitle, color = colors.title)
+            }
+        }
     }
+}
+
+// ---------------------------------------------------------------- 配置备份
+
+/** 4517：SAF 选好文件后，读写都放后台线程；完成回主线程 Toast。 */
+private suspend fun exportTo(ctx: android.content.Context, uri: android.net.Uri) {
+    val msg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching { "已备份 " + Backup.write(ctx.applicationContext, uri) + " 项配置" }
+            .getOrElse { "备份失败：" + (it.message ?: it.toString()) }
+    }
+    android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+}
+
+private suspend fun importFrom(ctx: android.content.Context, uri: android.net.Uri) {
+    val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching { true to Backup.read(ctx.applicationContext, uri) }
+            .getOrElse { false to ("恢复失败：" + (it.message ?: it.toString())) }
+    }
+    android.widget.Toast.makeText(ctx, r.second, android.widget.Toast.LENGTH_SHORT).show()
+    // 恢复后重建界面：各页的开关状态都在 remember 里，不重建不会刷新
+    if (r.first) runCatching { actOf(ctx)?.recreate() }
+}
+
+private tailrec fun actOf(c: android.content.Context?): android.app.Activity? = when (c) {
+    null -> null
+    is android.app.Activity -> c
+    is android.content.ContextWrapper -> actOf(c.baseContext)
+    else -> null
 }
 
 // ---------------------------------------------------------------- 功能目录

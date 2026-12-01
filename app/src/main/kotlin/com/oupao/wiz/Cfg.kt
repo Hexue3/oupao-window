@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 全局配置中心。对应 Cfg（1570 行 → 本文件约 320 行）。
  *
  * 存储双通道（与原实现保持一致，顺序不可调换）：
- *   1. /data/data/com.oupao.wiz/files/cfg/<key>   —— 模块 App 侧写入（用户改设置）
+ *   1. /data/data/<本包>/files/cfg/<key>   —— 模块 App 侧写入（用户改设置）
  *   2. /data/system/oupao_cfg/<key>               —— 系统侧（SystemUI/sidebar 进程读取）
  * 布尔值以单字节 '0'/'1' 落盘；字符串值直接写文本。
  * 另有一条 Settings.Global 旁路（键名前缀 oupao_），用于跨进程即时下发。
@@ -119,6 +119,10 @@ object Cfg {
     const val K_ZOOM_CASCADE = "oupao_zoom_cascade"
 
     const val K_MINI_BIG = "oupao_mini_big"
+    /** 记住当前窗口的迷你窗位置（拖走后再缩回迷你窗回到原位；窗口关闭后复原） */
+    const val K_MINI_KEEP_POS = "oupao_mini_keep_pos"
+    /** 转迷你窗的落角：0=右上(默认) 1=左上 2=左下 3=右下 */
+    const val K_MINI_CORNER = "oupao_mini_corner"
     const val K_MINI_SCALE = "oupao_mini_scale"
 
     /** 独立小白条：每个小窗一条独立于原生 caption 的手柄条（HandBar） */
@@ -230,10 +234,14 @@ object Cfg {
 
 
     // ---------- 路径 ----------
-    private const val APP_DIR = "/data/data/com.oupao.wiz/files/cfg"
+    // 4443：改用 BuildConfig.APPLICATION_ID 动态构造，包名迁移后不再漏改硬编码路径。
+    // 旧版写死 /data/data/com.oupao.wiz，新包无权读写 → App 侧配置读写全失败，
+    // 只有落到 SYS_DIR 的键还生效 → "开关有时生效有时不生效"。
+    private const val OWN_DATA = "/data/data/" + BuildConfig.APPLICATION_ID
+    private const val APP_DIR = OWN_DATA + "/files/cfg"
     private const val SYS_DIR = "/data/system/oupao_cfg"
     private const val LOG_PATH = "/data/system/oupao.log"
-    private const val DBG_PATH = "/data/data/com.oupao.wiz/files/dbg.log"
+    private const val DBG_PATH = OWN_DATA + "/files/dbg.log"
 
     private const val SETTINGS_PREFIX = "oupao_"
 
@@ -256,11 +264,20 @@ object Cfg {
      * [rawInt]/[rawStr] 自动退回 3144 的文件读法 —— 不会把功能读没。
      */
     const val PREFS_NAME = "oupao_cfg"
-    const val ACTION_SET = "com.oupao.wiz.SET"
+    const val ACTION_SET = "io.github.hexue3.oupao.SET"
     private const val P_MIGRATED = "_migrated_v1"
     private const val P_PROBE = "_probe"
     private const val P_REV = "_rev"
-    private const val PKG_SELF = "com.oupao.wiz"
+
+    /**
+     * 4519：prefs 与文件"谁更新"的比较容差。
+     *
+     * 一次 save() 里 prefs 先写、文件后写，文件 mtime 天然比 prefs 的 `#t` 晚几毫秒。
+     * 没有容差时文件永远"更新"，而 system_server 读不了 App 私有目录 → 退回系统侧旧文件，
+     * 表现为「开关关了还生效」（联系人头像条就是这么被卡在开启态的）。
+     */
+    private const val FILE_SLACK_MS = 1000L
+    private val PKG_SELF = BuildConfig.APPLICATION_ID
 
     @Volatile private var rp: android.content.SharedPreferences? = null
     @Volatile private var lp: android.content.SharedPreferences? = null
@@ -488,7 +505,9 @@ object Cfg {
     /** 数字型配置键：迁移时必须能解析成整数，否则视为脏值 */
     private val NUM_KEYS = setOf(
         K_FLY_RANGE, K_FLY_CLOSE, K_FLY_SCALE, K_ICON_SIZE, K_BUB_SEC, K_BUB_INFO_SEC,
-        K_ZOOM_MAX, K_FLY_MINI_SWIPE
+        K_ZOOM_MAX, K_FLY_MINI_SWIPE,
+        // 4518：扇形菜单几何 + 迷你窗缩放
+        K_FLY_GAP_IN, K_FLY_GAP_OUT, K_FLY_ANGLE, K_FLY_DIR, K_MINI_SCALE, K_MINI_CORNER
     )
 
     /** 列表型配置键：迁移时至少要像个包名列表（或空列表标记 "v1:"/"0"） */
@@ -1090,6 +1109,11 @@ object Cfg {
     @JvmStatic fun flyMini() = flyopGate(K_FLY_MINI)
     @JvmStatic fun flyMiniEasy() = flyopGate(K_FLY_MINI_EASY)
     @JvmStatic fun miniBig() = flyopGate(K_MINI_BIG)
+    /** 记住迷你窗位置（拖走后再缩回迷你窗回到原位） */
+    @JvmStatic fun miniKeepPos() = flyopGate(K_MINI_KEEP_POS)
+    /** 转迷你窗落角（0 右上 / 1 左上 / 2 左下 / 3 右下），受 Flyme 小窗页总开关约束 */
+    @JvmStatic fun miniCorner(): Int =
+        if (masterOn() && flyopMaster()) getInt(K_MINI_CORNER, 0).coerceIn(0, 3) else 0
     @JvmStatic fun flyStayOff() = runCatching { getBoolRaw(K_FLY_STAY_OFF, false) }.getOrDefault(false)
 
     // 振动页的「子选项开关」已从界面移除（只保留强度滑条），
@@ -1137,7 +1161,7 @@ object Cfg {
      *  4) 属性 `persist.oupao.oupao_notif_fly`（root setprop 已被验证可读可用，
      *     SystemUI 每次点击现读），但**写入端断了**：
      *     App `Cfg.save()` → `push()` 的 CFG 广播实测没到 system_server
-     *     （`Ev: com.oupao.wiz.CFG` 停在 03:50，之后系统侧文件 mtime 不再更新），
+     *     （`Ev: io.github.hexue3.oupao.CFG` 停在 03:50，之后系统侧文件 mtime 不再更新），
      *     所以 `apply()` 里的 setprop 从来跑不到。
      *  5) 「重启作用域」也救不了 —— 问题不是时机，是这个进程压根没读权限。
      *
@@ -1389,7 +1413,7 @@ object Cfg {
         //   → 发 MODE 广播，由 system_server 代写 Global（Ev 里已有接收分支）。
         runCatching {
             com.oupao.wiz.Ev.send(
-                com.oupao.wiz.Ev.it("com.oupao.wiz.MODE").putExtra("mode", v)
+                com.oupao.wiz.Ev.it("io.github.hexue3.oupao.MODE").putExtra("mode", v)
             )
         }
         // 双文件通道：App 侧写 APP_DIR（自己的 data 目录，能写、且 writeStr 会 chmod 0644 可读），
@@ -1441,10 +1465,10 @@ object Cfg {
         runCatching { writeStr("$SYS_DIR/$key", store) }
         runCatching {
             com.oupao.wiz.Ev.send(
-                com.oupao.wiz.Ev.it("com.oupao.wiz.CFG").putExtra(key, store)
+                com.oupao.wiz.Ev.it("io.github.hexue3.oupao.CFG").putExtra(key, store)
             )
         }
-        runCatching { com.oupao.wiz.Ev.send(com.oupao.wiz.Ev.it("com.oupao.wiz.PINS_CHANGED")) }
+        runCatching { com.oupao.wiz.Ev.send(com.oupao.wiz.Ev.it("io.github.hexue3.oupao.PINS_CHANGED")) }
         runCatching { push() }
         // 3149 诊断：确认"写了"和"回头读到的"是不是同一份（面板 +/- 没反应时看这条）
         runCatching {
@@ -1662,10 +1686,18 @@ object Cfg {
         val p = usablePrefs()
         val pv = p?.let { prefInt(it, key) }
         val pt = p?.let { prefTs(it, key) } ?: 0L
-        val ft = fileTs(key)
-        if (pv != null && (pt >= ft || ft == 0L)) return pv
-        val app = readOne("$APP_DIR/$key")
-        if (app >= 0) return app
+        // 4525：**只有系统侧文件参与和 prefs 的比较**。
+        //   App 私有文件别的进程读不到（system_server 读不了 /data/data），
+        //   它只是 prefs 不可用（未迁移 / 没有 service）时的本地缓存；
+        //   让它参与 newest-wins 只会靠"保存时文件比 prefs 晚几毫秒"压过权威值
+        //   → 开关关了还生效（联系人头像条就是这么被卡住的）。
+        val st = sysTs(key)
+        if (pv != null && (st == 0L || pt + FILE_SLACK_MS >= st)) return pv
+        if (pv == null) {
+            // prefs 不可用：先用 App 本地缓存，再退回系统侧文件
+            val app = readOne("$APP_DIR/$key")
+            if (app >= 0) return app
+        }
         val sys = probeSys(key)
         if (sys >= 0) return sys
         if (pv != null) return pv
@@ -1677,11 +1709,20 @@ object Cfg {
         val p = usablePrefs()
         val pv = p?.let { prefStr(it, key) }
         val pt = p?.let { prefTs(it, key) } ?: 0L
-        val ft = fileTs(key)
-        if (pv != null && (pt >= ft || ft == 0L)) return pv
+        if (pv != null) {
+            // 4525：只有系统侧文件能盖过 prefs（hook 进程的 prefs 只读，只能写文件）。
+            //   App 私有文件不参与比较，理由见 rawInt。
+            val st = sysTs(key)
+            if (st > pt + FILE_SLACK_MS) {
+                val sys = runCatching { readStr("$SYS_DIR/$key") }.getOrNull()
+                if (sys != null && sys.isNotEmpty()) return sys
+            }
+            return pv
+        }
+        // prefs 不可用：退回旧通道（App 私有 / 系统侧取较新）
         val f = rawStrLegacy(key, null)
         if (f != null && f.isNotEmpty()) return f
-        return pv ?: def
+        return def
     }
 
     /** prefs 里这条的写入时间戳（3147 起每次写都会带一个 `<key>#t`） */
@@ -1709,12 +1750,9 @@ object Cfg {
         }
     }
 
-    /** App 侧/系统侧文件里较新的那个 mtime */
-    private fun fileTs(key: String): Long {
-        val a = runCatching { File("$APP_DIR/$key").lastModified() }.getOrDefault(0L)
-        val s = runCatching { File("$SYS_DIR/$key").lastModified() }.getOrDefault(0L)
-        return maxOf(a, s)
-    }
+    /** 系统侧文件的 mtime（唯一能和 prefs 竞争的那一份；App 私有文件不参与） */
+    private fun sysTs(key: String): Long =
+        runCatching { File("$SYS_DIR/$key").lastModified() }.getOrDefault(0L)
 
     /** 3144 及以前的读法（只给 prefs 不可用时兜底 / 迁移用） */
     private fun rawStrLegacy(key: String, def: String?): String? = runCatching {
@@ -1805,8 +1843,8 @@ object Cfg {
             //   3145 把读源切到 prefs 后，这个标记没在 prefs 里 → 每次开机都判成"没跑过"
             //   → 把用户所有开关重新写成关闭（实测：整份配置被清零）。
             if (readOne("$APP_DIR/$K_DEFAULTS_OFF_V1") == 1) return
-            chmod("/data/data/com.oupao.wiz", 0x1ED)
-            chmod("/data/data/com.oupao.wiz/files", 0x1ED)
+            chmod(OWN_DATA, 0x1ED)
+            chmod(OWN_DATA + "/files", 0x1ED)
             chmod(APP_DIR, 0x1ED)
             ensureOwnership()
             for (k in BOOL_KEYS) {
@@ -1923,17 +1961,19 @@ object Cfg {
             K_NOTIF_BOX_AUTO -> notifBoxAutoPushValue = value
         }
         runCatching {
-            // 3145：先写权威源（App 进程/被 hook 进程都能写；写不到再走旧通道）
-            prefPut(key, value)
+            // 4519：**文件先写、prefs 后写**。反过来时文件 mtime 总比 prefs 的 `#t` 晚几毫秒，
+            //   "newest-wins" 会让文件赢（system_server 读不到 App 私有目录 → 用系统侧旧值）。
             // 目录权限要 0755、文件 0644，系统侧（uid 1000）才可能直接读到
             // App 侧文件；读不到也没关系，广播会把它写到系统侧文件。
-            chmod("/data/data/com.oupao.wiz", 0x1ED)      // 0755
-            chmod("/data/data/com.oupao.wiz/files", 0x1ED)
+            chmod(OWN_DATA, 0x1ED)      // 0755
+            chmod(OWN_DATA + "/files", 0x1ED)
             chmod(APP_DIR, 0x1ED)
             ensureOwnership()
             writeOne("$APP_DIR/$key", value)
             // 3147：App 目录写不进去（别的进程）→ 落到系统侧文件，否则这个开关等于没改
             if (readOne("$APP_DIR/$key") < 0) writeOne("$SYS_DIR/$key", value)
+            // 3145：权威源最后写，保证它的时间戳是最新的
+            prefPut(key, value)
             // 3289：只把改动的这一个键发给 system_server，不再全量 push()。
             //   主开关类仍走全量（push 用的是语义 getter，单键会丢掉 masterOn 门控）。
             if (key in BOOL_KEYS && key !in FULL_PUSH_KEYS) pushOne(key, value) else push()
@@ -1982,16 +2022,29 @@ object Cfg {
     // 判定进程现在都读远程 prefs，属性那条路从来没成功过（setProp 一直 FAIL）。
 
     @JvmStatic
-    fun saveStr(key: String, value: String) {        runCatching {
+    fun saveStr(key: String, value: String) = saveStrImpl(key, value, true)
+
+    /**
+     * 4519：只落本地（prefs + 文件），**不广播**。
+     *
+     * 给「收到 CFG 广播后把 pins 副本同步到自己那份存储」用（[Ev] 的 CFG 分支）。
+     * 那里若再走 [saveStr] 的主动广播，就会形成无限回环：
+     * 一次保存 → 广播 → 各进程 saveStr → 再广播 …（实测日志被刷到 1.8MB/分钟、
+     * 面板固定应用过一会又变回上一次改动的数据）。
+     */
+    @JvmStatic
+    fun saveStrQuiet(key: String, value: String) = saveStrImpl(key, value, false)
+
+    private fun saveStrImpl(key: String, value: String, bcast: Boolean) {
+        runCatching {
             // 空串不落盘：否则会把已有的 App 侧配置（如扇形菜单固定应用 oupao_fly_pins）
             // 清成 0 字节文件，而 App 进程又读不到 /data/system/oupao_cfg（目录 0770 system），
             // 结果就是"加了固定应用但页面/扇形菜单一直是空的"。
             if (value.isEmpty()) return@runCatching
-            // 3145：先写权威源
-            prefPutStr(key, value)
-            chmod("/data/data/com.oupao.wiz", 0x1ED)      // 0755
-            chmod("/data/data/com.oupao.wiz/files", 0x1ED)
+            chmod(OWN_DATA, 0x1ED)      // 0755
+            chmod(OWN_DATA + "/files", 0x1ED)
             chmod(APP_DIR, 0x1ED)
+            // 4519：文件先写、prefs 后写（理由见 save()）
             writeStr("$APP_DIR/$key", value)
             // 3147：**hook 进程（system_server / SystemUI / 侧边栏）写不了 App 私有目录**，
             // 但能写 /data/system/oupao_cfg。以前这里写完就算了，于是面板改固定应用、
@@ -1999,7 +2052,22 @@ object Cfg {
             if (readStr("$APP_DIR/$key") == null) {
                 writeStr("$SYS_DIR/$key", value)
             }
+            // 3145：权威源最后写，保证它的时间戳最新
+            prefPutStr(key, value)
             invalidate()
+            // 字符串类开关（滑条/选择项）也要通知 system_server 落系统侧文件，
+            // 否则另一进程要等缓存过期、甚至读不到（"有时候开关不生效"）。
+            if (bcast && key in STR_KEYS) pushStr(key, value)
+        }
+    }
+
+    /** 把单个字符串键发给 system_server（接收端 apply() 按 STR_KEYS 落系统侧文件） */
+    private fun pushStr(key: String, value: String) {
+        runCatching {
+            val c = sysContext() ?: ctx ?: return
+            val i = com.oupao.wiz.Ev.it("io.github.hexue3.oupao.CFG")
+            i.putExtra(key, value)
+            c.sendBroadcast(i)
         }
     }
 
@@ -2064,6 +2132,117 @@ object Cfg {
     }
     @JvmStatic
     fun inv() = invalidate()
+
+    // ================= 4517：配置备份 / 恢复 =================
+    /**
+     * 备份时不带走的键：运行时数据（由系统重新扫描生成），
+     * 恢复它们只会把过期的分身/最近应用/隐藏名单灌回去。
+     */
+    private val BACKUP_SKIP = setOf(
+        "recents", "clones", "oupao_recents_visible", "oupao_fan_pins_snapshot",
+        "oupao_hidden_apps", "oupao_more_mode",
+        // 更新提示用的"已看过的版本号"：恢复老备份时会把它写回去，导致更新后不再提示
+        "oupao_seen_version"
+    )
+
+    /** 当前全部配置（键 → 字符串值）。prefs 是权威源，读不到时退回逐键读文件。 */
+    @JvmStatic
+    fun snapshot(): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        val p = runCatching { prefs() }.getOrNull()
+        if (p != null) {
+            for ((k, v) in runCatching { p.all }.getOrDefault(emptyMap<String, Any?>())) {
+                if (k.startsWith("_") || k.endsWith("#t") || k in BACKUP_SKIP) continue
+                // 只带走本版本认识的键：prefs 里可能残留旧版本的废弃键
+                if (!restoreKeyOk(k)) continue
+                val s = when (v) {
+                    is String -> v
+                    is Int -> v.toString()
+                    is Long -> v.toString()
+                    is Boolean -> if (v) "1" else "0"
+                    else -> null
+                } ?: continue
+                out[k] = s
+            }
+        }
+        if (out.isEmpty()) {
+            for (k in ALL_KEYS) {
+                if (k in BACKUP_SKIP) continue
+                val s = runCatching { getStrFresh(k, "") }.getOrDefault("")
+                if (s.isNotEmpty()) out[k] = s
+            }
+        }
+        return out
+    }
+
+    /**
+     * 用备份覆盖配置。
+     *
+     * 老备份可能来自旧版本，键名/类型都可能变过，所以这里逐条按**当前版本**校验：
+     *  - 已删除的键（不在 [ALL_KEYS] 里、也不是仍有效的动态键）直接跳过，
+     *    避免把废弃键重新灌回配置；
+     *  - 改过名的键按 [RESTORE_ALIAS] 写到新键上；
+     *  - 布尔键只认 1/0/true/false，数字/坐标/名单键复用 [migrationValueOk] 校验，
+     *    值对不上就不覆盖（保留用户现在的设置，而不是写进一个坏值）。
+     *
+     * 布尔键走 [save]（带广播/系统侧落盘），其余走 [saveStr]；最后统一失效缓存并 push。
+     * @return 给用户看的结论文案（含恢复/跳过的条数）
+     */
+    @JvmStatic
+    fun restoreSnapshot(map: Map<String, String>): String {
+        val bools = BOOL_KEYS.toHashSet()
+        var n = 0
+        var skipped = 0
+        for ((rawKey, rawValue) in map) {
+            if (rawKey.isEmpty() || rawKey.startsWith("_") || rawKey.endsWith("#t")) continue
+            if (rawKey in BACKUP_SKIP) continue
+            val k = RESTORE_ALIAS[rawKey] ?: rawKey
+            if (k in BACKUP_SKIP || !restoreKeyOk(k)) {
+                skipped++
+                continue
+            }
+            val v = rawValue.trim()
+            val ok = runCatching {
+                if (k in bools) {
+                    when (v.lowercase()) {
+                        "1", "true" -> save(k, true)
+                        "0", "false" -> save(k, false)
+                        else -> return@runCatching false
+                    }
+                } else {
+                    if (k in NUM_KEYS && v.toIntOrNull() == null) return@runCatching false
+                    if (!migrationValueOk(k, v)) return@runCatching false
+                    saveStr(k, v)
+                }
+                true
+            }.getOrDefault(false)
+            if (ok) n++ else skipped++
+        }
+        invalidate()
+        runCatching { push() }
+        SLog.i("Cfg: 恢复配置 n=$n skipped=$skipped")
+        return if (skipped > 0) "已恢复 $n 项，跳过 $skipped 项（旧版本或无效值）" else "已恢复 $n 项配置"
+    }
+
+    /**
+     * 旧版本键名 → 现行键名。升级后恢复老备份时，旧名的值写到新键上。
+     * 以后给开关改名时在这里登记一条（旧键本身该删就删，不要为了兼容重新启用）。
+     */
+    private val RESTORE_ALIAS: Map<String, String> = emptyMap()
+
+    /**
+     * 恢复时认识的键：当前版本登记过的键 + 仍有效的动态键
+     * （聚合支付分身 `oupao_pay_<动作>@<uid>`、独立两侧固定应用 `oupao_fly_pins*`）。
+     */
+    private fun restoreKeyOk(k: String): Boolean {
+        if (k in ALL_KEYS) return true
+        if (k.startsWith("oupao_pay_")) {
+            val uid = k.substringAfter('@', "")
+            return uid.isNotEmpty() && uid.toIntOrNull() != null
+        }
+        if (k.startsWith("oupao_fly_pins")) return true
+        return false
+    }
 
     private fun chmod(path: String, mode: Int) = runCatching { Os.chmod(path, mode) }
 
@@ -2166,8 +2345,8 @@ object Cfg {
 
     @JvmStatic
     fun fixPerms() {
-        chmod("/data/data/com.oupao.wiz", 0x1C9)        // 0711
-        chmod("/data/data/com.oupao.wiz/files", 0x1C9)
+        chmod(OWN_DATA, 0x1C9)        // 0711
+        chmod(OWN_DATA + "/files", 0x1C9)
         chmod(APP_DIR, 0x1ED)                            // 0755
         listOf(
             K_DOUBLE_TAP_CLOSE, K_VIDEO_NO_PAUSE, K_LANDSCAPE_FULLSCREEN, K_LONG_PRESS_MUTE,
@@ -2190,7 +2369,10 @@ object Cfg {
         runCatching {
             // 3291：只在第一次跑 su。App 每次启动都 chown -R 一遍太慢，
             //   目录属主修好一次就够了；marker 删掉会再修一次。
-            val marker = File("$APP_DIR/.perms_sys_v1")
+            // 4519：v2 —— v1 之后又出现过被 su `echo` 写成 root:root 的文件
+            //   （实测 oupao_contact_bar 2 字节 "1\n"，11-23 起 system_server 再也写不进去，
+            //   于是开关关了联系人头像条还一直显示）。换标记让它再修一次。
+            val marker = File("$APP_DIR/.perms_sys_v2")
             if (marker.exists()) return
             val p = Runtime.getRuntime().exec(arrayOf("su", "-c",
                 "chown -R system:system $SYS_DIR 2>/dev/null; chmod 775 $SYS_DIR; chmod 664 $SYS_DIR/* 2>/dev/null; echo ok"))
@@ -2331,7 +2513,7 @@ object Cfg {
         runCatching {
             val c = sysContext() ?: return
             // 原版用 Ev.it(action)：setPackage("android") 定向给 system_server
-            val i = com.oupao.wiz.Ev.it("com.oupao.wiz.CFG")
+            val i = com.oupao.wiz.Ev.it("io.github.hexue3.oupao.CFG")
             // —— 主开关类：语义取值（默认开）——
             putB(i, K_EGG_MASTER, eggMaster())
             putB(i, K_FLYOP_MASTER, flyopMaster())
@@ -2409,7 +2591,7 @@ object Cfg {
     private fun pushOne(key: String, value: Boolean) {
         runCatching {
             val c = sysContext() ?: return
-            val i = com.oupao.wiz.Ev.it("com.oupao.wiz.CFG")
+            val i = com.oupao.wiz.Ev.it("io.github.hexue3.oupao.CFG")
             putB(i, key, value)
             c.sendBroadcast(i)
         }
@@ -2497,6 +2679,9 @@ object Cfg {
         K_PAY_ON,
         K_FLY_LEFT,
         K_FLY_RIGHT, K_FLY_MINI, K_FLY_MINI_EASY, K_MINI_BIG, K_GAME_MASTER,
+        // 4467 审计：这三个布尔开关以前没登记 → 广播不带、系统侧文件不落，
+        // 表现为「开关有时不生效」。
+        K_RAPID_WIDE, K_NO_SIDE_DRAG, K_ZOOM_FORGET, K_MINI_KEEP_POS,
         K_GAME_BLOCK_SUG, K_GAME_BLOCK, K_FLYOP_MASTER,
         // 3114：轻量打开（通知/跳转/设置页三个小窗开关合并）
         K_LIGHT_OPEN,
@@ -2532,6 +2717,12 @@ object Cfg {
     private val STR_KEYS = listOf(
         K_MUSIC_PKG, K_BUB_POS, K_BUB_POS_LAND, K_FLY_PINS, K_IDX_PINS,
         K_FLY_RANGE, K_FLY_CLOSE, K_FLY_SCALE, K_ICON_SIZE, K_IDX_SIDE,
+        // 转迷你窗落角（"0"~"3" 字符串；放错到布尔表会按 0/1 广播而丢值）
+        K_MINI_CORNER,
+        // 4518：扇形菜单几何/内容 + 迷你窗缩放 + 气泡滑动手势 ——
+        // 之前没登记，配置备份时会被当成"不认识的键"丢掉
+        K_FLY_GAP_IN, K_FLY_GAP_OUT, K_FLY_ANGLE, K_FLY_DIR,
+        K_FLY_RING_CONTENT_IN, K_FLY_RING_CONTENT_OUT, K_MINI_SCALE, K_BUB_SWIPE_CLOSE,
         // 生效应用白名单（留空 = 全部应用）
         K_BUBBLE_APPS, K_NOHU_APPS, K_SUG_INFO_APPS,
         // 气泡时长（秒）：气泡画在 system_server，必须落到系统侧

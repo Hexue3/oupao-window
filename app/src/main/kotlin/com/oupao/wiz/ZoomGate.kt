@@ -27,7 +27,9 @@ object ZoomGate {
     class Req(
         @JvmField val pkg: String?,
         @JvmField val user: Int,
-        @JvmField val opener: Opener
+        @JvmField val opener: Opener,
+        /** 4531：这次开窗来自哪个角区菜单：1=左 2=右 0=不是菜单（横屏转迷你时按它落同侧） */
+        @JvmField val side: Int = 0
     ) {
         /** 406x：900ms 还没看到小窗时允许重试一次 */
         @JvmField var retried: Boolean = false
@@ -57,7 +59,7 @@ object ZoomGate {
 
     /** 唯一入口 */
     @JvmStatic
-    fun request(pkg: String?, user: Int, opener: Opener) {
+    fun request(pkg: String?, user: Int, opener: Opener, side: Int = 0) {
         // 上限不是 1 时不需要串行，直接开；但仍要切到主线程，
         // 因为调用方可能来自 binder / 工作线程，而窗口操作只在主线程安全。
         if (!Cfg.zoomMaxSingle()) {
@@ -76,7 +78,7 @@ object ZoomGate {
         }
         h.post {
             try {
-                onRequest(Req(pkg, user, opener))
+                onRequest(Req(pkg, user, opener, side))
             } catch (t: Throwable) {
                 SLog.e("Gate: 请求处理异常 pkg=" + pkg, t)
                 sBusy = false
@@ -153,6 +155,10 @@ object ZoomGate {
                 return@postDelayed
             }
             noteGoodBounds(t)
+            // 4531：记下这扇窗是从哪个角区菜单开的 → 横屏转迷你时落在同一侧
+            if (r.side == 1 || r.side == 2) {
+                runCatching { MiniUI.setOpenSide(Win.taskId(t), r.side) }
+            }
             trimToMax(Win.taskId(t))
         }, 900L)
     }

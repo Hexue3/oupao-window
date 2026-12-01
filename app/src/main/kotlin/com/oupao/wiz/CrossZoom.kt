@@ -531,7 +531,7 @@ object CrossZoom {
         //    （日志实证：`XZdiag: android -> com.tencent.mobileqq take=false act=VIEW`）→
         //    之前整包跳过，表现成「选完还是全屏」。
         "com.android.shell",
-        "com.oupao.wiz",
+        BuildConfig.APPLICATION_ID,
         "com.coloros.smartsidebar",
         "com.oplus.zoomwindow",
         // 相机里点刚拍的图（相机 → 相册/看图）不该变成小窗，那是全屏看图场景
@@ -1060,7 +1060,7 @@ object CrossZoom {
             val allowShell = Cfg.getProp("persist.oupao.xz_allow_shell", "0") == "1"
             val allowSelf = Cfg.getProp("persist.oupao.xz_allow_self", "0") == "1"
             val allowed = (allowShell && caller == "com.android.shell") ||
-                (allowSelf && caller == "com.oupao.wiz")
+                (allowSelf && caller == BuildConfig.APPLICATION_ID)
             // 2853：控制中心里的应用图标由桌面代理启动 → 不能当普通 launcher 跳转挡掉
             if (!allowed && !fromControlCenter(target)) return "skipCaller"
         }

@@ -25,13 +25,24 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher">
 
-        <!-- 保活唤醒：模块自身进程接收 com.oupao.wiz.WARM -->
+        <!-- 保活唤醒：模块自身进程接收 io.github.hexue3.oupao.WARM -->
         <receiver
             android:name=".WarmK"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.oupao.wiz.WARM" />
-                <action android:name="com.oupao.wiz.SOFT_REBOOT" />
+                <action android:name="io.github.hexue3.oupao.WARM" />
+                <action android:name="io.github.hexue3.oupao.SOFT_REBOOT" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 4439：更新下载通知上的「暂停 / 继续 / 安装」 -->
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="io.github.hexue3.oupao.UPDATE_PAUSE" />
+                <action android:name="io.github.hexue3.oupao.UPDATE_RESUME" />
+                <action android:name="io.github.hexue3.oupao.UPDATE_INSTALL" />
             </intent-filter>
         </receiver>
 
@@ -41,23 +52,23 @@
             android:name=".CfgSet"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.oupao.wiz.SET" />
+                <action android:name="io.github.hexue3.oupao.SET" />
             </intent-filter>
         </receiver>
 
         <!-- 自测用：发一条高优先级通知，验证「屏蔽悬浮通知」是否生效。
-             adb shell am broadcast -a com.oupao.wiz.TEST_NOTIF -n com.oupao.wiz/.TestNotif
-             adb shell am broadcast -a com.oupao.wiz.TEST_NOTIF_CANCEL -n com.oupao.wiz/.TestNotif -->
+             adb shell am broadcast -a io.github.hexue3.oupao.TEST_NOTIF -n io.github.hexue3.oupao/.TestNotif
+             adb shell am broadcast -a io.github.hexue3.oupao.TEST_NOTIF_CANCEL -n io.github.hexue3.oupao/.TestNotif -->
         <receiver
             android:name=".TestNotif"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.oupao.wiz.TEST_NOTIF" />
-                <action android:name="com.oupao.wiz.TEST_NOTIF_CANCEL" />
-                <action android:name="com.oupao.wiz.RESET_LISTS" />
-                <action android:name="com.oupao.wiz.FLY_ON" />
-                <action android:name="com.oupao.wiz.FLY_OFF" />
-                <action android:name="com.oupao.wiz.PURGE_LEGACY" />
+                <action android:name="io.github.hexue3.oupao.TEST_NOTIF" />
+                <action android:name="io.github.hexue3.oupao.TEST_NOTIF_CANCEL" />
+                <action android:name="io.github.hexue3.oupao.RESET_LISTS" />
+                <action android:name="io.github.hexue3.oupao.FLY_ON" />
+                <action android:name="io.github.hexue3.oupao.FLY_OFF" />
+                <action android:name="io.github.hexue3.oupao.PURGE_LEGACY" />
             </intent-filter>
         </receiver>
 
@@ -67,7 +78,7 @@
             android:name=".XzTest"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.oupao.wiz.XZTEST" />
+                <action android:name="io.github.hexue3.oupao.XZTEST" />
             </intent-filter>
         </receiver>
 

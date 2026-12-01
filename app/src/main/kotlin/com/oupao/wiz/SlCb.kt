@@ -36,7 +36,7 @@ class SlCb(
         try {
             val v = (mn + seekBar.progress).toString()
             Cfg.saveStr(k, v)
-            Ev.send(Ev.it("com.oupao.wiz.CFG").putExtra(k, v))
+            Ev.send(Ev.it("io.github.hexue3.oupao.CFG").putExtra(k, v))
             Cfg.push()
         } catch (t: Throwable) {
             return

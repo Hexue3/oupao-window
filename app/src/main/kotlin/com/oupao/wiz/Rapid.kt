@@ -1,6 +1,8 @@
 package com.oupao.wiz
 
 import android.graphics.RectF
+import android.util.Log
+import android.view.View
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 
@@ -9,42 +11,24 @@ import java.lang.reflect.Method
  *
  * 进程：com.android.launcher（Boot.installLauncher 安装）
  *
- * ── 逆向结论（OplusLauncher · com.oplus.quickstep.rapidreaction，均有 dex 依据）──
- *   MultiTriggerPanelView  面板容器：U=xp6（管理器）、w=qo6（绘制层）、t=各选项面板、L=当前轴码
- *   rgb（运行时 g6a）      几何参数：r=HashMap<SelectionOptions,Integer>（选项→id）
- *                          q=HashMap<Integer,qgb>（id→三块 RectF）
- *                          **a(F,int,int,int)** = 手指位置 → 轴码（每帧由面板 updateProgress 调）
- *                          **f(Context,int,int)** = 按屏幕重算全部矩形（每次 m() 都调）
- *   xp6.g(option)Z         该选项是否可用
- *   qo6.onDraw / po6       把 rgb 算好的矩形画出来（po6.a(qgb) 时拷贝）
+ * ── 与 C16/C17 的兼容策略（4467 重写）──
+ *   旧实现按**混淆名**取字段（面板 U/t、rgb r/q、item b/e/c/f/d）并写死轴码 0x30|2→4。
+ *   用户 C16 桌面版本不同，字段名/轴码可能变，导致「加宽不生效」且无任何报错。
+ *   现在全部改为**按形状定位**：
+ *     面板  → ArrayList 字段（元素带 enum 字段）= 各选项面板
+ *             item 里所有 View 类型字段 = 需要隐藏/恢复的视图
+ *     rgb   → 某字段的对象，类里有 (int)->enum 与 (Context,int,int)->void 两个方法
+ *     轴码  → hook `(int)->enum`：返回 SPLIT 时替换成 FLOAT 枚举常量（不碰具体数值）
+ *     矩形  → 两个 HashMap：enum→Integer、Integer→(含 3 个 RectF 的对象)
  *
- * ── 轴码 ──
- *   0x30|列：列 2 = SPLIT_WINDOW、列 4 = FLOATING_WINDOW，其余列 → NONE
- *   （g6a.d 反汇编 + 本机日志实测：右半边 0x34 → selectedType=1；左半边 0x32 → NONE）
- *
- * ── 之前改 qgb / po6 无效的原因 ──
- *   它们都是 f() 的下游拷贝，下一次 f() 就覆盖（日志已实证）。
- *
- * ── 本实现（单一实现路径，可完整回退）──
- *   开关打开：
- *     1. `rgb.a(...)` after → 轴码 col2(SPLIT) 改成 col4(FLOAT)
- *        （手指在左半边时，ROM 也按 FLOAT 画/放大/选中/松手，和右边完全一致）
- *     2. `rgb.f()` **after** → SPLIT 三块矩形清零；FLOAT 三块只改左右（各自保留高度）
- *        = 宽 = 屏宽×WIDTH_RATIO、水平居中（卡片/图标/命中同源）
- *     3. 分屏那一项的 View 设 GONE
- *   开关关闭：以上全部不生效，并且把曾经 GONE 的分屏 View **恢复**，回到原厂样子。
- *
- * ── 松手链路（dex 依据）──
- *   面板 c() = checkAndCreateSelectAnimationIfNeed：option=rgb.d(L轴码)，sel=g(option)?option:NONE，
- *   zp6.accept(sel) 按序号换成 selectedType（NONE→0）后调面板字段 x（Function4）→
- *   OplusBaseSwipeUpHandler$initTriggerPanelTransition$1 → gesture.c.U0(I,J,Z,Z)。
+ *   开关：`oupao_rapid_wide`（Flyme式UI 页「上滑转浮窗加宽」），默认关。
+ *   launcher 读不到模块私有目录，开关值走 prefs / Settings.Global 镜像。
  */
 object Rapid {
 
     private const val CLS_PANEL = "com.oplus.quickstep.rapidreaction.widget.MultiTriggerPanelView"
     private const val WIDTH_RATIO = 0.94f
-    private const val SPLIT_COL = 2
-    private const val FLOAT_COL = 4
+    private const val TAG = "oupao"
 
     private val installed = HashSet<String>()
 
@@ -64,131 +48,241 @@ object Rapid {
             )
             runCatching { onLayout.isAccessible = true }
             XBridge.hookMethod(onLayout, XMH.after { p -> onPanel(p.thisObject) })
-            SLog.i("Rapid: 已挂钩 MultiTriggerPanelView#onLayout")
-        }.onFailure { SLog.i("Rapid: 挂钩失败 " + it) }
+            log("Rapid: 已挂钩 MultiTriggerPanelView#onLayout")
+        }.onFailure { log("Rapid: 挂钩失败 " + it) }
     }
 
     // ==================== 面板 ====================
 
     private fun onPanel(obj: Any?) {
-        val v = obj as? android.view.View ?: return
+        val v = obj as? View ?: return
         val on = Cfg.rapidWide()
-        // 先处理可见性：开关关掉时必须把之前藏起来的分屏 View 还原
-        splitItems(v).forEach { item ->
-            for (n in ITEM_VIEWS) {
-                (field(item, n) as? android.view.View)?.let { x ->
-                    val want = if (on) android.view.View.GONE else android.view.View.VISIBLE
-                    if (x.visibility != want) x.visibility = want
-                }
+        val items = findItems(v)
+        // 可见性：开关关掉时必须把之前藏起来的分屏 View 还原
+        for (item in items) {
+            val split = optionOf(item)?.toString()?.contains("SPLIT", true) == true
+            val want = if (on && split) View.GONE else View.VISIBLE
+            for (x in viewsOf(item)) {
+                if (x.visibility != want) x.visibility = want
             }
         }
         if (!on) return
         runCatching {
-            val xp6 = field(v, "U") ?: return
-            val rgb = field(xp6, "c") ?: return
+            val rgb = findRgb(v) ?: run {
+                log("Rapid: 没找到 rgb(几何类)")
+                return
+            }
             installRgb(rgb.javaClass)
-        }.onFailure { SLog.r("r-rapid", "Rapid: onPanel 异常 " + it, 800L) }
+        }.onFailure { log("Rapid: onPanel 异常 " + it) }
     }
 
-    /** 面板列表 t 里属于“分屏”的那一项（可多个） */
-    private fun splitItems(v: android.view.View): List<Any> {
-        val list = field(v, "t") as? ArrayList<*> ?: return emptyList()
-        val out = ArrayList<Any>(2)
-        for (it in list) {
-            if (it == null) continue
-            val opt = field(it, "a") ?: continue
-            if (opt.toString().contains("SPLIT", true)) out.add(it)
+    /** 面板各选项列表：某个 ArrayList 字段，元素类里有 enum 类型字段 */
+    private fun findItems(panel: Any): List<Any> {
+        for (f in allFields(panel)) {
+            val list = runCatching { f.get(panel) }.getOrNull() as? ArrayList<*> ?: continue
+            if (list.isEmpty()) continue
+            val first = list[0] ?: continue
+            if (optionOf(first) != null) {
+                return list.filterNotNull()
+            }
+        }
+        return emptyList()
+    }
+
+    /** item 里表示选项的 enum 字段值 */
+    private fun optionOf(item: Any): Enum<*>? {
+        for (f in allFields(item)) {
+            if (!f.type.isEnum) continue
+            return runCatching { f.get(item) }.getOrNull() as? Enum<*>
+        }
+        return null
+    }
+
+    /** item 里所有 View 字段（分屏项要隐藏 5 个视图） */
+    private fun viewsOf(item: Any): List<View> {
+        val out = ArrayList<View>(6)
+        for (f in allFields(item)) {
+            if (!View::class.java.isAssignableFrom(f.type)) continue
+            (runCatching { f.get(item) }.getOrNull() as? View)?.let { out.add(it) }
         }
         return out
     }
 
-    private val ITEM_VIEWS = arrayOf("b", "e", "c", "f", "d")
-
-    /** rgb.a(轴码) + rgb.f(几何) 两个挂钩，负责“左边也用浮窗 + 卡片加宽居中” */
-    private fun installRgb(cls: Class<*>) {
-        if (!installed.add("rgb:" + cls.name)) return
-
-        // a(F,int,int,int)I → 轴码：左半边原来是 col2(SPLIT)，改成 col4(FLOAT)
-        var axis: Method? = null
-        for (m in cls.declaredMethods) {
-            val ps = m.parameterTypes
-            if (ps.size == 4 && ps[0] == Float::class.javaPrimitiveType &&
-                m.returnType == Int::class.javaPrimitiveType
-            ) {
-                axis = m
-                break
+    /**
+     * 找到几何类实例：从面板字段里（含一层下钻）找"类里有 (int)->enum 与 (Context,int,int)->void"的对象。
+     */
+    private fun findRgb(panel: Any): Any? {
+        for (f in allFields(panel)) {
+            val v = runCatching { f.get(panel) }.getOrNull() ?: continue
+            if (hasRgbShape(v.javaClass)) return v
+            // 下钻一层：管理器里持有 rgb
+            for (g in allFields(v)) {
+                val w = runCatching { g.get(v) }.getOrNull() ?: continue
+                if (hasRgbShape(w.javaClass)) return w
             }
         }
-        // f(Context,int,int)V → 几何生成点，after 改矩形
-        var geo: Method? = null
+        return null
+    }
+
+    private fun axisOf(cls: Class<*>): Method? {
         for (m in cls.declaredMethods) {
+            if (!m.returnType.isEnum) continue
+            val ps = m.parameterTypes
+            if (ps.size == 1 && ps[0] == Integer.TYPE) return m
+        }
+        return null
+    }
+
+    /** 旧版（C17）：a(F,int,int,int)I → 轴码整数 */
+    private fun axisIntOf(cls: Class<*>): Method? {
+        for (m in cls.declaredMethods) {
+            if (m.returnType != Integer.TYPE) continue
+            val ps = m.parameterTypes
+            if (ps.size == 4 && ps[0] == Float::class.javaPrimitiveType) return m
+        }
+        return null
+    }
+
+    /** 几何类标志：有 (Context,int,int)->void 且带一个轴码方法（enum 版或旧整数版） */
+    private fun hasRgbShape(cls: Class<*>): Boolean =
+        geoOf(cls) != null && (axisOf(cls) != null || axisIntOf(cls) != null)
+
+    private fun geoOf(cls: Class<*>): Method? {
+        for (m in cls.declaredMethods) {
+            if (m.returnType != Void.TYPE) continue
             val ps = m.parameterTypes
             if (ps.size == 3 && ps[0].simpleName == "Context" &&
-                ps[1] == Int::class.javaPrimitiveType && ps[2] == Int::class.javaPrimitiveType &&
-                m.returnType == Void.TYPE
-            ) {
-                geo = m
-                break
-            }
+                ps[1] == Integer.TYPE && ps[2] == Integer.TYPE
+            ) return m
         }
-        val a = axis ?: return
-        val t = geo ?: return
-        runCatching { a.isAccessible = true }
-        runCatching { t.isAccessible = true }
-        XBridge.hookMethod(a, XMH.after { p -> runCatching { remapAxis(p) } })
-        XBridge.hookMethod(t, XMH.after { p -> runCatching { fix(p.thisObject) } })
-        SLog.i("Rapid: 已挂钩 " + cls.name + "#a(axis) + #f(ctx,w,h)")
+        return null
     }
 
-    /** rgb.a(...) after：轴码 col2(SPLIT) → col4(FLOAT) */
-    private fun remapAxis(p: XMP) {
+    private fun installRgb(cls: Class<*>) {
+        if (!installed.add("rgb2:" + cls.name)) return
+        val geo = geoOf(cls) ?: return
+        runCatching { geo.isAccessible = true }
+        XBridge.hookMethod(geo, XMH.after { p -> runCatching { fix(p.thisObject) } })
+        var n = 1
+        // 新桌面：d(int)->enum
+        axisOf(cls)?.let { a ->
+            runCatching { a.isAccessible = true }
+            XBridge.hookMethod(a, XMH.after { p -> runCatching { remapAxis(p) } })
+            n++
+        }
+        // 旧桌面：a(F,int,int,int)->int 轴码
+        axisIntOf(cls)?.let { a ->
+            runCatching { a.isAccessible = true }
+            XBridge.hookMethod(a, XMH.after { p -> runCatching { remapAxisInt(p) } })
+            n++
+        }
+        log("Rapid: 已挂钩 " + cls.name + " 钩子数=" + n)
+    }
+
+    /** 轴码后处理（旧版整数）：col2(SPLIT) → col4(FLOAT) */
+    private fun remapAxisInt(p: XMP) {
+        if (!Cfg.rapidWide()) return
         val code = p.result as? Int ?: return
         if ((code and 0xf0) != 0x30) return
-        if ((code and 0x0f) != SPLIT_COL) return
-        if (!Cfg.rapidWide()) return
-        p.result = 0x30 or FLOAT_COL
+        if ((code and 0x0f) != 2) return
+        p.result = 0x30 or 4
     }
 
+    /** 轴码后处理：option 是 SPLIT 时换成 FLOAT 枚举常量（不依赖具体数值，C16/C17 通用） */
+    private fun remapAxis(p: XMP) {
+        if (!Cfg.rapidWide()) return
+        val cur = p.result as? Enum<*> ?: return
+        if (!cur.toString().contains("SPLIT", true)) return
+        val target = runCatching {
+            cur.javaClass.enumConstants?.firstOrNull {
+                it?.toString()?.contains("FLOAT", true) == true
+            } as? Enum<*>
+        }.getOrNull() ?: return
+        p.result = target
+    }
+
+    /** 几何后处理：SPLIT 三块清零；FLOAT 三块只改左右 = 屏宽×0.94 居中 */
     private fun fix(rgb: Any?) {
         if (rgb == null || !Cfg.rapidWide()) return
-        val idMap = field(rgb, "r") as? HashMap<*, *> ?: return
-        val rectMap = field(rgb, "q") as? HashMap<*, *> ?: return
+        val maps = findMaps(rgb) ?: run {
+            log("Rapid: 没找到矩形表")
+            return
+        }
+        val idMap = maps.first
+        val rectMap = maps.second
         val sw = android.content.res.Resources.getSystem().displayMetrics.widthPixels.toFloat()
+        if (sw <= 0f) return
         val w = sw * WIDTH_RATIO
         val left = (sw - w) / 2f
         for (e in idMap.entries) {
             val name = runCatching { e.key?.toString() }.getOrNull() ?: continue
             val id = e.value ?: continue
             val qgb = rectMap[id] ?: continue
-            val all = listOfNotNull(
-                field(qgb, "a") as? RectF, field(qgb, "b") as? RectF, field(qgb, "c") as? RectF
-            )
-            if (all.isEmpty()) continue
+            val rects = rectsOf(qgb)
+            if (rects.isEmpty()) continue
             if (name.contains("SPLIT", true)) {
-                all.forEach { it.set(0f, 0f, 0f, 0f) }
+                rects.forEach { it.set(0f, 0f, 0f, 0f) }
                 continue
             }
             if (!name.contains("FLOAT", true)) continue
-            // 只改左右、各自保留高度：压平高度会让图标露出面板、并丢掉选中态
-            for (r in all) {
+            // 只改左右、保留高度：压平高度会让图标露出面板并丢选中态
+            for (r in rects) {
                 if (r.height() <= 0f) continue
                 r.set(left, r.top, left + w, r.bottom)
             }
         }
     }
 
+    /** 按形状找两张表：enum→Integer、Integer→（含 3 个 RectF 的对象） */
+    private fun findMaps(rgb: Any): Pair<HashMap<*, *>, HashMap<*, *>>? {
+        var idMap: HashMap<*, *>? = null
+        var rectMap: HashMap<*, *>? = null
+        for (f in allFields(rgb)) {
+            val m = runCatching { f.get(rgb) }.getOrNull() as? HashMap<*, *> ?: continue
+            if (m.isEmpty()) continue
+            val k = m.keys.firstOrNull() ?: continue
+            when {
+                k.javaClass.isEnum -> if (idMap == null) idMap = m
+                (m.values.firstOrNull()?.let { rectsOf(it).size >= 3 } == true) ->
+                    if (rectMap == null) rectMap = m
+            }
+        }
+        val a = idMap ?: return null
+        val b = rectMap ?: return null
+        return a to b
+    }
+
+    /** 对象里的 RectF 字段（qgb 的 a/b/c 三块） */
+    private fun rectsOf(qgb: Any): List<RectF> {
+        val out = ArrayList<RectF>(3)
+        for (f in allFields(qgb)) {
+            if (f.type != RectF::class.java) continue
+            (runCatching { f.get(qgb) }.getOrNull() as? RectF)?.let { out.add(it) }
+        }
+        return out
+    }
+
     // ==================== 反射小工具 ====================
 
-    private fun field(o: Any, name: String): Any? {
+    /** 本类+父类的所有字段 */
+    private fun allFields(o: Any): List<Field> {
+        val out = ArrayList<Field>(24)
         var c: Class<*>? = o.javaClass
-        while (c != null) {
-            runCatching {
-                val f: Field = c.getDeclaredField(name)
-                f.isAccessible = true
-                return f.get(o)
+        var depth = 0
+        while (c != null && c != Any::class.java && depth < 8) {
+            for (f in runCatching { c!!.declaredFields }.getOrDefault(emptyArray())) {
+                runCatching { f.isAccessible = true }
+                out.add(f)
             }
             c = c.superclass
+            depth++
         }
-        return null
+        return out
+    }
+
+    /** launcher 进程写不了模块日志文件，统一走 logcat（tag=oupao） */
+    private fun log(msg: String) {
+        runCatching { Log.i(TAG, msg) }
+        runCatching { SLog.i("Rapid: " + msg) }
     }
 }

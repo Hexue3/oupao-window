@@ -47,6 +47,8 @@ class MiniUI {
         @JvmField var pendTask: Any? = null
         @JvmField var pnd: MiniR? = null
         @JvmField var poll: Boolean = false
+        /** 4467：pin() 的节流时刻 */
+        @JvmField var pinAt: Long = 0L
         @JvmField var pollR: MiniR? = null
         @JvmField var prev: Rect? = null
         @JvmField var rmR: MiniR? = null
@@ -695,7 +697,130 @@ class MiniUI {
         }
 
         /**
-         * 从「大号记忆」恢复窗口尺寸。
+         * 4467：底部上滑手势一开始，ROM 就会把迷你窗"收拢"回默认迷你尺寸（随后轮询再放大，
+         * 就是用户看到的"缩一下再放大"）。在系统手势事件里把窗口同步钉回放大尺寸，
+         * 绕过 restore 的 1500ms 冷却，25ms 节流。
+         */
+        @JvmStatic
+        fun pin() {
+            try {
+                if (!Cfg.miniBig()) return
+                val t = memTask ?: return
+                val w = memW
+                val tid = memTid
+                if (w == 0 || tid == 0) return
+                if (Win.taskId(t) != tid) return
+                if (!isMini(t)) return
+                val now = SystemClock.uptimeMillis()
+                if (now - pinAt < 25L) return
+                val cur = Rect()
+                if (!rectOf(t, cur)) return
+                if (cur.width() >= w - 16) return
+                val c = capKeep ?: CapR.byTid(tid) ?: Tap.cap() ?: return
+                val ctrl = Rt.get(c, "mFlexibleTaskController") ?: return
+                val bw = (Rt.callNoArg(t, "getBounds") as? Rect)?.width() ?: return
+                if (bw <= 0) return
+                val mr = Hooks.miniRect(cur) ?: return
+                val big = anchor(Hooks.clampRect(mr), cur) ?: return
+                pinAt = now
+                Hooks.applyMiniRect(big, t, ctrl, big.width().toFloat() / bw.toFloat())
+                lg("MiniUI: pin " + big)
+            } catch (e: Throwable) {
+                ex(e)
+            }
+        }
+
+        /** 4467：记住每个窗口的迷你窗位置（tid → 可见矩形），窗口关闭时清除 */
+        @JvmField
+        val miniPos = java.util.HashMap<Int, Rect>()
+
+        /** 4531：这扇小窗是从哪个角区菜单开的（tid → 1=左 2=右）；横屏转迷你落同侧 */
+        @JvmField
+        val openSides = java.util.HashMap<Int, Int>()
+
+        @JvmStatic
+        fun setOpenSide(tid: Int, side: Int) {
+            if (tid <= 0 || (side != 1 && side != 2)) return
+            if (openSides.size > 32) openSides.clear()
+            openSides[tid] = side
+        }
+
+        /** 0 = 不是从角区菜单打开（或已忘记） */
+        @JvmStatic
+        fun openSideOf(t: Any?): Int {
+            if (t == null) return 0
+            val tid = runCatching { Win.taskId(t) }.getOrDefault(0)
+            if (tid <= 0) return 0
+            return openSides[tid] ?: 0
+        }
+
+        /** 记录一次迷你窗位置（仅"迷你尺寸"的矩形，拖动的最后一帧会成为最终值） */
+        @JvmStatic
+        fun rememberPos(t: Any?, r: Rect?) {
+            try {
+                if (!Cfg.miniKeepPos()) return
+                if (t == null || r == null) return
+                if (r.width() <= 0 || r.height() <= 0) return
+                // 4526：用**该窗口布局宽的比例**判断迷你（横屏屏宽 2640，按屏宽 35% 会把正常小窗
+                //   也当成迷你收进来，之后拿去当动画目标就是"跳顶部"）。迷你≈0.25~0.32，正常小窗≈0.8+
+                val bw = (com.oupao.wiz.Rt.callNoArg(t, "getBounds") as? Rect)?.width() ?: 0
+                if (bw <= 0) return
+                if (r.width() > bw * 0.45f) return
+                // 4523：只收**迷你态**（2=迷你 / 5=超小 / 8=ready）。
+                val zs = Win.zoomState(t)
+                if (zs != 2 && zs != 5 && zs != 8) return
+                // 4526：屏外/越界矩形一律不收。横竖屏切换时 displayMetrics 可能还是旧方向，
+                //   所以用长短边里的**较长边**做上界，避免把横屏合法矩形误判成越界。
+                val c = Cfg.sysContext() ?: return
+                val dm = c.resources.displayMetrics
+                val maxDim = maxOf(dm.widthPixels, dm.heightPixels)
+                if (maxDim <= 0) return
+                if (r.left < 0 || r.top < 0 || r.right > maxDim || r.bottom > maxDim) return
+                val tid = Win.taskId(t)
+                if (tid <= 0) return
+                if (miniPos.size > 32) miniPos.clear()
+                miniPos[tid] = Rect(r)
+            } catch (_: Throwable) {
+            }
+        }
+
+        /** 取该窗口记住的迷你位置（越界/尺寸不对的记录直接丢弃，避免拿去当动画目标） */
+        @JvmStatic
+        fun posOf(t: Any?): Rect? {
+            if (!Cfg.miniKeepPos() || t == null) return null
+            val tid = Win.taskId(t)
+            val r = runCatching { miniPos[tid] }.getOrNull() ?: return null
+            // 4526：记录时按布局宽比例过滤；读取时再按当前窗口校验一次（旋转后布局宽会变）
+            val bw = (com.oupao.wiz.Rt.callNoArg(t, "getBounds") as? Rect)?.width() ?: 0
+            if (bw > 0 && r.width() > bw * 0.45f) {
+                if (tid > 0) miniPos.remove(tid)
+                return null
+            }
+            val c = Cfg.sysContext() ?: return Rect(r)
+            val dm = c.resources.displayMetrics
+            val maxDim = maxOf(dm.widthPixels, dm.heightPixels)
+            if (maxDim <= 0) return Rect(r)
+            if (r.left < 0 || r.top < 0 || r.right > maxDim || r.bottom > maxDim) {
+                if (tid > 0) miniPos.remove(tid)
+                return null
+            }
+            return Rect(r)
+        }
+
+        /** 窗口关闭：忘记它的迷你位置和来源侧别 */
+        @JvmStatic
+        fun clearPos(t: Any?) {
+            if (t == null) return
+            runCatching {
+                val tid = Win.taskId(t)
+                if (tid > 0) {
+                    miniPos.remove(tid)
+                    openSides.remove(tid)
+                }
+            }
+        }
+
+        /** 从「大号记忆」恢复窗口尺寸。
          *
          * 只在以下条件全满足时才动手：迷你态、包名与记忆一致、距上次动作 ≥1500ms（冷却）、
          * 当前可见宽明显小于记忆宽（`memW - 16`，容忍 16px 误差）。
