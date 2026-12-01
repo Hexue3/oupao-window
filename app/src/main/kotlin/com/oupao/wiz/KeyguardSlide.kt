@@ -7,9 +7,8 @@ import android.view.View
  * 锁屏数字键盘「滑动输入密码」（FlymeUI 页 → `oupao_keyguard_slide`）。
  *
  * ## 做法（本模块自己的实现）
- * 只拦**一个**入口：键盘自己的 `onTouchEvent(MotionEvent)`。
- * 这样不依赖 ROM 内部把事件分给哪个私有方法（`handleActionDown(FFI)` 还是
- * `handleActionDown(MotionEvent,int)`），改版也不会失效。
+ * C16 拦键盘的 `onTouchEvent(MotionEvent)`；C17 拦数字键的 `dispatchTouchEvent(MotionEvent)`。
+ * 不依赖 ROM 内部把事件分给哪个私有处理方法，输入与按压动画仍走各自的原厂路径。
  *
  * ```
  * ACTION_DOWN / POINTER_DOWN   → checkForNewHit(x,y) 命中数字格 → 自己按下 + 输入 + 震动，吃掉事件
@@ -74,52 +73,6 @@ object KeyguardSlide {
                 hooked.add(c)
             }
         }
-        // ★★ C17（Android 17 / ColorOS 17，SystemUI 17.99.02 反编译实证）：
-        //   锁屏密码键盘换成了 **`COUIPasswordDial` 体系** —— 表盘是 FrameLayout + 子 View 按键
-        //   （`PasswordDialKeyView` / `PasswordDialIconKeyView`），触摸入口是
-        //   `PasswordUnlockGestureLayout#dispatchTouchEvent(MotionEvent)`。
-        //   `COUINumericKeyboard` 在 C17 上**仍然存在**，但整份日志里它的 onTouchEvent 一次都没被调到
-        //   → 用户摸的不是它。这一版先**只挂诊断钩子**（不改任何行为，只打前几条触摸 + 坐标），
-        //   拿一份日志把「谁在收触摸、坐标系多大」钉死，下一版再做坐标→按键的接管。
-        runCatching {
-            val diag = arrayOf(
-                "com.coui.appcompat.passworddial.PasswordUnlockGestureLayout" to "dispatchTouchEvent",
-                "com.coui.appcompat.passworddial.key.PasswordDialMatrixLayout" to "onTouchEvent",
-                "com.coui.appcompat.passworddial.key.PasswordDialKeyView" to "dispatchTouchEvent"
-            )
-            for ((cn, mn) in diag) {
-                val c = runCatching { Rt.cls(cl, cn) }.getOrNull()
-                SLog.i("KGS: C17 诊断候选 " + cn.substringAfterLast('.') + " exists=" + (c != null))
-                if (c == null) continue
-                val m = runCatching { c.getDeclaredMethod(mn, MotionEvent::class.java) }.getOrNull()
-                if (m == null) {
-                    SLog.i("KGS: C17 诊断候选 " + cn.substringAfterLast('.') + " 没有 " + mn)
-                    continue
-                }
-                runCatching { m.isAccessible = true }
-                val cb = object : XMH() {
-                    override fun beforeHookedMethod(param: XMP) {
-                        if (diagLeft <= 0) return
-                        val ev = param.args.getOrNull(0) as? MotionEvent ?: return
-                        diagLeft--
-                        val o = param.thisObject
-                        val v = o as? android.view.View
-                        SLog.i(
-                            "KGS: 诊断触摸 " + (o?.javaClass?.simpleName ?: "-") + "#" + mn +
-                                " a=" + ev.actionMasked +
-                                " x=" + ev.x.toInt() + " y=" + ev.y.toInt() +
-                                " p=" + ev.pointerCount +
-                                " w=" + (v?.width ?: -1) +
-                                " h=" + (v?.height ?: -1)
-                        )
-                    }
-                }
-                if (XBridge.hookMethod(m, cb) != null) {
-                    SLog.i("KGS: C17 诊断钩子已挂 " + cn.substringAfterLast('.') + "#" + mn)
-                }
-            }
-        }.onFailure { SLog.e("KGS: C17 诊断钩子失败", it) }
-
         // ★★ C17 真正的滑动输入：`PasswordDialKeyView#dispatchTouchEvent`
         //   3071 的实测日志（`KGS: 诊断触摸`）给了完整事实：
         //   - 手指按下后，**同一个** key 会继续收到所有 MOVE（local 坐标会跑到 272 框外），
@@ -183,18 +136,6 @@ object KeyguardSlide {
     @Volatile
     private var lastSig = Long.MIN_VALUE
 
-    /** 诊断配额：只打前面几十条，免得刷屏 */
-    private var dbgLeft = 40
-
-    /** C17 诊断钩子的打印配额（`PasswordDial*` 那三个） */
-    private var diagLeft = 30
-
-    private fun dbg(msg: String) {
-        if (dbgLeft <= 0) return
-        dbgLeft--
-        SLog.i("KGS: " + msg)
-    }
-
     /**
      * SystemUI 读不到模块私有文件，走 `Settings.Global`（system_server 收到 CFG 广播后镜像过来）。
      * 800ms 缓存：滑动时 MOVE 一秒几十次，不能每次都跨进程读设置。
@@ -250,12 +191,6 @@ object KeyguardSlide {
     /** C17 防抖阈值（px），第一次用时按当前屏幕密度算 */
     private var c17SlopPx = -1f
 
-    /** C17 输入次数（日志里带序号，绕开 SLog 去重） */
-    private var c17Seq = 0
-
-    /** C17 诊断配额：只在"按下却没接管"时打几条，用来定位「为什么没接管」 */
-    private var c17DiagLeft = 6
-
     /**
      * 我们给 C17 按键补发「假触摸」时置 true。
      *
@@ -281,27 +216,22 @@ object KeyguardSlide {
         if (c17SynthTouch.get() == true) return
         val v = param.thisObject as? android.view.View ?: return
         val ev = param.args.getOrNull(0) as? MotionEvent ?: return
+        if (!enabled() || !v.isEnabled || c17Last?.isEnabled == false || touchExploration(v)) {
+            releaseC17(c17Visual)
+            c17Visual = null
+            c17Last = null
+            // 接管后中途禁用：取消原厂按压，余下事件吃到抬手，避免补出一次点击。
+            if (c17Owned) {
+                if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    c17Owned = false
+                }
+                eatC17(param)
+            }
+            return
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (!enabled()) {
-                    if (c17DiagLeft > 0) {
-                        c17DiagLeft--
-                        SLog.i("KGS: C17 按下但开关=关（oupao_keyguard_slide）")
-                    }
-                    return
-                }
-                if (!isDigitKey(v)) {
-                    if (c17DiagLeft > 0) {
-                        c17DiagLeft--
-                        SLog.i(
-                            "KGS: C17 按下不接管 cls=" + v.javaClass.simpleName +
-                                " text=[" + textOf(v) + "] click=" + runCatching { v.hasOnClickListeners() }
-                                    .getOrDefault(false) +
-                                " cd=[" + (v.contentDescription ?: "") + "]"
-                        )
-                    }
-                    return                 // 侧键/非数字键：不接管，交回原厂
-                }
+                if (!isDigitKey(v)) return     // 侧键/非数字键：交回原厂
                 // 上一次手势如果异常中断，先把残留的按压光效收掉，避免两个键同时亮着
                 releaseC17(c17Visual)
                 c17Owned = true
@@ -309,18 +239,23 @@ object KeyguardSlide {
                 c17DownRawY = ev.rawY
                 c17Last = v
                 c17Visual = v
-                tapKey(v, "down")
+                tapKey(v)
                 eatC17(param)
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!c17Owned) return
-                // 手指几乎没动（长按的细微抖动）→ 不做换格判定。
+                // 一旦中途取消，即使开关/键盘恢复，也要等下一次 DOWN 才重新接管。
+                if (c17Last == null) {
+                    eatC17(param)
+                    return
+                }
+                // 仍停在起始键时忽略长按抖动；换过键后回到起点仍要判定命中。
                 // 原厂按压光效会让按键缩放，按键在屏幕上的 bounds 会跟着变；如果这时还按
                 // 像素位置做命中，手指明明没动也会“滑到别的键/滑出中心圈”，产生连续输入或抖动。
                 val rawDx = ev.rawX - c17DownRawX
                 val rawDy = ev.rawY - c17DownRawY
                 val slop = c17Slop(v)
-                if (rawDx * rawDx + rawDy * rawDy < slop * slop) {
+                if (c17Last === v && rawDx * rawDx + rawDy * rawDy < slop * slop) {
                     eatC17(param)
                     return
                 }
@@ -329,6 +264,14 @@ object KeyguardSlide {
                     // 滑到两个键之间的死区 / 下一个键的外圈：**保持当前键的按压动画**。
                     // 这里绝不能 CANCEL 再 DOWN：慢慢滑出数字时手指会在中心圈边界反复进出，
                     // 一收一发就会看到按键疯狂抽搐；输入去重则交给 c17Last。
+                    eatC17(param)
+                    return
+                }
+                val digit = isDigitKey(hit)
+                if (digit && !hit.isEnabled) {
+                    releaseC17(c17Visual)
+                    c17Visual = null
+                    c17Last = null
                     eatC17(param)
                     return
                 }
@@ -344,10 +287,10 @@ object KeyguardSlide {
                 // 真的滑到了另一个键：先结束旧键动画，再让新键走原厂 DOWN + 输入一次
                 releaseC17(c17Visual)
                 c17Visual = null
-                if (isDigitKey(hit)) {
+                if (digit) {
                     c17Last = hit
                     c17Visual = hit
-                    tapKey(hit, "move")
+                    tapKey(hit)
                 }
                 eatC17(param)
             }
@@ -426,14 +369,9 @@ object KeyguardSlide {
     }
 
     /** 替某个键"按一下"（先走原厂 DOWN 动画，再走原厂 OnClickListener 输入） */
-    private fun tapKey(v: android.view.View, why: String) {
-        val txt = textOf(v)
+    private fun tapKey(v: android.view.View) {
         synthTouchC17(v, MotionEvent.ACTION_DOWN)
-        val ok = runCatching { v.performClick() }.getOrDefault(false)
-        if (dbgLeft > 0) {
-            dbgLeft--
-            SLog.i("KGS: C17 输入#" + (++c17Seq) + " 「" + txt + "」(" + why + ") ok=" + ok)
-        }
+        runCatching { v.performClick() }
     }
 
     /**
@@ -460,7 +398,7 @@ object KeyguardSlide {
         return t.length == 1 && t[0] in '0'..'9'
     }
 
-    /** 数字键上的文字（只用于日志/兼容老键盘；C17 上可能取不到，取不到返回 ""） */
+    /** 数字键上的文字（用于数字键识别；C17 上可能取不到，取不到返回 ""） */
     private fun textOf(v: android.view.View): String {
         runCatching {
             val t = (v as? android.widget.TextView)?.text?.toString()
@@ -532,14 +470,7 @@ object KeyguardSlide {
         val dy = y - cy
         // ★ 几何可信性校验：圆心离命中点超过一格 ⇒ 这套反射坐标和真实按键对不上，直接放行
         if (kotlin.math.abs(dx) > size * 1.01f || kotlin.math.abs(dy) > size * 1.01f) {
-            if (dbgLeft > 0) {
-                dbgLeft--
-                SLog.i(
-                    "KGS: 圆心与命中点偏差过大，放行 r=" + row + "/c=" + col +
-                        " center=" + cx.toInt() + "," + cy.toInt() +
-                        " point=" + x.toInt() + "," + y.toInt() + " size=" + size
-                )
-            }
+            SLog.r(TAG, "键盘几何异常，保留原厂命中结果", 60_000L)
             return true
         }
         val r = size * TRIGGER_DIAMETER_SCALE / 2f
@@ -642,7 +573,6 @@ object KeyguardSlide {
                     val x = ev.getX(i)
                     val y = ev.getY(i)
                     val cell = hitCell(kb, x, y)
-                    dbg("DOWN id=$id cell=" + idxOf(cell) + " side=" + isSideCell(cell))
                     if (cell == null || isSideCell(cell)) {
                         unown(kb, id)
                         return                      // 侧键/格子外：交给原厂
@@ -664,8 +594,6 @@ object KeyguardSlide {
                         // ★ 换格也只用「中心 2/3 圆」：手指到下一个键的边缘时不算命中，
                         //   必须滑到它的中心圈内才输入（用户报：到第二个数字边缘就选中，范围太大）。
                         val trig = cell != null && inCenterZone(kb, cell, x, y)
-                        dbg("MOVE id=$id cell=" + idxOf(cell) + " trig=" + trig)
-                        if (cell != null && !trig) dbgCenter(kb, cell, x, y)
                         moveTo(kb, id, cell, trig)
                     }
                     if (touched) consume(param)
@@ -675,7 +603,6 @@ object KeyguardSlide {
                     val i = ev.actionIndex
                     if (i < 0 || i >= ev.pointerCount) return
                     val id = ev.getPointerId(i)
-                    dbg("UP id=" + id + " owned=" + isOwned(kb, id))
                     if (!isOwned(kb, id)) return
                     release(kb, id)
                     unown(kb, id)
@@ -700,37 +627,6 @@ object KeyguardSlide {
     private fun consume(param: XMP) {
         param.result = java.lang.Boolean.TRUE      // 事件已被我们处理
         param.returnEarly = true
-    }
-
-    /**
-     * 诊断：MOVE 换格被"中心圈"拒掉时，把圆心/尺寸/手指位置打出来（最多 [centerDbgLeft] 条）。
-     * 3142 的实测日志里只看到 `trig=false`，没有几何数值，无法判断到底是"手指在边缘"还是
-     * "反射出来的圆心根本不对" —— 加上这个就能一次定死。
-     */
-    private var centerDbgLeft = 6
-
-    private fun dbgCenter(kb: Any, cell: Any, x: Float, y: Float) {
-        if (centerDbgLeft <= 0) return
-        centerDbgLeft--
-        runCatching {
-            val row = gi(cell, "row", -1)
-            val col = gi(cell, "column", -1)
-            val cx = runCatching {
-                mthLoose(kb, "getCenterXForColumn", 1)?.invoke(kb, col) as? Float
-            }.getOrNull()
-            val cy = runCatching {
-                mthLoose(kb, "getCenterYForRow", 1)?.invoke(kb, row) as? Float
-            }.getOrNull()
-            SLog.i(
-                "KGS: 中心圈未命中 r=" + row + "/c=" + col +
-                    " center=" + cx + "," + cy +
-                    " point=" + x.toInt() + "," + y.toInt() +
-                    " cellW=" + gi(kb, "mCellWidth", -1) +
-                    " cellH=" + gi(kb, "mCellHeight", -1) +
-                    " kbW=" + ((kb as? View)?.width ?: -1) +
-                    " kbH=" + ((kb as? View)?.height ?: -1)
-            )
-        }
     }
 
     /** 按下并输入 */
@@ -908,7 +804,6 @@ object KeyguardSlide {
         val i = idxOf(cell)
         if (i in 0..8 || i == 10) {
             callLoose(kb, "callback", 1, i)
-            SLog.r(TAG, "slide in idx=$i", 800L)
         }
     }
 
@@ -919,8 +814,10 @@ object KeyguardSlide {
     }
 
     private fun touchExploration(kb: Any): Boolean = runCatching {
-        val am = fld(kb, "mAccessibilityManagerService")?.get(kb) ?: return false
-        am.javaClass.getMethod("isTouchExplorationEnabled").invoke(am) as? Boolean == true
+        val context = (kb as? View)?.context ?: return false
+        val am = context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE)
+            as? android.view.accessibility.AccessibilityManager
+        am?.isTouchExplorationEnabled == true
     }.getOrDefault(false)
 
     private fun invalidate(kb: Any) {

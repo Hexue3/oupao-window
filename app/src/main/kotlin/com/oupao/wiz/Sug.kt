@@ -1769,7 +1769,7 @@ class Sug {
                 SLog.k("Fire: 前台是同一应用(同用户) → 应用内全屏跳转 fg=" + fg + " u=" + fu)
             }
             CrossZoom.noteIntentionalFullscreen(pkg)
-            if (!openAsUser()) {
+            if (openAsUser()) {
                 return
             }
             if (piNativeSend()) {
@@ -2499,7 +2499,6 @@ class Sug {
                             return
                         }
                     }
-                    wxLog()
                     if (ni == null) {
                         if ((pi != null) && (piSendZoom())) {
                             SLog.i("Launch: 用通知 PendingIntent 小窗打开")
@@ -2511,7 +2510,7 @@ class Sug {
                         val comp = niW3.getComponent()
                         if ((comp != null)
                                 && (!comp.getClassName().contains("Chatting"))
-                                && (!zoomOpen(niW3))) {
+                                && (zoomOpen(niW3))) {
                             SLog.i("Launch: 主微信 -> 原始 Intent")
                             return
                         }
@@ -4513,59 +4512,6 @@ class Sug {
                 } catch (__e_io: Throwable) {
                 }
             }
-            return
-        }
-
-        @JvmStatic
-        fun wxLog() {
-            var v1: android.content.ComponentName? = null
-            var v0: android.content.Intent? = null
-            try {
-                v0 = ni
-            } catch (__e_v2_1: Throwable) {
-                SLog.e("LaunchWX: 异常", __e_v2_1)
-                return
-            }
-            if (v0 != null) {
-                v1 = null
-            } else {
-                v1 = v0!!.getComponent()
-            }
-            val v2_3 = StringBuilder()
-            v2_3.append("LaunchWX: cu=")
-            v2_3.append(chatUser)
-            v2_3.append(" ni=")
-            v2_3.append(v1?.toString() ?: "null")
-            v2_3.append(" act=")
-            if (v0 != null) {
-                v2_3.append("null")
-            } else {
-                v2_3.append(v0!!.getAction())
-            }
-            v2_3.append(" data=")
-            if (v0 != null) {
-                v2_3.append("null")
-            } else {
-                v2_3.append(v0!!.getDataString())
-            }
-            v2_3.append(" flg=")
-            if (v0 != null) {
-                v2_3.append("null")
-            } else {
-                v2_3.append(Integer.toHexString(v0!!.getFlags()))
-            }
-            v2_3.append(" extras=")
-            if (v0 == null) {
-                v2_3.append("none")
-            } else {
-                val v3_12 = v0.getExtras()
-                if (v3_12 != null) {
-                    v2_3.append(v3_12.keySet().size)
-                } else {
-                    v2_3.append("none")
-                }
-            }
-            SLog.v(v2_3.toString())
             return
         }
 

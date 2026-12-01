@@ -35,6 +35,8 @@ object NavPill {
     @Volatile
     private var hiddenByUs = false
 
+    private var restoreGen = 0L
+
     @Volatile
     private var registered = false
 
@@ -132,6 +134,7 @@ object NavPill {
 
     private fun hideLocal() {
         runCatching {
+            restoreGen++
             if (hiddenByUs) return@runCatching
             val list = findPillViews()
             if (list.isEmpty()) {
@@ -161,14 +164,17 @@ object NavPill {
     private fun showLocal() {
         runCatching {
             if (!hiddenByUs) return@runCatching
-            hiddenByUs = false
+            val gen = ++restoreGen
             // 先把位置/缩放在不可见状态下复位，并让系统自己的"回位"动画在这里跑完，
             // 之后再露出来 —— 否则就能看到小白条从别处飞回来。
             resetTransform(resetAll = true)
             // 2927：恢复要快。先在不可见状态下复位 90ms（足够让系统那段回位动画跑完），
             //   然后立即露出来，并在接下来 220ms 里每帧钳住位置，所以既快又不会「飞回来」。
             main.postDelayed({
+                // 新一轮隐藏或恢复已开始，旧回调不能再改白条。
+                if (gen != restoreGen) return@postDelayed
                 runCatching {
+                    hiddenByUs = false
                     resetTransform(resetAll = false)
                     for (v in findPillViews()) {
                         v.animate().cancel()
@@ -183,9 +189,11 @@ object NavPill {
 
     /** 在 ms 毫秒内每帧钳住位置/缩放，防止 ROM 那段回位动画被看见。 */
     private fun clampFor(ms: Long) {
+        val gen = restoreGen
         val until = android.os.SystemClock.uptimeMillis() + ms
         val tick = object : Runnable {
             override fun run() {
+                if (gen != restoreGen) return
                 runCatching {
                     resetTransform(resetAll = false)
                     for (v in findPillViews()) v.alpha = savedAlpha

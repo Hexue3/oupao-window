@@ -795,21 +795,56 @@ object NotifBox {
         }
     }
 
+    /**
+     * 归档写盘：通知回调里不能同步写文件（system_server 主线程会被磁盘 IO 拖住）。
+     * 这里只置脏标记，由单独的后台线程合并写入；数据都在内存的并发集合里，
+     * 多次 save 会合并成一次，写入用临时文件替换避免半截文件。
+     */
+    private val saveLock = Any()
+    private var savePending = false
+    private val saveExec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "oupao-notifbox-save").apply { isDaemon = true }
+    }
+
     private fun save() {
+        synchronized(saveLock) {
+            if (savePending) return
+            savePending = true
+        }
+        runCatching { saveExec.execute { drainSave() } }.onFailure {
+            synchronized(saveLock) { savePending = false }
+        }
+    }
+
+    private fun drainSave() {
+        while (true) {
+            synchronized(saveLock) { savePending = false }
+            writeNow()
+            synchronized(saveLock) { if (!savePending) return }
+        }
+    }
+
+    private fun writeNow() {
         runCatching {
             ensureKeys()
-            val c = ctx() ?: return
-            writeSet(c, G_LIST, keys)
-            runCatching {
-                storeFile(c, G_LOOSE + ".txt")
-                    .writeText(looseByKey.entries.joinToString("\n") { it.key + "\t" + it.value })
-            }
+            val c = ctx() ?: return@runCatching
+            writeAtomic(c, G_LIST + ".txt", keys.joinToString("\n"))
+            writeAtomic(
+                c, G_LOOSE + ".txt",
+                looseByKey.entries.joinToString("\n") { it.key + "\t" + it.value }
+            )
         }.onFailure { SLog.e("$TAG: 保存失败", it) }
     }
 
-    private fun writeSet(c: Context, name: String, from: MutableSet<String>) {
+    private fun writeAtomic(c: Context, name: String, text: String) {
         runCatching {
-            storeFile(c, name + ".txt").writeText(from.joinToString("\n"))
+            val f = storeFile(c, name)
+            val tmp = java.io.File(f.parentFile, name + ".tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(f)) {
+                f.writeText(text)
+                tmp.delete()
+            }
         }.onFailure { SLog.e("$TAG: 保存 $name 失败", it) }
     }
 

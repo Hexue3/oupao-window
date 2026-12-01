@@ -418,7 +418,7 @@ object Bub {
             true
         }.onFailure { SLog.e("Bub: 原地更新异常", it) }.getOrDefault(false)
 
-        /** 以**圆心**为锚点做一次放大脉冲（0.86 → 略过 1 → 1） */
+        /** 销毁窗口并注销，避免关闭后仍被当作可用气泡。 */
         fun destroy() {
             gen++
             cancelTimers()
@@ -427,6 +427,7 @@ object Bub {
             view = null
             if (v != null && w != null) runCatching { wm.removeView(v) }
             lp = null
+            wins.remove(this)
         }
 
         // ---------- 动画 / 布局 ----------

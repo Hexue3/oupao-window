@@ -106,11 +106,123 @@ object HandBar {
      */
     private val deadTasks = HashMap<Int, Long>()
 
+    /** 明确关窗的会话不能被 caption 重建、可见性回调或墓碑超时重新启用。 */
+    private class TaskSession(task: Any?) {
+        val task = java.lang.ref.WeakReference(task)
+        @Volatile var closed = false
+    }
+
+    private val taskSessions = java.util.concurrent.ConcurrentHashMap<Int, TaskSession>()
+
+    private class ReopenPermit(task: Any, val previous: TaskSession) {
+        val task = java.lang.ref.WeakReference(task)
+        @Volatile var entered: TaskSession? = null
+    }
+
+    private val reopenPermits = java.util.concurrent.ConcurrentHashMap<Int, ReopenPermit>()
+
+    private fun permitReopen(task: Any?, options: Any?): ReopenPermit? {
+        if (task == null) return null
+        val tid = Win.taskId(task)
+        reopenPermits.remove(tid)
+        if (options == null) return null
+        val previous = taskSessions[tid] ?: return null
+        if (!previous.closed && previous.task.get() === task) return null
+        return ReopenPermit(task, previous).also { reopenPermits[tid] = it }
+    }
+
+    private fun revokeReopen(tid: Int, permit: ReopenPermit?) {
+        if (permit == null) return
+        reopenPermits.remove(tid, permit)
+        val entered = permit.entered ?: return
+        entered.closed = true
+        val closing = synchronized(bars) { bars.values.filter { it.session === entered } }
+        closing.forEach { it.stop() }
+        onUi {
+            for (bar in closing) {
+                synchronized(bars) { if (bars[bar.caption] === bar) bars.remove(bar.caption) }
+                bar.release()
+            }
+        }
+    }
+
+    private fun activeSession(task: Any): TaskSession? {
+        if (!isLiveFlexibleTask(task)) return null
+        val tid = Win.taskId(task)
+        if (tid <= 0) return null
+        val session = taskSessions.getOrPut(tid) { TaskSession(task) }
+        return session.takeIf { !it.closed && it.task.get() === task }
+    }
+
+    /** 许可或真实入窗确认后，用新会话替换旧会话，并清掉该 task 的墓碑。 */
+    private fun newSession(
+        tid: Int, task: Any, previous: TaskSession?, permit: ReopenPermit?
+    ): TaskSession? {
+        val session = TaskSession(task)
+        if (previous == null) {
+            if (taskSessions.putIfAbsent(tid, session) != null) return null
+        } else if (!taskSessions.replace(tid, previous, session)) return null
+        permit?.entered = session
+        onUi {
+            if (taskSessions[tid] !== session || session.closed) return@onUi
+            deadTasks.remove(tid)
+            val caps = deadCaps.keys.filter { Rt.get(it, "mTask") === task }
+            for (cap in caps) {
+                deadCaps.remove(cap)
+                deadNeverShown.remove(cap)
+            }
+            if (previous != null) {
+                // 重开按新窗口处理：上一扇窗的模式/基准不能沿用，否则会以"自由"开局。
+                // 清掉后和新开窗走同一条路径（落定后再采基准）。
+                convMap.remove(tid)
+                modeStates.remove(tid)
+                synchronized(bases) { bases.remove(tid) }
+            }
+            SLog.i("HandBar: 建立新会话 task=" + tid)
+        }
+        return session
+    }
+
+    /**
+     * 真实启动（setLaunchParams）已经发生、但 ROM 复用任务时没走 enter 回调：
+     * 由 caption 挂载/扫描消费这次许可，否则白条永远回不来。
+     * 旧 InfoChanged 复活路径没有许可，仍然被挡住。
+     */
+    private fun adoptPermit(task: Any): TaskSession? {
+        val tid = Win.taskId(task)
+        if (tid <= 0) return null
+        val permit = reopenPermits[tid] ?: return null
+        if (permit.task.get() !== task) return null
+        val previous = taskSessions[tid]
+        if (previous !== permit.previous) return null
+        if (previous != null && !previous.closed && previous.task.get() === task) return null
+        if (!isLiveFlexibleTask(task)) return null
+        return newSession(tid, task, previous, permit)
+    }
+
+    private fun onTaskEntered(task: Any) {
+        val tid = Win.taskId(task)
+        if (tid <= 0) return
+        val permit = reopenPermits.remove(tid)
+        if (!isLiveFlexibleTask(task)) return
+        if (taskSessions.size > 64) {
+            taskSessions.entries.removeAll { it.value.task.get() == null }
+            reopenPermits.entries.removeAll { it.value.task.get() == null }
+        }
+        val previous = taskSessions[tid]
+        if (previous != null && !previous.closed && previous.task.get() === task) return
+        if (previous != null && (permit == null || permit.previous !== previous ||
+            permit.task.get() !== task)) return
+        newSession(tid, task, previous, permit)
+    }
+
     @Volatile private var controller: Any? = null
     @Volatile private var listener: Any? = null
     @Volatile private var listenerCls: Class<*>? = null
     @Volatile private var listenerReg = false
     @Volatile private var installed = false
+    @Volatile private var enterHooked = false
+    @Volatile private var launchHooked = false
 
     private var alphaGet: Method? = null
     private var alphaSet: Method? = null
@@ -221,8 +333,15 @@ object HandBar {
         val cap = lastCaption ?: return
         if (!Cfg.handBar()) return
         val now = SystemClock.uptimeMillis()
+        val t = runCatching { Rt.get(cap, "mTask") }.getOrNull() ?: return
+        adoptPermit(t)
+        val session = activeSession(t) ?: return
         val existing = synchronized(bars) { bars[cap] }
         if (existing != null) {
+            if (existing.session !== session || existing.stopped) {
+                attachOnUi(cap, t, null)
+                return
+            }
             // 白条还在表里、但逐帧轮询已经停了（被 release 过、task 重建过都会这样）。
             // 这时它既不会更新也不会自己回来，只能等下一次 caption relayout —— 实测
             // 就是"冷启动开小窗整段没有白条，关窗那一刻才冒出来"。这里主动拉活。
@@ -237,11 +356,6 @@ object HandBar {
         }
         if (now - lastScanTry < 100L) return
         lastScanTry = now
-        val t = runCatching { Rt.get(cap, "mTask") }.getOrNull()
-        if (t == null) {
-            SLog.r("HandBarDiag", "S1 扫描到 caption 但没有 mTask，先不建", 1000L)
-            return
-        }
         val tid = runCatching { Win.taskId(t) }.getOrDefault(0)
         val dt = if (tid > 0) deadTasks[tid] else null
         if (dt != null && now - dt < 900L) {
@@ -286,25 +400,25 @@ object HandBar {
     @JvmStatic
     fun onZoomClosed(tid: Int) {
         if (tid <= 0) return
-        deadTasks[tid] = SystemClock.uptimeMillis()
-        // 关窗动作已开始：先同步压掉 layer，完整 release 再排主线程
-        synchronized(bars) {
+        val session = taskSessions.getOrPut(tid) { TaskSession(FlyH.taskById(tid)) }
+        // 缺少启动/入窗挂钩的 ROM 不留下无法解除的关闭标记。
+        session.closed = enterHooked && launchHooked
+        reopenPermits.remove(tid)
+        val closing = synchronized(bars) {
             bars.values.filter { b ->
                 runCatching { Win.taskId(b.task) }.getOrDefault(-1) == tid
             }
-        }.forEach { it.hideNow() }
+        }
+        // 先同步停用旧会话；主线程清理只能释放本次捕获的旧 Bar。
+        closing.forEach { it.stop() }
         onUi {
-            val caps = synchronized(bars) {
-                bars.entries.filter { e ->
-                    runCatching { Win.taskId(e.value.task) }.getOrDefault(-1) == tid
-                }.map { it.key }
+            if (taskSessions[tid] === session) deadTasks[tid] = SystemClock.uptimeMillis()
+            for (b in closing) {
+                synchronized(bars) { if (bars[b.caption] === b) bars.remove(b.caption) }
+                runCatching { b.release() }
             }
-            for (cap in caps) {
-                val b = synchronized(bars) { bars.remove(cap) }
-                runCatching { b?.release() }
-            }
-            if (caps.isNotEmpty()) {
-                SLog.i("HandBar: 小窗已关 → 收白条 task=" + tid + " n=" + caps.size)
+            if (closing.isNotEmpty()) {
+                SLog.i("HandBar: 小窗已关 → 收白条 task=" + tid + " n=" + closing.size)
             }
         }
     }
@@ -632,6 +746,50 @@ object HandBar {
         if (ifCls == null) {
             SLog.i("HandBar: 未找到 OnFlexibleTaskInfoChangedListener")
             return
+        }
+        if (!launchHooked) {
+            val ext = Rt.cls(cl, "com.android.server.wm.TaskExtImpl")
+            val launch = ext?.let { Rt.methodByName(it, "setLaunchParams", 2) }
+            if (launch != null) {
+                launchHooked = runCatching {
+                    XBridge.xp?.hook(launch)?.intercept { chain ->
+                        val task = runCatching { Rt.get(chain.thisObject, "mTask") }.getOrNull()
+                        val tid = runCatching { Win.taskId(task) }.getOrDefault(0)
+                        val permit = runCatching { permitReopen(task, chain.args.getOrNull(0)) }.getOrNull()
+                        try {
+                            chain.proceed()
+                        } catch (t: Throwable) {
+                            runCatching { revokeReopen(tid, permit) }
+                            throw t
+                        }
+                    }
+                }.onFailure { SLog.e("HandBar: 启动许可挂钩失败", it) }.getOrNull() != null
+            }
+            SLog.i("HandBar: 小窗启动许可挂钩=" + launchHooked)
+        }
+        if (!enterHooked) {
+            val enter = Rt.methodByName(ctlCls, "enterFlexibleTaskWindow", 2)
+            if (enter != null) {
+                enterHooked = runCatching {
+                    XBridge.xp?.hook(enter)?.intercept { chain ->
+                        val task = chain.args.getOrNull(0)
+                        val tid = runCatching { Win.taskId(task) }.getOrDefault(0)
+                        val permit = reopenPermits[tid]
+                        try {
+                            val result = chain.proceed()
+                            runCatching {
+                                if (controller == null) bindController(chain.thisObject)
+                                if (task != null) onTaskEntered(task)
+                            }.onFailure { SLog.e("HandBar: 入窗会话更新失败", it) }
+                            result
+                        } catch (t: Throwable) {
+                            runCatching { revokeReopen(tid, permit) }
+                            throw t
+                        }
+                    }
+                }.onFailure { SLog.e("HandBar: 入窗会话挂钩失败", it) }.getOrNull() != null
+            }
+            SLog.i("HandBar: 真实入窗会话挂钩=" + enterHooked)
         }
         listenerCls = ifCls
         if (listener == null) {
@@ -987,23 +1145,26 @@ private fun zoomState(t: Any?): Int {
     @JvmStatic
     fun attach(caption: Any?, task: Any?, rect: Rect?) {
         if (caption == null || task == null) return
-        onUi { attachOnUi(caption, task, rect) }
+        adoptPermit(task)
+        val session = activeSession(task) ?: return
+        onUi {
+            if (activeSession(task) === session) attachOnUi(caption, task, rect)
+        }
     }
 
-    /**
-     * 4131：task 是否还是活的 flexible 小窗。
-     * ZoomGate 连开时会把刚开的新窗 closeToBack（退后台、不是销毁），
-     * caption 短时间内仍 attached —— 用「controller 还查得到它的可见 bounds」探活。
-     */
+    /** 缓存 bounds 不代表任务仍在小窗内；只接受控制器成员、场景及真实可见状态。 */
     private fun isLiveFlexibleTask(task: Any?): Boolean {
         if (task == null) return false
-        val c = controller ?: return true   // controller 没绑上时不拦（保守放行，维持旧行为）
+        val c = controller ?: return false
         return runCatching {
-            Rt.callLoose(c, "getFlexibleTaskVisibleBounds", arrayOf<Any?>(task)) != null
-        }.getOrDefault(true)
+            Rt.callLoose(c, "containFlexibleTask", arrayOf<Any?>(task)) == true &&
+                Rt.callLoose(c, "isTaskInFlexibleScenario", arrayOf<Any?>(task)) == true &&
+                Rt.callLoose(task, "shouldBeVisible", arrayOf<Any?>(null)) == true
+        }.getOrDefault(false)
     }
 
     private fun attachOnUi(caption: Any, task: Any, rect: Rect?) {
+        val session = activeSession(task) ?: return
         val now2 = SystemClock.uptimeMillis()
         val tid = runCatching { Win.taskId(task) }.getOrDefault(0)
         val deadAt = deadCaps[caption]
@@ -1025,15 +1186,7 @@ private fun zoomState(t: Any?): Int {
             //   · 开窗阶段被拆 → 拆的时候还没到 150ms 入场，从没显示过 → 允许重建；
             //   · 关窗时被拆   → 用户已经看见过它了 → 不允许再建。
             if (deadNeverShown[caption] != true) return
-            // 4131：neverShown 也会在"ZoomGate 连开时把刚开的新窗 closeToBack"时成立
-            // （白条还没来得及显示就被拆），而 closeToBack 后 caption 短时间内仍 attached，
-            // 上面的判据全放行 → 死窗上重挂白条，点它还能把已关的小窗捞回来
-            // （用户："连开时小白条有残留，点一下还能呼出被关的小窗"）。
-            // 所以再加一道：task 必须仍是活的 flexible task 才算真重建。
-            if (!isLiveFlexibleTask(task)) {
-                SLog.i("HandBar: task 已被关闭（closeToBack）→ 不再重挂 task=" + tid)
-                return
-            }
+            // 明确关闭已由入口的会话校验挡住；这里只处理活会话中的 caption 重建。
             deadCaps.remove(caption)
             if (tid > 0) deadTasks.remove(tid)
             SLog.i("HandBar: caption 重建（墓碑挡路）→ 直接重挂 task=" + tid)
@@ -1044,8 +1197,14 @@ private fun zoomState(t: Any?): Int {
         }
         registerListener()
         if (!listenerReg) hookControllerOnce()
+        val previous = synchronized(bars) { bars[caption] }
+        if (previous != null && (previous.session !== session || previous.stopped)) {
+            synchronized(bars) { if (bars[caption] === previous) bars.remove(caption) }
+            previous.stop()
+            previous.release()
+        }
         val bar = synchronized(bars) {
-            bars.getOrPut(caption) { Bar(caption) }.also {
+            bars.getOrPut(caption) { Bar(caption, session) }.also {
                 it.task = task
                 it.stopped = false
             }
@@ -1107,8 +1266,11 @@ private fun zoomState(t: Any?): Int {
         if (caption == null) return
         // 先同步压掉 layer，再排队做完整 release：关窗动画期间主线程忙，
         // 只靠 onUi 会晚 1s+，白条就比窗口多留一段。
-        synchronized(bars) { bars[caption] }?.hideNow()
-        onUi { detachOnUi(caption, false) }
+        val bar = synchronized(bars) { bars[caption] }
+        bar?.stop()
+        onUi {
+            if (synchronized(bars) { bars[caption] } === bar) detachOnUi(caption, false)
+        }
     }
 
     private fun detachOnUi(caption: Any, giveBackNative: Boolean) {
@@ -1123,7 +1285,7 @@ private fun zoomState(t: Any?): Int {
         }
         deadNeverShown[caption] = !(bar?.everShown ?: false)
         runCatching {
-            bar?.stopped = true
+            bar?.stop()
             bar?.release()
         }
         // 关键：caption 正在被释放说明窗口在关（或在重建）。这时绝不能把原生条放出来，
@@ -1158,11 +1320,16 @@ private fun zoomState(t: Any?): Int {
                         val reason = a.getOrNull(2) as? String
                         if (a.getOrNull(1) == true) {
                             // 重新可见（比如贴边浮标恢复成小窗）：墓碑作废，允许立刻重建
-                            runCatching {
+                            val session = task?.let { activeSession(it) }
+                            if (session != null) {
                                 val tid = Win.taskId(task)
-                                if (tid > 0) deadTasks.remove(tid)
+                                onUi {
+                                    if (taskSessions[tid] === session && !session.closed) {
+                                        deadTasks.remove(tid)
+                                    }
+                                }
+                                onFrame(null, task, null)
                             }
-                            onFrame(null, task, null)
                         } else if (reason != null && reason.contains("exit", true)) {
                             // 退出类：直接拆（detach 会留墓碑，挡住关闭动画里剩下的 relayout）
                             destroyByTask(task)
@@ -1188,7 +1355,10 @@ private fun zoomState(t: Any?): Int {
         if (task != null && task === lastFrameTask && now - lastFrameAt < 4L) return
         lastFrameAt = now
         lastFrameTask = task
-        onUi { onFrameOnUi(tx, task, rect) }
+        val bar = findBar(task) ?: return
+        onUi {
+            if (synchronized(bars) { bars[bar.caption] } === bar) onFrameOnUi(tx, task, rect)
+        }
     }
 
     private fun onFrameOnUi(tx: Any?, task: Any?, rect: Rect?) {
@@ -1205,15 +1375,19 @@ private fun zoomState(t: Any?): Int {
 
     /** 退出类信号：按 task 找到 caption 整体拆掉（detach 里会记墓碑） */
     private fun destroyByTask(task: Any?) {
+        val bar = findBar(task) ?: return
+        bar.stop()
         onUi {
-            val bar = findBar(task) ?: return@onUi
-            detachOnUi(bar.caption, false)
+            if (synchronized(bars) { bars[bar.caption] } === bar) {
+                detachOnUi(bar.caption, false)
+            }
         }
     }
 
     private fun hideByTask(task: Any?) {
+        val bar = findBar(task) ?: return
         onUi {
-            val bar = findBar(task) ?: return@onUi
+            if (synchronized(bars) { bars[bar.caption] } !== bar) return@onUi
             // 只是"暂时不可见"（转迷你/贴边），不能拆 —— 否则回到小窗就没了。
             // 真正的关闭走 onFlexibleTaskDestroyed → detach（带墓碑）。
             runCatching { bar.hideNow() }
@@ -1221,10 +1395,17 @@ private fun zoomState(t: Any?): Int {
     }
 
     private fun onDestroyed(task: Any?) {
-        onUi { onDestroyedOnUi(task) }
+        val tid = runCatching { Win.taskId(task) }.getOrDefault(0)
+        val session = taskSessions[tid]
+        if (session != null && session.task.get() !== task) return
+        val bar = findBar(task)
+        bar?.stop()
+        onUi {
+            if (taskSessions[tid] === session) onDestroyedOnUi(task, bar)
+        }
     }
 
-    private fun onDestroyedOnUi(task: Any?) {
+    private fun onDestroyedOnUi(task: Any?, bar: Bar?) {
         // 双模式 / 基准是全局的，窗口销毁时一并清掉（没有 Bar 也要清）
         runCatching {
             val tid = Win.taskId(task)
@@ -1234,7 +1415,7 @@ private fun zoomState(t: Any?): Int {
                 synchronized(bases) { bases.remove(tid) }
             }
         }
-        val bar = findBar(task) ?: return
+        if (bar == null || synchronized(bars) { bars[bar.caption] } !== bar) return
         SLog.i("HandBar: detach(task 销毁) task=" +
             runCatching { Win.taskId(task) }.getOrDefault(-1))
         val cap = bar.caption
@@ -1244,15 +1425,7 @@ private fun zoomState(t: Any?): Int {
 
     private fun findBar(task: Any?): Bar? {
         if (task == null) return null
-        val id = runCatching { Win.taskId(task) }.getOrDefault(0)
-        synchronized(bars) {
-            for (b in bars.values) {
-                val t = b.task ?: continue
-                if (runCatching { Win.sameTask(t, task) }.getOrDefault(false)) return b
-                if (id > 0 && runCatching { Win.taskId(t) }.getOrDefault(0) == id) return b
-            }
-        }
-        return null
+        return synchronized(bars) { bars.values.firstOrNull { it.task === task } }
     }
 
     /** 底部手柄相关区（自由模式只屏蔽这些，顶部要恢复系统默认拖动） */
@@ -1423,15 +1596,29 @@ private fun zoomState(t: Any?): Int {
 
     // ==================== 单个白条 ====================
 
-    private class Bar(val caption: Any) {
+    private class Bar(val caption: Any, val session: TaskSession) {
 
         var task: Any? = null
+        private val deliveryGen = java.util.concurrent.atomic.AtomicLong()
+
+        private fun ownsSession(): Boolean {
+            val t = task ?: return false
+            return !stopped && !session.closed && session.task.get() === t &&
+                taskSessions[Win.taskId(t)] === session
+        }
+
+        fun stop() {
+            stopped = true
+            gOk = false
+            deliveryGen.incrementAndGet()
+            hideNow()
+        }
         private var sc: Any? = null
         private var vm: Any? = null
         private var root: FrameLayout? = null
         private var iv: ImageView? = null
         private var lp: WindowManager.LayoutParams? = null
-        private var built = false
+        @Volatile private var built = false
 
         private var w = 0
         private var h = 0
@@ -1445,7 +1632,7 @@ private fun zoomState(t: Any?): Int {
         private var whiteBmpThick = 0
         private var land = false
         private var sideRight = true
-        var stopped = false
+        @Volatile var stopped = false
         private var parentIsTask = false
         private var parentObj: Any? = null
         private var parentCheckAt = 0L
@@ -1594,7 +1781,7 @@ private fun zoomState(t: Any?): Int {
         private var lastOff = 0
 
         // 手势状态
-        private var gOk = false
+        @Volatile private var gOk = false
         private var gAnchorX = 0f
         private var gAnchorY = 0f
         private var gDownRawX = 0f
@@ -1608,7 +1795,7 @@ private fun zoomState(t: Any?): Int {
         private var gAxis = 0
 
         fun ensure() {
-            if (!built) build()
+            if (ownsSession() && !built) build()
         }
 
         private fun build() {
@@ -1695,7 +1882,7 @@ private fun zoomState(t: Any?): Int {
         fun startTick() = startTicking()
 
         private fun startTicking() {
-            if (frameCb != null) return
+            if (!ownsSession() || frameCb != null) return
             val ch = runCatching { android.view.Choreographer.getInstance() }.getOrNull()
             if (ch == null) {
                 SLog.i("HandBar: 拿不到 Choreographer，只能靠系统回调")
@@ -1722,7 +1909,9 @@ private fun zoomState(t: Any?): Int {
                     } catch (t: Throwable) {
                         runCatching { SLog.i("HandBarDiag: doFrame 异常 " + t.javaClass.simpleName) }
                     } finally {
-                        runCatching { ch.postFrameCallback(this) }
+                        if (frameCb === this && ownsSession()) {
+                            runCatching { ch.postFrameCallback(this) }
+                        }
                     }
                 }
             }
@@ -1927,7 +2116,7 @@ private fun zoomState(t: Any?): Int {
 
 
         fun update(sysTx: Any?, sysRect: Rect?) {
-            if (stopped) return
+            if (!ownsSession()) { hideNow(); return }
             val t = task
             if (t == null) { diag("R1 没有 task"); return }
             // ★ 3959e：存 sysRect 供 ContactBar 跟手（顶部拖动时 leash 事务不发）
@@ -2320,7 +2509,15 @@ private fun zoomState(t: Any?): Int {
                 } else {
                     refreshBase(0f, b)
                 }
-                SLog.i("HandBar: 开窗基准 openScale=" + openScale + " bounds=" + openBounds + " vis=" + visNow + " b=" + b)
+                SLog.i("HandBar: 开窗基准 openScale=" + openScale + " bounds=" + openBounds + " vis=" + visNow + " b=" + b +
+                    " zs=" + runCatching { zoomState(task) }.getOrDefault(-1) +
+                    " st=" + runCatching {
+                        val m = controller?.let {
+                            Rt.callLoose(it, "getFlexibleInfoManager", arrayOf<Any?>(task))
+                        }
+                        (Rt.callNoArgQ(m, "getTaskState") as? Number)?.toInt() ?: -1
+                    }.getOrDefault(-1) +
+                    " s=" + runCatching { Hooks.scaleOf(task) }.getOrDefault(0f))
             }
             visible = true
             everShown = true
@@ -2408,7 +2605,7 @@ private fun zoomState(t: Any?): Int {
 
         /** 停摆后重新拉起：和 attach 时走同一套 ensure + startTick，不另起逻辑 */
         fun restart() {
-            stopped = false
+            if (!ownsSession()) return
             // 旧回调可能还挂在 Choreographer 上但已经不派发了：先丢掉再挂新的，
             // 否则 startTicking 看到 frameCb 非空会直接 return，等于没重启。
             frameCb = null
@@ -2433,8 +2630,10 @@ private fun zoomState(t: Any?): Int {
         }
 
         fun release() {
+            gOk = false
+            deliveryGen.incrementAndGet()
             SLog.i("HandBar: 白条释放 task=" + runCatching { Win.taskId(task) }.getOrDefault(-1))
-            taskLeash?.let { leashMap.remove(it) }
+            taskLeash?.let { leashMap.remove(it, this) }
             frameCb = null
             lastB = null
             lastS = -1f
@@ -2478,8 +2677,14 @@ private fun zoomState(t: Any?): Int {
 
         private fun forward(e: MotionEvent): Boolean {
             try {
+                val gen = deliveryGen.get()
+                if (!built || !ownsSession() || !isLiveFlexibleTask(task)) {
+                    gOk = false
+                    return false
+                }
                 val cv = caption as? View ?: return false
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                    if (!computeVisible(task ?: return false)) return false
                     // ★ 3975：用户主动碰白条就是明确手势，立刻解除"返回恢复"期间的判定冻结。
                     //   否则刚开窗/刚从贴边回来时上滑缩小，第一下判不出自由，要再划一次。
                     modeHoldUntil = 0L
@@ -2566,18 +2771,21 @@ private fun zoomState(t: Any?): Int {
                 // 修法：一律 post 到 caption 的 Looper 再 dispatch，让 GestureDetector
                 // 永远只被一个线程驱动；事件也在同一线程回收。
                 val fwd = Runnable {
-                    forwarding.set(true)
                     try {
-                        runCatching { if (cv.isAttachedToWindow) cv.dispatchTouchEvent(ne) }
+                        // 关闭、释放或换会话后，排队的旧触摸只能回收，不能再唤回旧窗。
+                        if (gen != deliveryGen.get() || !built || !ownsSession() ||
+                            !isLiveFlexibleTask(task) || !cv.isAttachedToWindow) return@Runnable
+                        forwarding.set(true)
+                        runCatching { cv.dispatchTouchEvent(ne) }
                     } finally {
                         forwarding.remove()
                         ne.recycle()
                     }
                 }
                 val looper = runCatching { cv.handler?.looper }.getOrNull()
-                if (looper == null || looper === Looper.myLooper()) {
+                if (looper != null && looper === Looper.myLooper()) {
                     fwd.run()
-                } else if (!runCatching { cv.post(fwd) }.getOrDefault(false)) {
+                } else if (looper == null || !runCatching { cv.post(fwd) }.getOrDefault(false)) {
                     // view 已 detach：post 失败，自己回收，避免漏一个原生事件
                     runCatching { ne.recycle() }
                 }
@@ -2647,6 +2855,7 @@ private fun zoomState(t: Any?): Int {
          * 导致白条每 200ms 被隐藏/显示一次（表现为"乱跳"和"偶尔不显示"）。
          */
         private fun computeVisible(t: Any): Boolean {
+            if (!isLiveFlexibleTask(t)) return false
             // 迷你窗是另一种状态（不可触摸、只能拖）——只按系统状态判。
             // 千万不能再用 scale<0.35 兜底：打开动画期间窗口缩放本来就从 0.2 涨上来，
             // 会被误判成迷你窗，白条刚显示就被藏掉（日志实测 s=0.2516 → R6）。

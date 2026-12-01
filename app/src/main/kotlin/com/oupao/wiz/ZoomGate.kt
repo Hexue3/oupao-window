@@ -51,6 +51,8 @@ object ZoomGate {
 
     /** 最近一次正常小窗的 Task bounds */
     @JvmField var sGoodBounds: Rect? = null
+    /** 正常小窗的缩放比（退场后用来复位残留的迷你缩放） */
+    @JvmField var sGoodScale: Float = 0f
     @JvmField var sGoodScreenW: Int = -1
     @JvmField var sGoodScreenH: Int = -1
 
@@ -104,6 +106,7 @@ object ZoomGate {
             SLog.i("Gate: 忙，暂存最新请求 " + r.pkg)
             return
         }
+        if (restoreExisting(r)) return
         execute(r)
     }
 
@@ -335,6 +338,8 @@ object ZoomGate {
                 sGoodBounds = Rect(b)
                 sGoodScreenW = w
                 sGoodScreenH = h
+                val s = runCatching { Hooks.scaleOf(task) }.getOrDefault(0f)
+                if (s > 0.05f && s < 0.99f) sGoodScale = s
             }
         } catch (ignore: Throwable) {
         }
@@ -492,12 +497,14 @@ object ZoomGate {
         }
     }
 
-    /** 该应用已经有真实可见的小窗 → 提到前台 */
+    /** 该应用已经有普通小窗 → 提到前台 */
     private fun focusLive(pkg: String?, user: Int): Boolean {
         try {
             if (pkg == null) return false
             for (t in liveWindows()) {
                 if (!matches(t, pkg, user)) continue
+                // 迷你/贴边态交给 restoreExisting 切回小窗，这里只处理本来就是小窗的
+                if (Win.zoomState(t) != 1) continue
                 val tid = Win.taskId(t)
                 val c = Class.forName("android.app.ActivityTaskManager")
                 val svc = Rt.invoke(Rt.methodByName(c, "getService", 0), null, null)
@@ -510,6 +517,91 @@ object ZoomGate {
         }
         return false
     }
+
+    /**
+     * 该应用已有迷你/贴边/悬浮窗时，让 ROM 把它切回默认小窗并置前，
+     * 不关掉重开 —— 省掉一次任务销毁/重建，也保留应用状态。
+     * switchState(task, 1, …) 的 1 就是 ROM 里的"默认小窗"状态。
+     */
+    private fun restoreExisting(r: Req): Boolean {
+        val pkg = r.pkg ?: return false
+        try {
+            // 贴边任务不在普通任务枚举里，先直接按包名查浮标列表
+            val fhc = floatHandleController()
+            val info = floatInfoFor(fhc, pkg, r.user)
+            if (info != null) {
+                // 走和手动点浮标完全相同的入口：FloatHandleView.startFlexibleFreeformFromHandleView。
+                // 它比 startActivityByFloatInfo 多了前置检查/动画状态处理，少走一步白条就会跟错帧。
+                var done = false
+                runCatching {
+                    val mgr = Rt.callNoArg(fhc, "getFloatManager")
+                    val view = mgr?.let { Rt.callNoArg(it, "getView") }
+                    if (view != null) {
+                        val m = view.javaClass.getDeclaredMethod(
+                            "startFlexibleFreeformFromHandleView", info.javaClass, String::class.java
+                        )
+                        m.isAccessible = true
+                        m.invoke(view, info, "onSingleTapUp")
+                        done = true
+                    }
+                }.onFailure { SLog.e("Gate: 浮标恢复入口失败", it) }
+                if (!done) {
+                    Rt.callLoose(fhc, "startActivityByFloatInfo", arrayOf<Any?>(info, "onSingleTapUp"))
+                }
+                SLog.i("Gate: 贴边浮标 → 恢复小窗 pkg=" + pkg)
+                Hooks.main()?.postDelayed({
+                    if (floatInfoFor(fhc, pkg, r.user) != null) {
+                        SLog.i("Gate: 贴边恢复未生效 → 重开 pkg=" + pkg)
+                        execute(r)
+                    }
+                }, 600L)
+                return true
+            }
+            val cand = LinkedHashSet<Any>()
+            for (t in liveWindows()) if (matches(t, pkg, r.user)) cand.add(t)
+            Hooks.allRootTasks()?.forEach { if (it != null && matches(it, pkg, r.user)) cand.add(it) }
+            for (t in cand) {
+                val zs = Win.zoomState(t)
+                if (zs == 0 || zs == 1 || zs == 9) continue
+                val ctrl = flexibleController() ?: continue
+                val tid = Win.taskId(t)
+                Rt.callLoose(ctrl, "switchState", arrayOf<Any?>(t, 1, "oupao"))
+                val c = Class.forName("android.app.ActivityTaskManager")
+                val svc = Rt.invoke(Rt.methodByName(c, "getService", 0), null, null)
+                Rt.callLoose(svc, "moveTaskToFront", arrayOf<Any?>(tid, 0, null))
+                SLog.i("Gate: 已有迷你窗 → 切回小窗 tid=" + tid + " zs=" + zs)
+                // 切不回来（例如 caption 已释放）就按原流程重开，避免什么都不发生
+                Hooks.main()?.postDelayed({
+                    if (Win.zoomState(t) != 1) {
+                        SLog.i("Gate: 切回小窗未生效 → 重开 tid=" + tid)
+                        execute(r)
+                    }
+                }, 450L)
+                return true
+            }
+        } catch (t: Throwable) {
+            SLog.e("Gate: 切回小窗失败 pkg=" + pkg, t)
+        }
+        return false
+    }
+
+    /** 贴边浮标列表里按包名+用户找一条 */
+    private fun floatInfoFor(fhc: Any?, pkg: String?, user: Int): Any? {
+        if (fhc == null || pkg == null) return null
+        val list = Rt.callNoArg(fhc, "getFloatHandleInfoList") as? List<*> ?: return null
+        return list.firstOrNull { o ->
+            if (o == null) return@firstOrNull false
+            val p = Rt.get(o, "packageName") as? String
+            val u = (Rt.get(o, "userId") as? Number)?.toInt() ?: 0
+            p == pkg && (user < 0 || u == user)
+        }
+    }
+
+    /** 贴边浮标控制器（FloatHandleController 单例） */
+    private fun floatHandleController(): Any? = runCatching {
+        val cls = Rt.cls(Hooks.CL, "com.android.server.wm.FloatHandleController") ?: return null
+        Rt.invoke(Rt.methodByName(cls, "getInstance", 0), null, null)
+    }.getOrNull()
 
     private fun findLiveTask(pkg: String?, user: Int): Any? {
         try {
@@ -666,10 +758,6 @@ object ZoomGate {
             val now = SystemClock.uptimeMillis()
             if (tid == lastClosedTid && now - lastClosedAt < CLOSE_DEDUP_MS) return false
             if (closeViaStrategy(task, tid, now)) {
-                try { HandBar.onZoomClosed(tid) } catch (ignore: Throwable) {
-                }
-                try { ContactBar.onZoomClosed(tid) } catch (ignore: Throwable) {
-                }
                 SLog.i("Gate: 退后台(保留 task) tid=" + tid + " pkg=" + Win.taskPkg(task))
                 return true
             }
@@ -687,12 +775,21 @@ object ZoomGate {
             val ctrl = flexibleController() ?: return false
             val strat = Rt.cls(Hooks.CL, "com.android.server.wm.ExitFlexibleTaskToBackStrategy")
                 ?: return false
+            // 保持原来的快速退场（不插转场），残留缩放值在退场后单独复位。
             var st = Rt.newInstance(strat, arrayOf<Any?>(task, true, false, false))
             if (st == null) st = Rt.newInstance(strat, arrayOf<Any?>(task, true))
             if (st == null) return false
             Rt.callLoose(st, "setSourceFrom", arrayOf<Any?>(512))
+            // 先作废白条会话，再退场：退场会释放 caption，若此时会话还活着，
+            // "从没显示过"的白条会在重建回调里被重挂出来（迷你窗本来就没有白条，
+            // 残留的就是这一根）。普通小窗的条已经显示过，所以不会走到这条重挂路径。
+            try { HandBar.onZoomClosed(tid) } catch (ignore: Throwable) {
+            }
+            try { ContactBar.onZoomClosed(tid) } catch (ignore: Throwable) {
+            }
             Rt.callLoose(ctrl, "exitFlexibleTaskWindowInnerLocked", arrayOf<Any?>(st))
             clearZoomStateIfExited(task, tid)
+            resetStaleScale(task, tid)
             lastClosedTid = tid
             lastClosedAt = now
             SLog.i("Gate: 已柔性退场 tid=" + tid)
@@ -717,6 +814,35 @@ object ZoomGate {
             if (zs == 0) return
             Rt.callLoose(ext, "setFlexibleZoomState", arrayOf<Any?>(0))
             SLog.i("Gate: 已清残留小窗状态 tid=" + tid + " was=" + zs)
+        } catch (ignore: Throwable) {
+        }
+    }
+
+    /**
+     * 快速退场不会做几何复位，任务的 bounds/scale 会停在迷你档；
+     * 下次复用这个任务开窗就变成"迷你尺寸"或"底部半屏"。
+     * 退场后把 bounds 和缩放都写回最近一次正常小窗的值。
+     */
+    private fun resetStaleScale(task: Any?, tid: Int) {
+        try {
+            if (task == null) return
+            val goodB = synchronized(ZoomGate::class.java) { sGoodBounds?.let { Rect(it) } }
+            val good = synchronized(ZoomGate::class.java) { sGoodScale }
+            if (goodB != null && goodB.width() > 0) {
+                val cur = taskBounds(task)
+                if (cur != null && cur != goodB) {
+                    Rt.callLoose(task, "resize", arrayOf<Any?>(Rect(goodB), 2, false))
+                    SLog.i("Gate: 复位残留位置 tid=" + tid + " " + cur + " -> " + goodB)
+                }
+            }
+            if (good <= 0.05f || good >= 0.99f) return
+            val w = Rt.callNoArg(task, "getWrapper") ?: return
+            val ext = Rt.callNoArg(w, "getExtImpl") ?: return
+            val curS = (Rt.callNoArgQ(ext, "getScale") as? Number)?.toFloat() ?: return
+            if (curS >= good * 0.95f) return
+            Rt.callLoose(ext, "setScale", arrayOf<Any?>(good))
+            Rt.callLoose(ext, "setCurrentScale", arrayOf<Any?>(good))
+            SLog.i("Gate: 复位残留缩放 tid=" + tid + " " + curS + " -> " + good)
         } catch (ignore: Throwable) {
         }
     }
