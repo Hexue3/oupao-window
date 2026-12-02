@@ -1,16 +1,1 @@
-package com.oupao.wiz
-
-/**
- * Sug$C4：按模式 show 的 Runnable。
- *
- * 进程/调用方：system_server。
- * 关键点：Sug.show(k)。
- */
-class `Sug$C4`(private val k: Int) : Runnable {
-    override fun run() {
-        try {
-            Sug.show(k)
-        } catch (t: Throwable) {
-        }
-    }
-}
+cGFja2FnZSBjb20ub3VwYW8ud2l6CgovKioKICogU3VnJEM077ya5oyJ5qih5byPIHNob3cg55qEIFJ1bm5hYmxl44CCCiAqCiAqIOi/m+eoiy/osIPnlKjmlrnvvJpzeXN0ZW1fc2VydmVy44CCCiAqIOWFs+mUrueCue+8mumAmuefpeaooeW8j+WFiOaBouWkjeaaguaMguW/q+eFp++8jOWGjeiwg+eUqCBTdWcuc2hvdyhrKeOAggogKi8KY2xhc3MgYFN1ZyRDNGAoCiAgICBwcml2YXRlIHZhbCBrOiBJbnQsCiAgICBwcml2YXRlIHZhbCBzbmFwc2hvdDogTm90aWZpY2F0aW9uU25hcHNob3Q/CikgOiBSdW5uYWJsZSB7CiAgICBvdmVycmlkZSBmdW4gcnVuKCkgewogICAgICAgIHRyeSB7CiAgICAgICAgICAgIFN1Zy5yZXN1bWVQZW5kaW5nKGssIHNuYXBzaG90KQogICAgICAgIH0gY2F0Y2ggKHQ6IFRocm93YWJsZSkgewogICAgICAgIH0KICAgIH0KfQo=
