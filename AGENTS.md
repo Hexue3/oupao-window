@@ -9,30 +9,39 @@
 - `app/build.gradle.kts` 只有在需要加依赖/改版本时才能动。
 - **不要碰**：`build/`、`.gradle/`、`.kotlin/`、`local.properties`、`*.apk`、`.github/`（CI 配置）。
 
-## 2. 同步流程（双端对等，强制）
+## 2. 同步与发布流程
 
-电脑和手机都是 **平等的编辑端**，哪边方便就在哪边改。两端都以私有仓库
-`Hexue3/oupao-window-sync` 为唯一同步点，**默认分支 `main` 已跟踪私有仓库**，
-所以两端的命令完全一样：
+**2026-12-03 起口径变更：不再维护私有同步仓库 `Hexue3/oupao-window-sync`。**
+唯一对外渠道是公开仓库 `Hexue3/oupao-window`，以及它和 LSPosed 仓库上的 Release。
+
+日常：
 
 ```bash
-git pull            # 开工第一件事：拉最新
-# ...改代码...
+# 开工先对齐公开仓库
+git fetch origin main
+git checkout -B work origin/main
+# ...改代码（手机端同样基于 origin/main 改）...
 git add -A
 git commit -m "[电脑] 说明改了什么"   # 或 "[手机] ..."
-git push            # 推到私有仓库
 ```
+
+会话结束（用户说「存记忆 / 开新会话」）时发布三件事：
+
+1. **公开库代码**：把当前工作树作为快照提交到 `origin/main` 之上再推送
+   （`git checkout -B pubtmp origin/main` → `git read-tree --reset -u <工作分支>` →
+   `git commit` → `git push origin pubtmp:main`）；
+2. **公开 Release**：tag `v4.0-<versionCode>` + 资产 `oupao-4.0-<versionCode>.apk`；
+3. **LSPosed 仓库 Release**：`Xposed-Modules-Repo/io.github.hexue3.oupao`，
+   tag `<versionCode>-<versionName>` + 同名 APK。
 
 铁律：
 
-1. **开工必 pull，收工必 commit**。换设备前一定先 commit（并让用户 push），
-   否则另一端的 pull 拿不到你的改动。
-   助手环境没有 git 凭据：**助手只 commit，push 由用户在本机 MGit 里点**，助手不要尝试 push。
-2. commit message 前缀写 `[电脑]` 或 `[手机]`，方便看历史时知道改动来自哪端。
+1. **不要推 `sync` 私有仓库**（远端仍存在，但已弃用）。
+2. commit message 前缀写 `[电脑]` 或 `[手机]`。
 3. **遇到冲突不要硬 merge**：`git merge --abort` / `git rebase --abort` 后停手，
-   把冲突文件列给用户决定。两端都是 AI 在改，自动合很容易把别人的改动冲掉。
-4. 公开仓库 `Hexue3/oupao-window` 只在用户明确说“上传”时由电脑端手动推
-   （`git push origin main`）。**任何时候都不要自动推公开仓库。**
+   把冲突文件列给用户决定。
+4. **绝不删旧 Release / tag**，每次只新增一版。
+5. 未验收的改动不要主动发公开版；用户点名要发时才发。
 
 ## 3. 版本号与出包
 
@@ -111,7 +120,7 @@ python3 tools/check_page_gates.py
 
 > 先读仓库根目录的 `AGENTS.md`，按其中约定工作。
 > 任务：<具体要改什么>。
-> 流程：先 `git pull`，改完把 `versionCode` +1（`versionName` 同步），
-> 然后 `git add -A && git commit -m "[手机] ..." && git push`。
-> 不要动 `build/`/`.github/`，不要推公开仓库。
-> 遇到冲突就停下来告诉我，不要自己 merge。
+> 流程：先 `git fetch origin main` 并基于它建工作分支，改完把 `versionCode` +1（`versionName` 同步），
+> 然后 `git add -A && git commit -m "[手机] ..."`；**不要推私有 sync 仓库**。
+> 发布（公开库代码 + 公开 Release + LSPosed Release）只在用户说「存记忆 / 开新会话」时做。
+> 不要动 `build/`/`.github/`。遇到冲突就停下来告诉我，不要自己 merge。
