@@ -1,1 +1,153 @@
-cGFja2FnZSBjb20ub3VwYW8ud2l6DQoNCmltcG9ydCBhbmRyb2lkLmNvbnRlbnQucmVzLkNvbmZpZ3VyYXRpb24NCmltcG9ydCBhbmRyb2lkLnByb3ZpZGVyLlNldHRpbmdzDQoNCi8qKg0KICog5ZCN56ew77ya5pqX6Imy5Yik5pat5LiO6YWN6Imy55qE57uf5LiA5YWl5Y+jDQogKg0KICog6L+b56iLL+iwg+eUqOaWue+8muaooeWdlyBBcHAg5LiOIHN5c3RlbV9zZXJ2ZXLvvIjorr7nva7pobXjgIHoh6rnu5jpnaLmnb/lhbHnlKjvvIkNCiAqIOWFs+mUrueCue+8muaYr+WQpuaal+iJsuS8mOWFiOeciyBDZmcuc3lzQ29udGV4dCgpIOeahCBDb25maWd1cmF0aW9u77yI6ZqP5YWo5bGA6YWN572u5Yi35paw77yJ77yMDQogKiAgIOWGjeWbnumAgCBSZXNvdXJjZXMuZ2V0U3lzdGVtKCnvvJtDb2xvck9TIOS4ieaho+aal+iJsuS7pSB1aV9uaWdodF9tb2RlIOW9k+WJjeeUn+aViOWAvOS4uuWHhuOAgg0KICoNCiAqIOS5i+WJjeaVo+WcqOWbm+WkhOOAgeWIpOaWrea6kOi/mOWQhOS4jeebuOWQjO+8iGBSZXNvdXJjZXMuZ2V0U3lzdGVtKClgIOWcqCBzeXN0ZW1fc2VydmVyIOmHjOS4jemaj+WknOmXtOWIt+aWsO+8jA0KICog5piv44CM5YiH5LqG5pqX6Imy5LiN55Sf5pWI44CN55qE5qC55Zug77yJ44CC6L+Z6YeM57uf5LiA77yaDQogKiAgLSDmmK/lkKbmmpfoibLvvJrkvJjlhYggYENmZy5zeXNDb250ZXh0KClgIOeahCBDb25maWd1cmF0aW9u77yI5Lya6ZqP5YWo5bGA6YWN572u5pu05paw77yJ77yM5YaN5Zue6YCAIGdldFN5c3Rlbe+8mw0KICogIC0g5qC35byP5qGj5L2N77yaQ29sb3JPUyDnmoQgYFNldHRpbmdzLlN5c3RlbS5EYXJrTW9kZV9zdHlsZV9rZXlg77yIMC8xLzLvvIzlr7nlupTkuI3lkIzlvLrluqbnmoTmmpfoibLvvInvvIwNCiAqICAgIOWNoeeJhy/oj5zljZXlupXoibLmjInmoaPkvY3lvq7osIPvvIzliKvkuIDlvovnuq/pu5HjgIINCiAqLw0Kb2JqZWN0IERhcmsgew0KDQogICAgcHJpdmF0ZSBmdW4gY3R4KCk6IGFuZHJvaWQuY29udGVudC5Db250ZXh0PyA9IFVpLmFwcEN0eCA/OiBDZmcuc3lzQ29udGV4dCgpDQoNCiAgICAvKiog5aSc6Ze05LiJ5qGjL+agt+W8j+aho+S9jeeahOefree8k+WtmO+8mm9uRHJhdyDmr4/luKfpg73kvJrpl67vvIzor7sgU2V0dGluZ3Mg5pivIElQQ+OAgg0KICAgICAqICA1MDBtcyDotrPlpJ/ot5/miYvvvIjliIfkuLvpopjmnKzmnaXlsLHmnInns7vnu5/liqjnlLvvvInvvIzkvYbnnIHmjonmr4/luKfkuIDmrKEgYmluZGVy44CCICovDQogICAgQFZvbGF0aWxlIHByaXZhdGUgdmFyIG1vZGVBdCA9IDBMDQogICAgQFZvbGF0aWxlIHByaXZhdGUgdmFyIG1vZGVWYWwgPSAtMQ0KICAgIEBWb2xhdGlsZSBwcml2YXRlIHZhciBzdHlsZUF0ID0gMEwNCiAgICBAVm9sYXRpbGUgcHJpdmF0ZSB2YXIgc3R5bGVWYWwgPSAwDQoNCiAgICAvKioNCiAgICAgKiBDb2xvck9TIOezu+e7n+aal+iJsuS4ieaho++8mmBTZXR0aW5ncy5TZWN1cmUudWlfbmlnaHRfbW9kZWANCiAgICAgKiAwID0g6Ieq5Yqo77yI5a6a5pe2L+aXpeWHuuaXpeiQve+8ie+8jDEgPSDlhbPpl63vvIwyID0g5byA5ZCv77yb6K+75LiN5Yiw6L+U5ZueIC0x44CCDQogICAgICoNCiAgICAgKiDov5nmmK/nlKjmiLfor7TnmoTjgIzns7vnu5/orr7nva7nmoQgMyDmoaPmmpfoibLmqKHlvI/lkIzmraXmnaHku7bjgI3vvJrmqKHlnZfnlYzpnaLkuI3lho3oh6rlt7HliKTmlq3vvIwNCiAgICAgKiDkuInmoaPnmoTmnIDnu4jkuq7mmpfpg73ku6Xns7vnu5/lvZPliY3nlJ/mlYjlgLzkuLrlh4bvvIjoh6rliqjmoaPot5/nnYDns7vnu5/lrprml7bliIfmjaLvvInjgIINCiAgICAgKi8NCiAgICBASnZtU3RhdGljDQogICAgZnVuIG1vZGUoKTogSW50IHsNCiAgICAgICAgdmFsIG5vdyA9IGFuZHJvaWQub3MuU3lzdGVtQ2xvY2suZWxhcHNlZFJlYWx0aW1lKCkNCiAgICAgICAgaWYgKChub3cgLSBtb2RlQXQpIDwgNTAwTCkgew0KICAgICAgICAgICAgcmV0dXJuIG1vZGVWYWwNCiAgICAgICAgfQ0KICAgICAgICB2YWwgdiA9IHJ1bkNhdGNoaW5nIHsNCiAgICAgICAgICAgIHZhbCBjID0gY3R4KCkNCiAgICAgICAgICAgIGlmIChjID09IG51bGwpIC0xIGVsc2UgU2V0dGluZ3MuU2VjdXJlLmdldEludChjLmNvbnRlbnRSZXNvbHZlciwgInVpX25pZ2h0X21vZGUiLCAtMSkNCiAgICAgICAgfS5nZXRPckRlZmF1bHQoLTEpDQogICAgICAgIG1vZGVWYWwgPSB2DQogICAgICAgIG1vZGVBdCA9IG5vdw0KICAgICAgICByZXR1cm4gdg0KICAgIH0NCg0KICAgIC8qKiDns7vnu5/lvZPliY3mmK/lkKbmmpfoibLvvIjkuInmoaPkvJjlhYjvvJrlhbPpl6095rWF6Imy44CB5byA5ZCvPea3seiJsuOAgeiHquWKqD3ot58gQ29uZmlndXJhdGlvbu+8iSAqLw0KICAgIEBKdm1TdGF0aWMNCiAgICBmdW4gaXNOaWdodCgpOiBCb29sZWFuIHsNCiAgICAgICAgd2hlbiAobW9kZSgpKSB7DQogICAgICAgICAgICAxIC0+IHJldHVybiBmYWxzZQ0KICAgICAgICAgICAgMiAtPiByZXR1cm4gdHJ1ZQ0KICAgICAgICB9DQogICAgICAgIHJldHVybiBydW5DYXRjaGluZyB7DQogICAgICAgICAgICB2YWwgdWkgPSBjdHgoKT8ucmVzb3VyY2VzPy5jb25maWd1cmF0aW9uPy51aU1vZGUNCiAgICAgICAgICAgICAgICA/OiBhbmRyb2lkLmNvbnRlbnQucmVzLlJlc291cmNlcy5nZXRTeXN0ZW0oKS5jb25maWd1cmF0aW9uLnVpTW9kZQ0KICAgICAgICAgICAgKHVpIGFuZCBDb25maWd1cmF0aW9uLlVJX01PREVfTklHSFRfTUFTSykgPT0gQ29uZmlndXJhdGlvbi5VSV9NT0RFX05JR0hUX1lFUw0KICAgICAgICB9LmdldE9yRGVmYXVsdChmYWxzZSkNCiAgICB9DQoNCiAgICAvKiogQ29sb3JPUyDmmpfoibLmoLflvI/moaPkvY3vvIgwLzEvMu+8ie+8m+ivu+S4jeWIsOWwseaMiSAwIOWkhOeQhiAqLw0KICAgIEBKdm1TdGF0aWMNCiAgICBmdW4gc3R5bGUoKTogSW50IHsNCiAgICAgICAgdmFsIG5vdyA9IGFuZHJvaWQub3MuU3lzdGVtQ2xvY2suZWxhcHNlZFJlYWx0aW1lKCkNCiAgICAgICAgaWYgKChub3cgLSBzdHlsZUF0KSA8IDEwMDBMKSB7DQogICAgICAgICAgICByZXR1cm4gc3R5bGVWYWwNCiAgICAgICAgfQ0KICAgICAgICB2YWwgdiA9IHJ1bkNhdGNoaW5nIHsNCiAgICAgICAgICAgIHZhbCBjID0gY3R4KCkNCiAgICAgICAgICAgIGlmIChjID09IG51bGwpIDAgZWxzZSBTZXR0aW5ncy5TeXN0ZW0uZ2V0SW50KGMuY29udGVudFJlc29sdmVyLCAiRGFya01vZGVfc3R5bGVfa2V5IiwgMCkNCiAgICAgICAgfS5nZXRPckRlZmF1bHQoMCkNCiAgICAgICAgc3R5bGVWYWwgPSB2DQogICAgICAgIHN0eWxlQXQgPSBub3cNCiAgICAgICAgcmV0dXJuIHYNCiAgICB9DQoNCiAgICAvKiog5pqX6Imy5Y2h54mH5bqV77ya5qGj5L2N6LaK6auY5bqV6LaK5rWF5LiA54K577yM6YG/5YWN5ZKM57qv6buR6IOM5pmv57OK5Zyo5LiA6LW3ICovDQogICAgQEp2bVN0YXRpYw0KICAgIGZ1biBjYXJkQ29sb3IoKTogSW50ID0gd2hlbiAoc3R5bGUoKSkgew0KICAgICAgICAwIC0+IDB4RkYxRjFGMUYudG9JbnQoKQ0KICAgICAgICAxIC0+IDB4RkYyNjI2MjgudG9JbnQoKQ0KICAgICAgICBlbHNlIC0+IDB4RkYyRTJFMzAudG9JbnQoKQ0KICAgIH0NCg0KICAgIC8qKiDmiYflvaLoj5zljZXnmoTmmpfoibLlupXvvIjlvoTlkJHmuJDlj5jkuK3lv4PoibLvvIzluKYgYWxwaGHvvIkgKi8NCiAgICBASnZtU3RhdGljDQogICAgZnVuIG1lbnVDb2xvcigpOiBJbnQgew0KICAgICAgICB2YWwgYmFzZSA9IGNhcmRDb2xvcigpDQogICAgICAgIHJldHVybiAoMHhDMCBzaGwgMjQpIG9yIChiYXNlIGFuZCAweDAwRkZGRkZGKQ0KICAgIH0NCg0KICAgIC8qKg0KICAgICAqIOaal+iJsuWbvuagh++8mmBBZGFwdGl2ZUljb25EcmF3YWJsZWAg5Y+q5L+d55WZ5YmN5pmv5bGC77yM5bqV5LiL5Z6r5pqX6Imy5ZyG77ybDQogICAgICog5YW25a6DIERyYXdhYmxl77yI5L2N5Zu+44CB55+i6YeP77yJ5Y6f5qC36L+U5Zue44CCDQogICAgICoNCiAgICAgKiA0MjQ277ya5LuOIEZseUZhbiDmjKrliLDov5nph4wg4oCU4oCUIOWIhui6q+Wbvuagh+aYr+S9jeWbvu+8iGBjbG9uZUljb25DaXJjbGVgIOWQiOaIkOWlveeahO+8ie+8jA0KICAgICAqIOS7peWJjeWPque7meiHqumAguW6lOWbvuagh+WBmuaal+iJsuWkhOeQhu+8jOWIhui6q+WwseS4gOebtOaYr+S6ruiJsuW6leOAgg0KICAgICAqLw0KICAgIEBKdm1TdGF0aWMNCiAgICBmdW4gaWNvbihkOiBhbmRyb2lkLmdyYXBoaWNzLmRyYXdhYmxlLkRyYXdhYmxlPyk6IGFuZHJvaWQuZ3JhcGhpY3MuZHJhd2FibGUuRHJhd2FibGU/IHsNCiAgICAgICAgaWYgKGQgPT0gbnVsbCkgew0KICAgICAgICAgICAgcmV0dXJuIG51bGwNCiAgICAgICAgfQ0KICAgICAgICByZXR1cm4gdHJ5IHsNCiAgICAgICAgICAgIGlmIChkICFpcyBhbmRyb2lkLmdyYXBoaWNzLmRyYXdhYmxlLkFkYXB0aXZlSWNvbkRyYXdhYmxlKSB7DQogICAgICAgICAgICAgICAgZA0KICAgICAgICAgICAgfSBlbHNlIHsNCiAgICAgICAgICAgICAgICB2YWwgZmcgPSB0cnkgew0KICAgICAgICAgICAgICAgICAgICBkLmphdmFDbGFzcy5nZXRNZXRob2QoImdldEZvcmVncm91bmQiKS5pbnZva2UoZCkgYXM/IGFuZHJvaWQuZ3JhcGhpY3MuZHJhd2FibGUuRHJhd2FibGUNCiAgICAgICAgICAgICAgICB9IGNhdGNoICh0OiBUaHJvd2FibGUpIHsNCiAgICAgICAgICAgICAgICAgICAgbnVsbA0KICAgICAgICAgICAgICAgIH0NCiAgICAgICAgICAgICAgICBpZiAoZmcgPT0gbnVsbCkgZCBlbHNlIE5pZ2h0SWNvbihmZykNCiAgICAgICAgICAgIH0NCiAgICAgICAgfSBjYXRjaCAodDogVGhyb3dhYmxlKSB7DQogICAgICAgICAgICBkDQogICAgICAgIH0NCiAgICB9DQoNCiAgICAvKiog5rex6Imy5ZyG5bqVICsg5Y+q55S75YmN5pmv5bGC77yI5Y6fIEZseUZhbi5EYXJrSWNvbu+8iSAqLw0KICAgIGNsYXNzIE5pZ2h0SWNvbihwcml2YXRlIHZhbCBmZzogYW5kcm9pZC5ncmFwaGljcy5kcmF3YWJsZS5EcmF3YWJsZSkgOiBhbmRyb2lkLmdyYXBoaWNzLmRyYXdhYmxlLkRyYXdhYmxlKCkgew0KICAgICAgICBwcml2YXRlIHZhbCBwID0gYW5kcm9pZC5ncmFwaGljcy5QYWludChhbmRyb2lkLmdyYXBoaWNzLlBhaW50LkFOVElfQUxJQVNfRkxBRykNCiAgICAgICAgcHJpdmF0ZSB2YWwgcmYgPSBhbmRyb2lkLmdyYXBoaWNzLlJlY3RGKCkNCg0KICAgICAgICBpbml0IHsNCiAgICAgICAgICAgIHAuY29sb3IgPSBjYXJkQ29sb3IoKQ0KICAgICAgICB9DQoNCiAgICAgICAgb3ZlcnJpZGUgZnVuIGRyYXcoYzogYW5kcm9pZC5ncmFwaGljcy5DYW52YXMpIHsNCiAgICAgICAgICAgIHZhbCBiID0gYm91bmRzDQogICAgICAgICAgICByZi5zZXQoYikNCiAgICAgICAgICAgIHZhbCByID0gTWF0aC5taW4oYi53aWR0aCgpLCBiLmhlaWdodCgpKSAqIDAuNWYNCiAgICAgICAgICAgIGMuZHJhd1JvdW5kUmVjdChyZiwgciwgciwgcCkNCiAgICAgICAgICAgIGZnLmJvdW5kcyA9IGINCiAgICAgICAgICAgIGZnLmRyYXcoYykNCiAgICAgICAgfQ0KDQogICAgICAgIG92ZXJyaWRlIGZ1biBzZXRBbHBoYShhOiBJbnQpIHsNCiAgICAgICAgICAgIGZnLmFscGhhID0gYQ0KICAgICAgICB9DQoNCiAgICAgICAgb3ZlcnJpZGUgZnVuIHNldENvbG9yRmlsdGVyKGNmOiBhbmRyb2lkLmdyYXBoaWNzLkNvbG9yRmlsdGVyPykgew0KICAgICAgICAgICAgZmcuY29sb3JGaWx0ZXIgPSBjZg0KICAgICAgICB9DQoNCiAgICAgICAgb3ZlcnJpZGUgZnVuIGdldE9wYWNpdHkoKTogSW50ID0gYW5kcm9pZC5ncmFwaGljcy5QaXhlbEZvcm1hdC5UUkFOU0xVQ0VOVA0KICAgIH0NCn0NCg==
+package com.oupao.wiz
+
+import android.content.res.Configuration
+import android.provider.Settings
+
+/**
+ * 名称：暗色判断与配色的统一入口
+ *
+ * 进程/调用方：模块 App 与 system_server（设置页、自绘面板共用）
+ * 关键点：是否暗色优先看 Cfg.sysContext() 的 Configuration（随全局配置刷新），
+ *   再回退 Resources.getSystem()；ColorOS 三档暗色以 ui_night_mode 当前生效值为准。
+ *
+ * 之前散在四处、判断源还各不相同（`Resources.getSystem()` 在 system_server 里不随夜间刷新，
+ * 是「切了暗色不生效」的根因）。这里统一：
+ *  - 是否暗色：优先 `Cfg.sysContext()` 的 Configuration（会随全局配置更新），再回退 getSystem；
+ *  - 样式档位：ColorOS 的 `Settings.System.DarkMode_style_key`（0/1/2，对应不同强度的暗色），
+ *    卡片/菜单底色按档位微调，别一律纯黑。
+ */
+object Dark {
+
+    private fun ctx(): android.content.Context? = Ui.appCtx ?: Cfg.sysContext()
+
+    /** 夜间三档/样式档位的短缓存：onDraw 每帧都会问，读 Settings 是 IPC。
+     *  500ms 足够跟手（切主题本来就有系统动画），但省掉每帧一次 binder。 */
+    @Volatile private var modeAt = 0L
+    @Volatile private var modeVal = -1
+    @Volatile private var styleAt = 0L
+    @Volatile private var styleVal = 0
+
+    /**
+     * ColorOS 系统暗色三档：`Settings.Secure.ui_night_mode`
+     * 0 = 自动（定时/日出日落），1 = 关闭，2 = 开启；读不到返回 -1。
+     *
+     * 这是用户说的「系统设置的 3 档暗色模式同步条件」：模块界面不再自己判断，
+     * 三档的最终亮暗都以系统当前生效值为准（自动档跟着系统定时切换）。
+     */
+    @JvmStatic
+    fun mode(): Int {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if ((now - modeAt) < 500L) {
+            return modeVal
+        }
+        val v = runCatching {
+            val c = ctx()
+            if (c == null) -1 else Settings.Secure.getInt(c.contentResolver, "ui_night_mode", -1)
+        }.getOrDefault(-1)
+        modeVal = v
+        modeAt = now
+        return v
+    }
+
+    /** 系统当前是否暗色（三档优先：关闭=浅色、开启=深色、自动=跟 Configuration） */
+    @JvmStatic
+    fun isNight(): Boolean {
+        when (mode()) {
+            1 -> return false
+            2 -> return true
+        }
+        return runCatching {
+            val ui = ctx()?.resources?.configuration?.uiMode
+                ?: android.content.res.Resources.getSystem().configuration.uiMode
+            (ui and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        }.getOrDefault(false)
+    }
+
+    /** ColorOS 暗色样式档位（0/1/2）；读不到就按 0 处理 */
+    @JvmStatic
+    fun style(): Int {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if ((now - styleAt) < 1000L) {
+            return styleVal
+        }
+        val v = runCatching {
+            val c = ctx()
+            if (c == null) 0 else Settings.System.getInt(c.contentResolver, "DarkMode_style_key", 0)
+        }.getOrDefault(0)
+        styleVal = v
+        styleAt = now
+        return v
+    }
+
+    /** 暗色卡片底：档位越高底越浅一点，避免和纯黑背景糊在一起 */
+    @JvmStatic
+    fun cardColor(): Int = when (style()) {
+        0 -> 0xFF1F1F1F.toInt()
+        1 -> 0xFF262628.toInt()
+        else -> 0xFF2E2E30.toInt()
+    }
+
+    /** 扇形菜单的暗色底（径向渐变中心色，带 alpha） */
+    @JvmStatic
+    fun menuColor(): Int {
+        val base = cardColor()
+        return (0xC0 shl 24) or (base and 0x00FFFFFF)
+    }
+
+    /**
+     * 暗色图标：`AdaptiveIconDrawable` 只保留前景层，底下垫暗色圆；
+     * 其它 Drawable（位图、矢量）原样返回。
+     *
+     * 4246：从 FlyFan 挪到这里 —— 分身图标是位图（`cloneIconCircle` 合成好的），
+     * 以前只给自适应图标做暗色处理，分身就一直是亮色底。
+     */
+    @JvmStatic
+    fun icon(d: android.graphics.drawable.Drawable?): android.graphics.drawable.Drawable? {
+        if (d == null) {
+            return null
+        }
+        return try {
+            if (d !is android.graphics.drawable.AdaptiveIconDrawable) {
+                d
+            } else {
+                val fg = try {
+                    d.javaClass.getMethod("getForeground").invoke(d) as? android.graphics.drawable.Drawable
+                } catch (t: Throwable) {
+                    null
+                }
+                if (fg == null) d else NightIcon(fg)
+            }
+        } catch (t: Throwable) {
+            d
+        }
+    }
+
+    /** 深色圆底 + 只画前景层（原 FlyFan.DarkIcon） */
+    class NightIcon(private val fg: android.graphics.drawable.Drawable) : android.graphics.drawable.Drawable() {
+        private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val rf = android.graphics.RectF()
+
+        init {
+            p.color = cardColor()
+        }
+
+        override fun draw(c: android.graphics.Canvas) {
+            val b = bounds
+            rf.set(b)
+            val r = Math.min(b.width(), b.height()) * 0.5f
+            c.drawRoundRect(rf, r, r, p)
+            fg.bounds = b
+            fg.draw(c)
+        }
+
+        override fun setAlpha(a: Int) {
+            fg.alpha = a
+        }
+
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) {
+            fg.colorFilter = cf
+        }
+
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+}

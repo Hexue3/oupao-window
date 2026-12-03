@@ -1,1 +1,373 @@
-cGFja2FnZSBjb20ub3VwYW8ud2l6DQoNCi8qKg0KICog5ZCN56ew77yaSG9va0lkbGUg4oCU4oCUIHN0YXJ0QWN0aXZpdHkg5oum5oiq5Zue6LCD77yI6Zey6bG86ZO+5o6l5a6a5ZCRICsg5bqU55So6Ze06Lez6L2s5bCP56qX77yJDQogKg0KICog6L+b56iLL+iwg+eUqOaWue+8mnN5c3RlbV9zZXJ2ZXLvvIjmjILlnKggQWN0aXZpdHlTdGFydGVyL0FjdGl2aXR5VGFza01hbmFnZXIg55qEIHN0YXJ0QWN0aXZpdHkg5LiK77yJDQogKiDlhbPplK7ngrnvvJpJbnRlbnQvY2FsbGVyL3Jlc3VsdFRvL3VzZXIg6YO95oyJ5b2i5Y+C5LiL5qCH5Y+W77yILTEg6KGo56S66L+Q6KGM5pe25omr5o+P5a6e5Y+C77yJ77ybDQogKiAgICAgICAgIOWPquacieehruWumuiDveaOpeeuoeaXtuaJjSByZXR1cm5FYXJsee+8jOS7u+S9leWksei0pemDveW/hemhu+aUvuihjOWOn+WQr+WKqO+8mw0KICogICAgICAgICDluKYgcmVzdWx0VG8g55qE5ZCv5Yqo5LiN6IO96ZqP5oSP5Y+W5raI77yI57uT5p6c5Zue6LCD5Lya5Lii5aSx77yJ44CCDQogKg0KICog5LiJ5Lu25LqL5oyJ6aG65bqP5YGa77yaDQogKiAxLiBgdGIuY25gIOefremTvummluasoeingSDihpIg5Y+W5raI5Y6f6Lez6L2s77yM55SxIFtJZGxlXSDlkI7lj7Dop6PmnpDnnJ/lrp7lnLDlnYDlkI7oh6rlt7Hlj5HotbfvvJsNCiAqIDIuIOmXsumxvOWfn+WQjSDihpIg5pS55YyF5ZCN77yIW0lkbGUucmV0YXJnZXRd77yJ77yM5Y2z5pe255Sf5pWI77ybDQogKiAzLiDlupTnlKjpl7Tot7Povawg4oaSIOiwgyBgc3RhcnRab29tV2luZG93YCDorqnlsI/nqpflkK/liqjvvIhbQ3Jvc3Nab29tLmZpcmVd77yJ77yMDQogKiAgICDmiJDlip/lkI4qKuWPlua2iOWOn+i3s+i9rCoq77yM6YG/5YWN5ZCM5LiA5LiqIEludGVudCDlvIDkuKTmrKHjgIINCiAqDQogKiDlhajnqIvljIXlnKggdHJ5IOmHjO+8mui/memHjOaMguWcqCBzeXN0ZW1fc2VydmVyIOeahCBzdGFydEFjdGl2aXR5IOS4iu+8jA0KICog57ud5LiN6IO95Zug5Li66Ieq5bex6K6p5Lu75L2VIEFwcCDmiZPkuI3lvIDpobXpnaLjgIINCiAqLw0KY2xhc3MgSG9va0lkbGUoDQogICAgLyoqIEludGVudCDlnKjlvaLlj4Lph4znmoTkuIvmoIfvvJs8MCDooajnpLrov5DooYzml7blho3miavlrp7lj4IgKi8NCiAgICBwcml2YXRlIHZhbCBpbnRlbnRJZHg6IEludCA9IC0xLA0KICAgIC8qKiBiT3B0aW9ucyDlnKjlvaLlj4Lph4znmoTkuIvmoIfvvJvku4XnlKjkuo7or4rmlq0v5Zue6YCA5pa55qGIICovDQogICAgcHJpdmF0ZSB2YWwgb3B0c0lkeDogSW50ID0gLTEsDQogICAgLyoqIGNhbGxpbmdQYWNrYWdlIOWcqOW9ouWPgumHjOeahOS4i+agh++8mzwwIOihqOekuui/kOihjOaXtumAgOWMliAqLw0KICAgIHByaXZhdGUgdmFsIGNhbGxlcklkeDogSW50ID0gLTEsDQogICAgLyoqIHVzZXJJZCDlnKjlvaLlj4Lph4znmoTkuIvmoIfvvIjliIbouqvopoHnlKjlr7nnlKjmiLfvvIkgKi8NCiAgICBwcml2YXRlIHZhbCB1c2VySWR4OiBJbnQgPSAtMSwNCiAgICAvKiogcmVzdWx0VG8oSUJpbmRlcikg5Zyo5b2i5Y+C6YeM55qE5LiL5qCH77yb6Z2e56m66KGo56S6IHN0YXJ0QWN0aXZpdHlGb3JSZXN1bHQgKi8NCiAgICBwcml2YXRlIHZhbCByZXN1bHRJZHg6IEludCA9IC0xLA0KICAgIC8qKiDooqvpkqnmlrnms5XnmoTov5Tlm57nsbvlnovvvIhzdGFydEFjdGl2aXR5QW5kV2FpdCDov5Tlm54gV2FpdFJlc3VsdO+8jOWPlua2iOaXtuS4jeiDveWhniAw77yJICovDQogICAgcHJpdmF0ZSB2YWwgcmV0VHlwZTogQ2xhc3M8Kj4/ID0gbnVsbA0KKSA6IFhNSCgpIHsNCg0KICAgIC8qKg0KICAgICAqIOWPlua2iOWOn+WQr+WKqOW5tuaMieaWueazleeahCoq55yf5a6e6L+U5Zue57G75Z6LKirnu5nnu5PmnpzjgIINCiAgICAgKiDmma7pgJogc3RhcnRBY3Rpdml0eSDov5Tlm54gaW50IOKGkiAw77yIU1RBUlRfU1VDQ0VTU++8ie+8m3ZvaWQg4oaSIG51bGzvvJsNCiAgICAgKiBgc3RhcnRBY3Rpdml0eUFuZFdhaXRgIOi/lOWbniBgQWN0aXZpdHlNYW5hZ2VyLldhaXRSZXN1bHRgIOKGkiDlv4XpobvpgKDlkIznsbvlnovlr7nosaHvvIwNCiAgICAgKiDlkKbliJnnrYnnu5PmnpznmoTosIPnlKjmlrnvvIhhbS9JbnN0cnVtZW50YXRpb27vvInkvJogQ2xhc3NDYXN0RXhjZXB0aW9u44CCDQogICAgICovDQogICAgcHJpdmF0ZSBmdW4gY2FuY2VsKHBhcmFtOiBYTVApIHsNCiAgICAgICAgdmFsIHJ0ID0gcmV0VHlwZQ0KICAgICAgICBwYXJhbS5yZXN1bHQgPSB3aGVuIHsNCiAgICAgICAgICAgIHJ0ID09IG51bGwgfHwgcnQgPT0gSW50ZWdlci5UWVBFIC0+IDANCiAgICAgICAgICAgIHJ0ID09IGphdmEubGFuZy5Wb2lkLlRZUEUgLT4gbnVsbA0KICAgICAgICAgICAgZWxzZSAtPiBydW5DYXRjaGluZyB7DQogICAgICAgICAgICAgICAgcnQuZ2V0RGVjbGFyZWRDb25zdHJ1Y3RvcigpLmFsc28geyBpdC5pc0FjY2Vzc2libGUgPSB0cnVlIH0ubmV3SW5zdGFuY2UoKQ0KICAgICAgICAgICAgfS5nZXRPck51bGwoKSA/OiAwDQogICAgICAgIH0NCiAgICAgICAgcGFyYW0ucmV0dXJuRWFybHkgPSB0cnVlDQogICAgfQ0KDQogICAgb3ZlcnJpZGUgZnVuIGJlZm9yZUhvb2tlZE1ldGhvZChwYXJhbTogWE1QKSB7DQogICAgICAgIHJ1bkNhdGNoaW5nIHsNCiAgICAgICAgICAgIHZhbCBpdCA9IHBpY2socGFyYW0pID86IHJldHVybkBydW5DYXRjaGluZw0KICAgICAgICAgICAgLy8g4pSA4pSAIOenu+mZpOW6lOeUqOWQr+WKqOmBrue9qe+8iEZseW1lVUkg6aG155qE5byA5YWz77yJ4pSA4pSADQogICAgICAgICAgICAvLyDlj6rmlLkgQWN0aXZpdHlPcHRpb25zIOmHjOeahCBzcGxhc2hTY3JlZW5TdHlsZe+8jOS4jeWKqOWQr+WKqOacrOi6q+OAgg0KICAgICAgICAgICAgaWYgKENmZy5ub1NwbGFzaCgpKSBub1NwbGFzaChwYXJhbSkNCiAgICAgICAgICAgIGlmIChJZGxlLnRha2VPdmVyU2hvcnRDbGljayhpdCwgcGFyYW0uYXJncykpIHsNCiAgICAgICAgICAgICAgICBjYW5jZWwocGFyYW0pDQogICAgICAgICAgICAgICAgcmV0dXJuQHJ1bkNhdGNoaW5nDQogICAgICAgICAgICB9DQogICAgICAgICAgICBJZGxlLnJldGFyZ2V0KGl0KQ0KDQogICAgICAgICAgICAvLyDilIDilIAg5bqU55So6Ze06Lez6L2sIOKGkiDlsI/nqpcg4pSA4pSADQogICAgICAgICAgICB2YWwgY2FsbGVyID0gY2FsbGVyT2YocGFyYW0pDQogICAgICAgICAgICAvLyDnm67moIfvvJrmmL7lvI8gY29tcG9uZW50L3BhY2thZ2Ug55u05o6l5Y+W77yb6ZqQ5byPIEludGVudO+8iOeCuemTvuaOpeeahOW4uOingeW9ouaAge+8iQ0KICAgICAgICAgICAgLy8g6ZyA6KaB6K6pIFBhY2thZ2VNYW5hZ2VyIOino+aekOWHuuecn+ato+S8muiQveWIsOeahOWMhe+8jOWQpuWImeWIpOaNruS4gOW+i+aUvuW8g+OAgg0KICAgICAgICAgICAgdmFsIHRhcmdldCA9IENyb3NzWm9vbS50YXJnZXRQa2coaXQpID86IENyb3NzWm9vbS5yZXNvbHZlVGFyZ2V0KGN0eE9mKHBhcmFtKSwgaXQpDQogICAgICAgICAgICAvLyDimIUgMjk3OO+8mui/meS4gOWxguaLv+W+l+WIsOecn+WuniBjYWxsZXLjgIINCiAgICAgICAgICAgIC8vICAg44CM6YCJ5oup5Zmo5Y+R6LW355qE5ZCv5Yqo44CNPSDnlKjmiLfliJrpgInlrozliIbouqsv5bqU55SoIOKGkiDnu5nms6jlhaXlsYLkuIDkuKrkuIDmrKHmgKfkv6Hlj7fvvIwNCiAgICAgICAgICAgIC8vICAg6K6p5a6D5a+56L+Z5LiA6Lez5YGa5bCP56qX5rOo5YWl77yI6YCJ5oup5Zmo5pys6Lqr5bey57uP5by55a6M5LqG77yJ44CCDQogICAgICAgICAgICAvLyAgIOeUqOaItyoq5Y+W5raIKirpgInmi6nlmajml7bmoLnmnKzkuI3kvJrmnInov5nkuIDot7Mg4oaSIOS4jeS8muivr+e9ruS9jeOAgg0KICAgICAgICAgICAgaWYgKENyb3NzWm9vbS5pc0Nob29zZXJDYWxsZXIoY2FsbGVyKSAmJiAhdGFyZ2V0LmlzTnVsbE9yRW1wdHkoKSkgew0KICAgICAgICAgICAgICAgIENyb3NzWm9vbS5ub3RlQ2hvb3NlclBpY2sodGFyZ2V0KQ0KICAgICAgICAgICAgICAgIC8vIDI5ODDvvJrpgInlrozkuoYg4oaSIOaKiuOAjOWImuW8uei/h+mAieaLqeWZqOOAjeagh+iusOa4heaOie+8jOiuqei/meS4gOi3s+iDveiiq+azqOWFpQ0KICAgICAgICAgICAgICAgIENyb3NzWm9vbS5jbGVhckNob29zZXJMYXVuY2goKQ0KICAgICAgICAgICAgfQ0KICAgICAgICAgICAgLy8gMjk3Oe+8mui/meS4gOi3s+WwseaYr+mAieaLqeWZqOacrOi6qyDihpIg5YWo5bGA572u5L2N77yM5ZCO6Z2i5Yeg5bGC5LiA5b6L5LiN5o6l566hDQogICAgICAgICAgICAvLyAyOTgz77yaU3lzdGVtVUnvvIhOb3RpZkZsee+8ieazqOWFpeeahOWwj+eql+S4jee7j+i/h+aIkeS7rOeahCBmaXJl77yMDQogICAgICAgICAgICAvLyAgIOi/memHjOeci+WIsOOAjOW3suW4puWwj+eql+WPguaVsOOAjeWwseihpeS4gOasoSBhcm3vvIzlkKbliJkgRmxleEZpeCDkvJrmiorlroPmjKHmiJDlhajlsY/jgIINCiAgICAgICAgICAgIGlmIChydW5DYXRjaGluZyB7IGl0LmdldEludEV4dHJhKCJleHRyYV93aW5kb3dfbW9kZSIsIDApID09IDEwMCB9LmdldE9yRGVmYXVsdChmYWxzZSkpIHsNCiAgICAgICAgICAgICAgICBDcm9zc1pvb20uYXJtWm9vbVN1cHBvcnQoKQ0KICAgICAgICAgICAgfQ0KICAgICAgICAgICAgaWYgKENyb3NzWm9vbS5pc0Nob29zZXJIb3AoaXQsIHRhcmdldCkpIHsNCiAgICAgICAgICAgICAgICBDcm9zc1pvb20ubm90ZUNob29zZXJMYXVuY2goKQ0KICAgICAgICAgICAgICAgIC8vIOKYhSAyOTgx77ya5b2p6JuL5Zyo6L+Z6YeMIOKAlOKAlCBDb2xvck9TIOS8mue7meWIhuS6q+mAieaLqeWZqOW4puS4ig0KICAgICAgICAgICAgICAgIC8vICAgYG9wbHVzLmludGVudC5leHRyYS5hbGxvd19mbGV4aWJsZV9zaGFyZT10cnVlYO+8jOezu+e7n+iHquW3seWwseaKiumAieaLqeWZqOW8gOaIkOS6huWwj+eql++8iA0KICAgICAgICAgICAgICAgIC8vICAg5LiN5piv5oiR5Lus5rOo5YWl55qE77yB5omA5Lul5YWJ5oyh5rOo5YWl5rKh55So77yJ44CC5oqK5a6D5pGY5o6J5Y2z5Y+v44CCDQogICAgICAgICAgICAgICAgdmFsIGhhZEZsZXggPSBydW5DYXRjaGluZyB7IGl0Lmhhc0V4dHJhKCJvcGx1cy5pbnRlbnQuZXh0cmEuYWxsb3dfZmxleGlibGVfc2hhcmUiKSB9DQogICAgICAgICAgICAgICAgICAgIC5nZXRPckRlZmF1bHQoZmFsc2UpDQogICAgICAgICAgICAgICAgaWYgKGhhZEZsZXgpIHJ1bkNhdGNoaW5nIHsgaXQucmVtb3ZlRXh0cmEoIm9wbHVzLmludGVudC5leHRyYS5hbGxvd19mbGV4aWJsZV9zaGFyZSIpIH0NCiAgICAgICAgICAgICAgICB2YWwgZmxleGlibGVTaGFyZSA9IGhhZEZsZXgNCiAgICAgICAgICAgICAgICBTTG9nLnIoDQogICAgICAgICAgICAgICAgICAgICJYWm9vbSIsDQogICAgICAgICAgICAgICAgICAgICJYWm9vbTog6YCJ5oup5Zmo5LiA5b6L5YWo5bGPKOW3suaRmCBhbGxvd19mbGV4aWJsZV9zaGFyZSkgc3RyaXBwZWQ9IiArIGZsZXhpYmxlU2hhcmUgKw0KICAgICAgICAgICAgICAgICAgICAgICAgIiBjYWxsZXI9IiArIGNhbGxlciArICIgLT4gIiArIHRhcmdldCwNCiAgICAgICAgICAgICAgICAgICAgNjAwTA0KICAgICAgICAgICAgICAgICkNCiAgICAgICAgICAgIH0NCiAgICAgICAgICAgIHZhbCB0YWtlID0gQ3Jvc3Nab29tLnNob3VsZFRha2UoaXQsIGNhbGxlciwgdGFyZ2V0LCBoYXNSZXN1bHQocGFyYW0pKQ0KICAgICAgICAgICAgQ3Jvc3Nab29tLmRpYWdSZXMoIklkbGUiLCBjYWxsZXIsIHRhcmdldCwgaGFzUmVzdWx0KHBhcmFtKSwgcGFyYW0uYXJncywgcmVzdWx0SWR4KQ0KICAgICAgICAgICAgaWYgKENyb3NzWm9vbS5kaWFnT24oKSkgew0KICAgICAgICAgICAgICAgIGlmICh0YXJnZXQgIT0gbnVsbCkgew0KICAgICAgICAgICAgICAgICAgICBTTG9nLnIoDQogICAgICAgICAgICAgICAgICAgICAgICAiWFpkaWFnIiwNCiAgICAgICAgICAgICAgICAgICAgICAgICJYWmRpYWc6ICRjYWxsZXIgLT4gJHRhcmdldCB0YWtlPSR0YWtlIHJlcz0ke2hhc1Jlc3VsdChwYXJhbSl9IiArDQogICAgICAgICAgICAgICAgICAgICAgICAgICAgIiB1PSR7dWlkT2YocGFyYW0pfSBjb21wPSR7aXQuY29tcG9uZW50fSBvcHRzSWR4PSRvcHRzSWR4IiArDQogICAgICAgICAgICAgICAgICAgICAgICAgICAgIiBhY3Q9JHtpdC5hY3Rpb259IHN3aXRjaD0ke0NmZy5jcm9zc1pvb20oKX0iLA0KICAgICAgICAgICAgICAgICAgICAgICAgODAwTA0KICAgICAgICAgICAgICAgICAgICApDQogICAgICAgICAgICAgICAgfSBlbHNlIGlmICghY2FsbGVyLmlzTnVsbE9yRW1wdHkoKSkgew0KICAgICAgICAgICAgICAgICAgICBTTG9nLnIoDQogICAgICAgICAgICAgICAgICAgICAgICAiWFptaXNzIiwNCiAgICAgICAgICAgICAgICAgICAgICAgICJYWm1pc3M6ICRjYWxsZXIgLT4gPyBhY3Q9JHtpdC5hY3Rpb259IGNvbXA9JHtpdC5jb21wb25lbnR9IiArDQogICAgICAgICAgICAgICAgICAgICAgICAgICAgIiBkYXQ9JHtpdC5kYXRhU3RyaW5nfSBmbGFncz0ke0ludGVnZXIudG9IZXhTdHJpbmcoaXQuZmxhZ3MpfSIsDQogICAgICAgICAgICAgICAgICAgICAgICAyMDAwTA0KICAgICAgICAgICAgICAgICAgICApDQogICAgICAgICAgICAgICAgfQ0KICAgICAgICAgICAgfQ0KICAgICAgICAgICAgLy8gUVEg5YiG5Lqr77ya5rOo5YWl5a+5IEp1bXBBY3Rpdml0eSDkuI3nlJ/mlYjvvIhRUSDkvJrlho3otbflhajlsY8gdGFza++8ie+8jOebtOaOpei1sCBzdGFydFpvb21XaW5kb3fjgIINCiAgICAgICAgICAgIC8vIOacieWIhui6q+aXtuesrOS4gOi3s+WFiOiuqemAieaLqeWZqOW8ue+8iHRha2U9ZmFsc2UvY2xvbmXvvInvvIzpgInlrozlkI4gY2FsbGVyPW11bHRpYXBwIOWGjei1sOi/memHjOOAgg0KICAgICAgICAgICAgLy8g6L+Z5p2h5ZyoIHRha2Ug5Yik5a6a5LmL5YmN77yM5b+F6aG76Ieq5bex55yL44CM5YiG5Lqr6Iez5bqU55So44CN5byA5YWz77yM5ZCm5YiZ5YWz5LqG5YiG5Lqr5Lmf54Wn5byA5bCP56qX44CCDQogICAgICAgICAgICB2YWwgcXFTaGFyZSA9IENyb3NzWm9vbS5pc1FxU2hhcmUoaXQsIHRhcmdldCkNCiAgICAgICAgICAgIHZhbCBmcm9tTXVsdGkgPSBjYWxsZXIgPT0gImNvbS5vcGx1cy5tdWx0aWFwcCIgfHwgY2FsbGVyID09ICJjb20uY29sb3Jvcy5tdWx0aWFwcCINCiAgICAgICAgICAgIGlmIChxcVNoYXJlICYmIENmZy5saWdodFNoYXJlKCkgJiYgKGZyb21NdWx0aSB8fCAhQ3Jvc3Nab29tLmhhc0Nsb25lKHRhcmdldCkpKSB7DQogICAgICAgICAgICAgICAgdmFsIG9rID0gQ3Jvc3Nab29tLmZpcmUoaXQsIHVpZE9mKHBhcmFtKSwgcGFyYW0udGhpc09iamVjdCwgIlFxU2hhcmUiKQ0KICAgICAgICAgICAgICAgIFNMb2cucigNCiAgICAgICAgICAgICAgICAgICAgIlhab29tIiwNCiAgICAgICAgICAgICAgICAgICAgIlhab29tOiBRUeWIhuS6qyDihpIg5Y+W5raI5Y6f5ZCv5Yqo6LWw5bCP56qXIG9rPSIgKyBvayArICIgIiArIGNhbGxlciArICIgLT4gIiArIHRhcmdldCwNCiAgICAgICAgICAgICAgICAgICAgODAwTCwNCiAgICAgICAgICAgICAgICApDQogICAgICAgICAgICAgICAgaWYgKG9rKSB7DQogICAgICAgICAgICAgICAgICAgIGNhbmNlbChwYXJhbSkNCiAgICAgICAgICAgICAgICAgICAgcmV0dXJuQHJ1bkNhdGNoaW5nDQogICAgICAgICAgICAgICAgfQ0KICAgICAgICAgICAgfQ0KICAgICAgICAgICAgaWYgKCF0YWtlKSByZXR1cm5AcnVuQ2F0Y2hpbmcNCg0KICAgICAgICAgICAgLy8gU0RLIOWIhuS6q++8iFFRL+W+ruS/oe+8ie+8muW4piByZXN1bHRUb++8jOS4jeiDveWPlua2iO+8mw0KICAgICAgICAgICAgLy8g5Lqk57uZIEFjdGl2aXR5U3RhcnRlciDlsYLnmoQgSG9va1N0YXJ0ZXIg5rex5rOo5YWl77yI5L+d55WZ57uT5p6c77yM5q+U6L+Z6YeM6KGlIEJ1bmRsZSDlj6/pnaDvvInjgIINCiAgICAgICAgICAgIGlmIChDcm9zc1pvb20uaXNTZGtTaGFyZShpdCwgdGFyZ2V0KSkgew0KICAgICAgICAgICAgICAgIFNMb2cucigNCiAgICAgICAgICAgICAgICAgICAgIlhaaW5qIiwNCiAgICAgICAgICAgICAgICAgICAgIlhaaW5qOiBTREsg5YiG5LqrICsgcmVzdWx0VG8g4oaSIOaUvuihjOS6pOe7mSBpbmplY3QgIiArIGNhbGxlciArICIgLT4gIiArIHRhcmdldCwNCiAgICAgICAgICAgICAgICAgICAgODAwTCwNCiAgICAgICAgICAgICAgICApDQogICAgICAgICAgICAgICAgcmV0dXJuQHJ1bkNhdGNoaW5nDQogICAgICAgICAgICB9DQoNCiAgICAgICAgICAgIC8vIDI5MDbvvJoqKuW4piByZXN1bHRUb++8iHN0YXJ0QWN0aXZpdHlGb3JSZXN1bHTvvInnmoTlkK/liqjkuI3og73lj5bmtogqKuOAgg0KICAgICAgICAgICAgLy8gICDlrp7mtYvvvJpRUSDkuIvovb0gYXBrIOKGkuOAjOWFtuS7luW6lOeUqOaJk+W8gOOAjeKGkiBNVOeuoeeQhuWZqCDihpLjgIzlrprkvY3miYDlnKjkvY3nva7jgI0NCiAgICAgICAgICAgIC8vICAg6L+Z5LiA5LiL5pivIGBjb20udGVuY2VudC5tb2JpbGVxcSAtPiBiaW4ubXQucGx1cyBhY3Q9VklFVyByZXM9dHJ1ZWDvvIwNCiAgICAgICAgICAgIC8vICAg5oiR5Lus5Y6f5p2l5Zyo6L+Z6YeMIGBDcm9zc1pvb20uZmlyZSgpYCDmiJDlip8g4oaSIOWPlua2iOWOn+WQr+WKqCDihpIg57uT5p6c5Zue6LCD5rKh5Lq65pS2IOKGkg0KICAgICAgICAgICAgLy8gICBNVOeuoeeQhuWZqOawuOi/nOetieS4jeWIsOe7k+aenCDihpIg54K55LqG5rKh5Y+N5bqU77yI5pei5LiN5bCP56qX5Lmf5LiN5YWo5bGP77yJ44CCDQogICAgICAgICAgICAvLyAgIOKGkiDmlLnmiJDjgIzooaUgem9vbSDlj4LmlbAgKyDmlL7ooYzjgI3vvJrlm57osIPov5jlnKjvvIznqpflj6Pku43mjInlsI/nqpfotbfjgIINCiAgICAgICAgICAgIC8vICAg4piFIDQwNTfvvJrmtY/op4jlmajnm67moIfnmoTnvZHpobXlkK/liqjkvovlpJYg4oCU4oCUIOWumOaWueWIhuS6q+WZqC/mloflrZfoj5zljZXjgIzmiZPlvIDjgI3lsLHmmK8NCiAgICAgICAgICAgIC8vICAgYW5kcm9pZC5leHQuc2VydmljZXMg4oaSIG1hcmsudmlhLlRyYW1wb2xpbmXvvIhWSUVXIGh0dHBzICsgcmVzdWx0VG/vvInvvIwNCiAgICAgICAgICAgIC8vICAg5a6D5LiN5pivIEFwcC1MaW5rIOaJi+aOpe+8jOeUqOaIt+imgeeahOaYr+Wwj+eql++8m+i/memHjOaUvuihjOS8muaKiuWug+WFqOWxj+OAgg0KICAgICAgICAgICAgaWYgKGhhc1Jlc3VsdChwYXJhbSkgJiYgQ3Jvc3Nab29tLmlzV2ViTGF1bmNoKGl0KSAmJg0KICAgICAgICAgICAgICAgICFDcm9zc1pvb20uaXNCcm93c2VyUGtnKHRhcmdldCkNCiAgICAgICAgICAgICkgew0KICAgICAgICAgICAgICAgIC8vIDI5NDbvvJrnvZHpobUvQXBwLUxpbmsg5byP55qEIGZvci1yZXN1bHQg5ZCv5Yqo77yI5aaCIEdlbWluaSDlhaXlj6PvvInkuI3lsI/nqpcNCiAgICAgICAgICAgICAgICBTTG9nLnIoIlhaaW5qIiwgIlhaaW5qOiByZXN1bHRUbyArIOe9kemhtSDihpIg55u05o6l5pS+6KGMICIgKyBjYWxsZXIgKyAiIC0+ICIgKyB0YXJnZXQsIDgwMEwpDQogICAgICAgICAgICAgICAgcmV0dXJuQHJ1bkNhdGNoaW5nDQogICAgICAgICAgICB9DQogICAgICAgICAgICB2YWwgdGV4dFNlYXJjaCA9IENyb3NzWm9vbS5pc1RleHRTZWFyY2hUYXJnZXQoaXQsIHRhcmdldCkNCiAgICAgICAgICAgIC8vIOKYhSA0MDU377yaUFJPQ0VTU19URVhUIOeahOWFtuS7lumAiemhue+8iOWcsOWbvi9BSS/kvr/nrb4v57+76K+R77yJ5Lmf55u05o6lIGZpcmUg5bCP56qX44CCDQogICAgICAgICAgICAvLyAgIOWunua1iyBidW5kbGVab29tIOWvuSBCYWlkdU1hcC9EZWVwU2VlayDov5nnsbvnm67moIfkuI3nlJ/mlYjvvIh3cm90ZT10cnVlIOS7jeWFqOWxj++8ie+8jA0KICAgICAgICAgICAgLy8gICDogIzmloflrZfoj5zljZXnmoTnu5Pmnpzlm57osIPmsqHkurrnlKjvvJvlkowgdGV4dFNlYXJjaCDkuIDmoLflj5bmtojljp/lkK/liqjjgIHotbAgc3RhcnRab29tV2luZG9344CCDQogICAgICAgICAgICB2YWwgdGV4dE9wID0gQ3Jvc3Nab29tLmlzVGV4dEludGVudChpdCkNCiAgICAgICAgICAgIGlmICh0ZXh0U2VhcmNoKSB7DQogICAgICAgICAgICAgICAgU0xvZy5yKA0KICAgICAgICAgICAgICAgICAgICAiWFpvb20iLA0KICAgICAgICAgICAgICAgICAgICAiWFpvb206IOaWh+acrOaQnOe0oiArIHJlc3VsdFRvIOKGkiDlj5bmtojljp/lkK/liqjotbDlsI/nqpcgIiArIGNhbGxlciArICIgLT4gIiArIHRhcmdldCwNCiAgICAgICAgICAgICAgICAgICAgODAwTCwNCiAgICAgICAgICAgICAgICApDQogICAgICAgICAgICB9IGVsc2UgaWYgKHRleHRPcCAmJiBoYXNSZXN1bHQocGFyYW0pKSB7DQogICAgICAgICAgICAgICAgU0xvZy5yKA0KICAgICAgICAgICAgICAgICAgICAiWFpvb20iLA0KICAgICAgICAgICAgICAgICAgICAiWFpvb206IOaWh+acrOaTjeS9nCArIHJlc3VsdFRvIOKGkiDlj5bmtojljp/lkK/liqjotbDlsI/nqpcgIiArIGNhbGxlciArICIgLT4gIiArIHRhcmdldCwNCiAgICAgICAgICAgICAgICAgICAgODAwTCwNCiAgICAgICAgICAgICAgICApDQogICAgICAgICAgICB9DQogICAgICAgICAgICBpZiAoaGFzUmVzdWx0KHBhcmFtKSAmJiAhdGV4dFNlYXJjaCAmJiAhdGV4dE9wKSB7DQogICAgICAgICAgICAgICAgLy8gMjkzN++8iOeUqOaIt++8muW+ruS/oeKGkua2iOaBr+mAmuefpeWwj+eql++8jOS9huimgeaMieS4pOasoei/lOWbnu+8ie+8mg0KICAgICAgICAgICAgICAgIC8vICAg55uu5qCH5pivKirns7vnu5/orr7nva7pobUqKuaXtu+8jOi/meS4qiByZXN1bHRUbyDmoLnmnKzmsqHkurrnlKjvvIwNCiAgICAgICAgICAgICAgICAvLyAgIOS9huOAjOihpeWPguaVsOaUvuihjOOAjeS8muiuqeWOn+WQr+WKqOeFp+W4uOWPkeeUn++8iOWFqOWxj+iuvue9rumhte+8ie+8jA0KICAgICAgICAgICAgICAgIC8vICAg5ZCM5pe25ZCO6Z2iIEhvb2tYelBhdGgvSG9va1N0YXJ0ZXIg5Y+IIGZpcmUg5LqG5LiA5Liq5bCP56qXIOKGkiAqKuS4pOasoeWQr+WKqCoq77yMDQogICAgICAgICAgICAgICAgLy8gICDmiYDku6XopoHlhYjlhbPlsI/nqpfjgIHlho3lhbPpgqPkuKrlhajlsY8gQWN0aXZpdHnvvIzooajnjrDlsLHmmK/jgIzopoHmjInkuKTmrKHov5Tlm57jgI3jgIINCiAgICAgICAgICAgICAgICAvLyAgIOKGkiDorr7nva7nsbvnm67moIfvvJrnm7TmjqUgZmlyZe+8iOWPlua2iOWOn+WQr+WKqO+8ie+8jOWPquW8gOS4gOS4queql+WPo+OAgg0KICAgICAgICAgICAgICAgIGlmIChDcm9zc1pvb20uaXNTZXR0aW5nc1RhcmdldCh0YXJnZXQpKSB7DQogICAgICAgICAgICAgICAgICAgIC8vIDI5MzjvvIjnlKjmiLfvvJrov5jmmK/opoHov5Tlm57kuKTmrKHvvInvvJoNCiAgICAgICAgICAgICAgICAgICAgLy8gICDkuI3og73lnKjov5nph4wgZmlyZSArIOWPlua2iCDigJTigJQg5Y+W5raI5LiA5LiqIHN0YXJ0QWN0aXZpdHlGb3JSZXN1bHQg5Lya6K6p5b6u5L+h6Ieq5bex6YKj5LiqDQogICAgICAgICAgICAgICAgICAgIC8vICAg562J57uT5p6c55qEIFBlcm1pc3Npb25BY3Rpdml0eSDkuIDnm7TmjILnnYDvvIzlhbPmjonlsI/nqpflkI7lroPpobblnKjkuIrpnaIg4oaSIOeCueS4jeS6huW+ruS/oeOAgg0KICAgICAgICAgICAgICAgICAgICAvLyAgIOaUueaIkO+8muaUvuihjOWOn+WQr+WKqO+8iOS4jeWPlua2iO+8jOe7k+aenOeFp+W4uOWbnuWOu++8ie+8jA0KICAgICAgICAgICAgICAgICAgICAvLyAgIHpvb20g5Y+C5pWw5Lqk57uZIEFjdGl2aXR5U3RhcnRlciDlsYLnmoQgSG9va1N0YXJ0ZXIuaW5qZWN0IOWOu+WGme+8iOWSjOejgei0tOWQjOS4gOadoei3r++8ieOAgg0KICAgICAgICAgICAgICAgICAgICBTTG9nLnIoDQogICAgICAgICAgICAgICAgICAgICAgICAiWFpvb20iLA0KICAgICAgICAgICAgICAgICAgICAgICAgIlhab29tOiDorr7nva7pobUgKyByZXN1bHRUbyDihpIg5pS+6KGM5Lqk57uZIGluamVjdCAiICsgY2FsbGVyICsgIiAtPiAiICsgdGFyZ2V0LA0KICAgICAgICAgICAgICAgICAgICAgICAgODAwTCwNCiAgICAgICAgICAgICAgICAgICAgKQ0KICAgICAgICAgICAgICAgICAgICByZXR1cm5AcnVuQ2F0Y2hpbmcNCiAgICAgICAgICAgICAgICB9DQogICAgICAgICAgICAgICAgdmFsIHdyb3RlID0gQ3Jvc3Nab29tLmJ1bmRsZVpvb20ocGFyYW0uYXJncywgb3B0c0lkeCwgaXQpDQogICAgICAgICAgICAgICAgU0xvZy5yKA0KICAgICAgICAgICAgICAgICAgICAiWFpvb20iLA0KICAgICAgICAgICAgICAgICAgICAiWFpvb206IFx1NWUyNiByZXN1bHRUbyBcdTIxOTIgXHU4ODY1XHU1M2MyXHU2NTcwXHU2NTNlXHU4ODRjIHdyb3RlPSIgKyB3cm90ZSArDQogICAgICAgICAgICAgICAgICAgICAgICAiICIgKyBjYWxsZXIgKyAiIC0+ICIgKyB0YXJnZXQgKyAiIGFjdD0iICsgaXQuYWN0aW9uLA0KICAgICAgICAgICAgICAgICAgICA4MDBMLA0KICAgICAgICAgICAgICAgICkNCiAgICAgICAgICAgICAgICByZXR1cm5AcnVuQ2F0Y2hpbmcNCiAgICAgICAgICAgIH0NCg0KICAgICAgICAgICAgLy8g4piFIOaOp+WItuS4reW/g+ejgei0tCAvIOmAmuefpeiuvue9ruaMiemSru+8iFN5c3RlbVVJIOWPkei1t++8ie+8muebtOaOpee7mei/measoeWQr+WKqOeahCBBY3Rpdml0eU9wdGlvbnMNCiAgICAgICAgICAgIC8vICAg5YaZIHpvb20g6ZSu77yM6K6p57O757uf6Ieq5bex5oyJ5bCP56qX5ZCv5YqoIOKAlOKAlCDkuI4gTm90aWZGbHkg5ZyoIFN5c3RlbVVJIOmHjOeahOWBmuazleS4gOiHtO+8jA0KICAgICAgICAgICAgLy8gICDkuI3lj5bmtojljp/lkK/liqjjgIHkuI3ph43lu7ogdGFza+OAguiHqua1i+mAmumBk++8iHNoZWxs77yJ5YWB6K645pe25Lmf6LWw6L+Z5p2h77yM5pa55L6/IGFkYiDpqozmlLbjgIINCiAgICAgICAgICAgIGlmICgiY29tLmFuZHJvaWQuc3lzdGVtdWkiID09IGNhbGxlciB8fCAiY29tLmFuZHJvaWQuc2hlbGwiID09IGNhbGxlcikgew0KICAgICAgICAgICAgICAgIC8vIOKYhSAyMDI2LTEyLTAy77ya5Y+q5pyJ44CM56OB6LS0L+aOp+WItuS4reW/g+OAjeadpea6kOaJjei1sOi/meadoeOAgg0KICAgICAgICAgICAgICAgIC8vICAg6YCa55+l5qiq5bmF55qE5LiL5ruR5bGV5byA5piv57O757uf5Y6f55Sf5omL5Yq/77yI5LiN5piv5LiA5qyhIHN0YXJ0QWN0aXZpdHkg54K55Ye777yJ77yMDQogICAgICAgICAgICAgICAgLy8gICDlr7nlroPms6jlhaUgd2luZG93aW5nTW9kZS/liaXovazlnLrkvJrorqnpga7nvanmnKvlsL7ljaHnmb3lsY8g4oCU4oCUIOebtOaOpeaUvuihjOWOn+eUn+OAgg0KICAgICAgICAgICAgICAgIGlmICgiY29tLmFuZHJvaWQuc3lzdGVtdWkiID09IGNhbGxlciAmJg0KICAgICAgICAgICAgICAgICAgICAhaXQuZ2V0Qm9vbGVhbkV4dHJhKCJzdGFydF9mcm9tX3N5c3RlbXVpX3FzIiwgZmFsc2UpICYmDQogICAgICAgICAgICAgICAgICAgICFDcm9zc1pvb20uaXNUaWxlTGF1bmNoKGl0KQ0KICAgICAgICAgICAgICAgICkgew0KICAgICAgICAgICAgICAgICAgICByZXR1cm5AcnVuQ2F0Y2hpbmcNCiAgICAgICAgICAgICAgICB9DQogICAgICAgICAgICAgICAgLy8gMjk2Oe+8mue9kemhteaJi+aOpe+8iFZJRVcgaHR0cC9odHRwc++8iSoq57ud5LiNKirotbDjgIzlj5bmtojljp/lkK/liqggKyDlu7bml7bph43lj5HjgI0NCiAgICAgICAgICAgICAgICAvLyAgIOKAlOKAlCDph43lj5HnmoTmmK8gSW50ZW50IOaLt+i0ne+8jHJlc3VsdFRvIOS8muS4ou+8jEFwcC1MaW5rIOWFpeWPo+WPmOaIkOWwj+eql+OAgg0KICAgICAgICAgICAgICAgIGlmIChDcm9zc1pvb20uaXNXZWJMYXVuY2goaXQpKSB7DQogICAgICAgICAgICAgICAgICAgIFNMb2cuaSgiWFpvb206IOejgei0tOmAmumBk+i3s+i/h+e9kemhteaJi+aOpSAiICsgaXQuZGF0YVN0cmluZykNCiAgICAgICAgICAgICAgICAgICAgcmV0dXJuQHJ1bkNhdGNoaW5nDQogICAgICAgICAgICAgICAgfQ0KICAgICAgICAgICAgICAgIGlmIChDcm9zc1pvb20uYnVuZGxlWm9vbShwYXJhbS5hcmdzLCBvcHRzSWR4LCBpdCkpIHsNCiAgICAgICAgICAgICAgICAgICAgaWYgKCJjb20uYW5kcm9pZC5zeXN0ZW11aSIgPT0gY2FsbGVyKSB7DQogICAgICAgICAgICAgICAgICAgICAgICAvLyDnlKjmiLfopoHmsYINCiAgICAgICAgICAgICAgICAgICAgICAgIC8vIOWPr+WFs+aOieOAjOWFiOaUtumdouadv+OAjei/meWll+aLpuaIqu+8jOWbnuWIsOWOn+Wni+ihjOS4uu+8iGJ1bmRsZVpvb20g55u05o6l5pS+6KGM44CB56OB6LS06ZSa54K56L+H5rih5Yqo55S777yJDQogICAgICAgICAgICAgICAgICAgICAgICAvLyAyMDI2LTEyLTAy77ya6buY6K6k5pS55Li6ICoq5YWzKiog4oCU4oCUIOWunua1i+W8gOWQr+WQjiBTeXN0ZW1VSSDlj5HotbfnmoTlkK/liqgNCiAgICAgICAgICAgICAgICAgICAgICAgIC8vICAg77yI5oKs5rWu5qiq5bmF5LiL5ruR5bGV5byA562J5Y6f55Sf5Yqo5L2c77yJ5Lya6KKr5Y+W5raI5bm25bu25pe2IDMyMG1zIOmHjeWPke+8jA0KICAgICAgICAgICAgICAgICAgICAgICAgLy8gICDooajnjrDkuLrpga7nvanmnKvlsL7ljaHnmb3lsY/jgILpnIDopoHml6fooYzkuLrnmoTmnLrlmajlho3nva4gMeOAgg0KICAgICAgICAgICAgICAgICAgICAgICAgaWYgKENmZy5nZXRQcm9wKCJwZXJzaXN0Lm91cGFvLnpvb21faW50ZXJjZXB0IiwgIjAiKSA9PSAiMCIpIHJldHVybkBydW5DYXRjaGluZw0KICAgICAgICAgICAgICAgICAgICAgICAgLy8g5YGa5rOV77ya5YWI5pS26Z2i5p2/77yM5oum5L2P6L+Z5qyh56uL5Y2z5ZCv5Yqo77yM5bu25pe2IH4yODBtc++8iOmdouadv+aUtui1t+WKqOeUu+aXtumVv++8ieWQjuWGjeiHquW3seWQr+WKqO+8jA0KICAgICAgICAgICAgICAgICAgICAgICAgLy8g6L+Z5qC35bCx5LiN5Lya5Ye6546w44CM5bCP56qX5YWI5Ye65p2l44CB6Z2i5p2/5ZCO5pS244CN44CCDQogICAgICAgICAgICAgICAgICAgICAgICAvLyAyOTU077ya5pS26Z2i5p2/5pS56LWwKirluKbliqjnlLsqKumCo+adoe+8iHN5c3RlbV9zZXJ2ZXIg55qEIElTdGF0dXNCYXJTZXJ2aWNlIOWPquacieaXoOWKqOeUu+eahA0KICAgICAgICAgICAgICAgICAgICAgICAgLy8gICBjb2xsYXBzZVBhbmVsc++8jOW4pueUu+eahOaYryBTeXN0ZW1VSSDnmoQgT3BsdXNTZXBhcmF0ZVFTUGx1Z2luSW1wbC5jb2xsYXBzZVFTUGFuZWwg4oaSDQogICAgICAgICAgICAgICAgICAgICAgICAvLyAgIOW5v+aSrSBRU19DT0xMQVBTRSDorqnlroPljrvosIPvvInjgIINCiAgICAgICAgICAgICAgICAgICAgICAgIENyb3NzWm9vbS5jb2xsYXBzZVBhbmVsc0FuaW1hdGVkKCkNCiAgICAgICAgICAgICAgICAgICAgICAgIHZhbCBpbnRlbnRDb3B5ID0gYW5kcm9pZC5jb250ZW50LkludGVudChpdCkNCiAgICAgICAgICAgICAgICAgICAgICAgIHZhbCBiSWR4ID0gcnVuQ2F0Y2hpbmcgew0KICAgICAgICAgICAgICAgICAgICAgICAgICAgIHZhciBrID0gb3B0c0lkeA0KICAgICAgICAgICAgICAgICAgICAgICAgICAgIGlmIChrIDwgMCB8fCBrID49IHBhcmFtLmFyZ3Muc2l6ZSB8fCBwYXJhbS5hcmdzW2tdICFpcyBhbmRyb2lkLm9zLkJ1bmRsZSkNCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgayA9IHBhcmFtLmFyZ3MuaW5kZXhPZkZpcnN0IHsgYSAtPiBhIGlzIGFuZHJvaWQub3MuQnVuZGxlIH0NCiAgICAgICAgICAgICAgICAgICAgICAgICAgICBrDQogICAgICAgICAgICAgICAgICAgICAgICB9LmdldE9yRGVmYXVsdCgtMSkNCiAgICAgICAgICAgICAgICAgICAgICAgIHZhbCBvcHRzID0gaWYgKGJJZHggPj0gMCkgKHBhcmFtLmFyZ3NbYklkeF0gYXM/IGFuZHJvaWQub3MuQnVuZGxlKSBlbHNlIG51bGwNCiAgICAgICAgICAgICAgICAgICAgICAgIHZhbCB1aWQyID0gdWlkT2YocGFyYW0pDQogICAgICAgICAgICAgICAgICAgICAgICB2YWwgYXRtczIgPSBwYXJhbS50aGlzT2JqZWN0DQogICAgICAgICAgICAgICAgICAgICAgICBjYW5jZWwocGFyYW0pDQogICAgICAgICAgICAgICAgICAgICAgICBhbmRyb2lkLm9zLkhhbmRsZXIoYW5kcm9pZC5vcy5Mb29wZXIuZ2V0TWFpbkxvb3BlcigpKS5wb3N0RGVsYXllZCh7DQogICAgICAgICAgICAgICAgICAgICAgICAgICAgcnVuQ2F0Y2hpbmcgew0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB2YWwgb2sgPSBDcm9zc1pvb20uZmlyZShpbnRlbnRDb3B5LCB1aWQyLCBhdG1zMiwgIklkbGVUaWxlIikNCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgU0xvZy5pKCJYWm9vbTog6Z2i5p2/5pS26LW35ZCO5ZCv5YqoIHpvb20gb2s9IiArIG9rKQ0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBpZiAoIW9rICYmIG9wdHMgIT0gbnVsbCkgew0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgLy8g5YWc5bqV77ya55So5ZCM5LiA5Lu9IHpvb20g5Y+C5pWw6LWw5pmu6YCaIHN0YXJ0QWN0aXZpdHnvvIzliKvmiorov5nmrKHngrnlh7vlkJ7mjokNCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIHZhbCBjdHggPSBydW5DYXRjaGluZyB7IENyb3NzWm9vbS5zeXNDdHhPZihhdG1zMikgfS5nZXRPck51bGwoKQ0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgY3R4Py5zdGFydEFjdGl2aXR5KGludGVudENvcHksIG9wdHMpDQogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBTTG9nLmkoIlhab29tOiDlhZzlupUgc3RhcnRBY3Rpdml0eSDlt7LosIPnlKgiKQ0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB9DQogICAgICAgICAgICAgICAgICAgICAgICAgICAgfQ0KICAgICAgICAgICAgICAgICAgICAgICAgfSwgcnVuQ2F0Y2hpbmcgew0KICAgICAgICAgICAgICAgICAgICAgICAgICAgIC8vIOWPr+iwg+W7tuaXtu+8mumdouadv+aUtui1t+WKqOeUu+aSreWujOWGjeWHuuWwj+eql+OAgg0KICAgICAgICAgICAgICAgICAgICAgICAgICAgIC8vIDMzMzHvvJrlkIjlubbmqKHlvI/vvIhjYWxsZXI9c3lzdGVtdWnvvInmlLnnlKggYHpvb21fZGVsYXlfc3lzdWlg77yM6buY6K6kICoqMzIwbXMqKuOAgg0KICAgICAgICAgICAgICAgICAgICAgICAgICAgIC8vICAg5Y6f5p2lIDE2MC8xODBtcyDml7bvvIxST00g55qE5pS26LW35Yqo55S75omN5pKt5Yiw5LiA5Y2K77yM5bCP56qX5bCx5Y6L5LiK5p2l5LqG77yMDQogICAgICAgICAgICAgICAgICAgICAgICAgICAgLy8gICDnlKjmiLfkvZPmhJ/lsLHmmK/jgIzplb/mjInno4HotLTmsqHmnInliqjnlLvjgI3vvIjlkIzkuIDlj7DmnLrlmajkuIrmu5Ev6L+U5Zue5YWz6Zet5piv5pyJ5Yqo55S755qE77yJ44CCDQogICAgICAgICAgICAgICAgICAgICAgICAgICAgLy8gICDliIbnprvmqKHlvI/kuI3otbDov5nph4zvvIjlroPnmoTmlLbotbfnlLEgc21hcnRzaWRlYmFyIOiHquW3seWujOaIkO+8ie+8jOS4jeWPl+W9seWTjeOAgg0KICAgICAgICAgICAgICAgICAgICAgICAgICAgIChDZmcuZ2V0UHJvcCgicGVyc2lzdC5vdXBhby56b29tX2RlbGF5X3N5c3VpIiwgIjMyMCIpLnRvTG9uZ09yTnVsbCgpID86IDMyMEwpDQogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC5jb2VyY2VJbigwTCwgODAwTCkNCiAgICAgICAgICAgICAgICAgICAgICAgIH0uZ2V0T3JEZWZhdWx0KDMyMEwpKQ0KICAgICAgICAgICAgICAgICAgICAgICAgcmV0dXJuQHJ1bkNhdGNoaW5nDQogICAgICAgICAgICAgICAgICAgIH0NCiAgICAgICAgICAgICAgICAgICAgcmV0dXJuQHJ1bkNhdGNoaW5nDQogICAgICAgICAgICAgICAgfQ0KICAgICAgICAgICAgfQ0KDQogICAgICAgICAgICAvLyDmjqfliLbkuK3lv4Mv6YCa55+l6Z2i5p2/5Y+R6LW355qE77ya5YWI5oqK6Z2i5p2/5pS26LW35p2l77yM5ZCm5YiZ5Lya44CM5bCP56qX5YWI5Ye6546w44CB6Z2i5p2/5ZCO5pS244CNDQogICAgICAgICAgICAvLyAgIDI5NTTvvJrlkIzmoLfotbDluKbliqjnlLvpgqPmnaENCiAgICAgICAgICAgIGlmICgiY29tLmFuZHJvaWQuc3lzdGVtdWkiID09IGNhbGxlcikgQ3Jvc3Nab29tLmNvbGxhcHNlUGFuZWxzQW5pbWF0ZWQoKQ0KICAgICAgICAgICAgaWYgKENyb3NzWm9vbS5maXJlKGl0LCB1aWRPZihwYXJhbSksIHBhcmFtLnRoaXNPYmplY3QsICJJZGxlIikpIHsNCiAgICAgICAgICAgICAgICAvLyDlt7LkuqTnu5nlsI/nqpfvvJrlj5bmtojljp/osIPnlKjlubbov5Tlm57miJDlip/nu5PmnpzvvIzpgb/lhY3lvIDkuKTmrKENCiAgICAgICAgICAgICAgICBjYW5jZWwocGFyYW0pDQogICAgICAgICAgICB9DQogICAgICAgICAgICAvLyDlpLHotKUg4oaSIOS7gOS5iOmDveS4jeWBmu+8jOWOn+aWueazleeFp+W4uOaJp+ihjO+8iOWFqOWxj+aJk+W8gO+8ie+8jOe7neS4jeS4ouivt+axgg0KICAgICAgICB9DQogICAgfQ0KDQogICAgLyoqDQogICAgICog56e76Zmk5bqU55So5ZCv5Yqo6YGu572p77ya5oqK6L+Z5qyh5ZCv5Yqo55qEIEFjdGl2aXR5T3B0aW9ucyBCdW5kbGUg6YeMDQogICAgICogYGFuZHJvaWQuYWN0aXZpdHkuc3BsYXNoU2NyZWVuU3R5bGVgIOWGmeaIkCAw77yIU1BMQVNIX1NDUkVFTl9TVFlMRV9FTVBUWe+8ieOAgg0KICAgICAqDQogICAgICog5Y+q5Yqo6L+Z5LiA5Liq6ZSu77yM5LiN5Yqo5ZCv5Yqo5Y+C5pWwL0ludGVudC90YXNrIOaooeW8j++8jOWksei0peS5n+S4jeW9seWTjeWQr+WKqOacrOi6q+OAgg0KICAgICAqIGJPcHRpb25zIOWPguaVsOS4uiBudWxsIOaXtuihpeS4gOS4quepuiBCdW5kbGUg5YaN5YaZ77yI562J5Lu35LqOIEFjdGl2aXR5T3B0aW9ucy5tYWtlQmFzaWMoKe+8ieOAgg0KICAgICAqLw0KICAgIHByaXZhdGUgZnVuIG5vU3BsYXNoKHBhcmFtOiBYTVApIHsNCiAgICAgICAgcnVuQ2F0Y2hpbmcgew0KICAgICAgICAgICAgdmFyIGlkeCA9IG9wdHNJZHgNCiAgICAgICAgICAgIGlmIChpZHggPCAwIHx8IGlkeCA+PSBwYXJhbS5hcmdzLnNpemUpIHsNCiAgICAgICAgICAgICAgICBpZHggPSBwYXJhbS5hcmdzLmluZGV4T2ZGaXJzdCB7IGl0IGlzIGFuZHJvaWQub3MuQnVuZGxlIH0NCiAgICAgICAgICAgIH0NCiAgICAgICAgICAgIGlmIChpZHggPCAwKSB7DQogICAgICAgICAgICAgICAgLy8g6YOo5YiG6YeN6L2977yI5aaCIHN0YXJ0QWN0aXZpdHlGcm9tUmVjZW50c++8ieayoeaciSBiT3B0aW9ucyDlvaLlj4LvvIzot7Pov4cNCiAgICAgICAgICAgICAgICByZXR1cm5AcnVuQ2F0Y2hpbmcNCiAgICAgICAgICAgIH0NCiAgICAgICAgICAgIHZhbCBiID0gKHBhcmFtLmFyZ3MuZ2V0T3JOdWxsKGlkeCkgYXM/IGFuZHJvaWQub3MuQnVuZGxlKQ0KICAgICAgICAgICAgICAgID86IGFuZHJvaWQub3MuQnVuZGxlKCkuYWxzbyB7IHBhcmFtLmFyZ3NbaWR4XSA9IGl0IH0NCiAgICAgICAgICAgIGlmICghYi5jb250YWluc0tleShLX1NQTEFTSF9TVFlMRSkpIGIucHV0SW50KEtfU1BMQVNIX1NUWUxFLCAwKQ0KICAgICAgICAgICAgLy8g6ZmQ5rWB5pel5b+X77ya5byA5YWz5byA552A5pe25q+PIDJzIOacgOWkmuS4gOadoe+8jOaWueS+v+ehruiupOehruWunueUn+aViA0KICAgICAgICAgICAgU0xvZy5yKCJOU3BsYXNoIiwgIk5TcGxhc2g6IOW3sue9riBzcGxhc2hTY3JlZW5TdHlsZT0wIGlkeD0kaWR4IiwgMjAwMEwpDQogICAgICAgIH0NCiAgICB9DQoNCiAgICAvKiogY2FsbGluZ1BhY2thZ2XvvJrkvJjlhYjnlKggaW5zdGFsbCDml7bnrpflpb3nmoTkuIvmoIfvvIzpgIDljJbml7bmiavlrp7lj4Lph4znrKzkuIDkuKrjgIzlg4/ljIXlkI3jgI3nmoQgU3RyaW5nICovDQogICAgcHJpdmF0ZSBmdW4gY2FsbGVyT2YocGFyYW06IFhNUCk6IFN0cmluZz8gew0KICAgICAgICBpZiAoY2FsbGVySWR4ID49IDApIHsNCiAgICAgICAgICAgIChwYXJhbS5hcmdzLmdldE9yTnVsbChjYWxsZXJJZHgpIGFzPyBTdHJpbmcpPy5sZXQgeyByZXR1cm4gaXQgfQ0KICAgICAgICB9DQogICAgICAgIGZvciAoYSBpbiBwYXJhbS5hcmdzKSB7DQogICAgICAgICAgICBpZiAoYSBpcyBTdHJpbmcgJiYgYS5jb250YWlucygnLicpICYmICFhLnN0YXJ0c1dpdGgoIi4iKSkgcmV0dXJuIGENCiAgICAgICAgfQ0KICAgICAgICByZXR1cm4gbnVsbA0KICAgIH0NCg0KICAgIC8qKiB1c2VySWTvvJrliIbouqvlupTnlKjlv4XpobvnlKjlr7nnlKjmiLfvvIzlkKbliJkgc3RhcnRab29tV2luZG93IOaJvuS4jeWIsOW6lOeUqCAqLw0KICAgIHByaXZhdGUgZnVuIHVpZE9mKHBhcmFtOiBYTVApOiBJbnQgew0KICAgICAgICBpZiAodXNlcklkeCA8IDApIHJldHVybiAwDQogICAgICAgIHJldHVybiAocGFyYW0uYXJncy5nZXRPck51bGwodXNlcklkeCkgYXM/IEludCkgPzogMA0KICAgIH0NCg0KICAgIC8qKiDmmK/lkKbluKbov5Tlm57nu5PmnpzvvIhyZXN1bHRUbyDpnZ7nqbogPSBzdGFydEFjdGl2aXR5Rm9yUmVzdWx077yJICovDQogICAgcHJpdmF0ZSBmdW4gaGFzUmVzdWx0KHBhcmFtOiBYTVApOiBCb29sZWFuIHsNCiAgICAgICAgaWYgKHJlc3VsdElkeCA8IDApIHJldHVybiBmYWxzZQ0KICAgICAgICByZXR1cm4gcGFyYW0uYXJncy5nZXRPck51bGwocmVzdWx0SWR4KSAhPSBudWxsDQogICAgfQ0KDQogICAgLyoqDQogICAgICog5Y+WIENvbnRleHQg55So5LqO6Kej5p6Q6ZqQ5byPIEludGVudOOAgg0KICAgICAqIOS8mOWFiCBBVE1TIOiHquW3seeahCBgbUNvbnRleHRg77yI5ZCM5ZyoIHN5c3RlbV9zZXJ2ZXLvvIzpm7bot6jov5vnqIvvvInvvIzpgIAgW0NmZy5zeXNDb250ZXh0XeOAgg0KICAgICAqLw0KICAgIHByaXZhdGUgZnVuIGN0eE9mKHBhcmFtOiBYTVApOiBhbmRyb2lkLmNvbnRlbnQuQ29udGV4dD8gew0KICAgICAgICAoUnQuZ2V0KHBhcmFtLnRoaXNPYmplY3QsICJtQ29udGV4dCIpIGFzPyBhbmRyb2lkLmNvbnRlbnQuQ29udGV4dCk/LmxldCB7IHJldHVybiBpdCB9DQogICAgICAgIHJldHVybiBydW5DYXRjaGluZyB7IENmZy5zeXNDb250ZXh0KCkgfS5nZXRPck51bGwoKQ0KICAgIH0NCg0KICAgIC8qKiDlj5YgSW50ZW5077ya5LyY5YWI55So5bey55+l5LiL5qCH77yM6YCA5YyW5pe25YaN5omr5a6e5Y+CICovDQogICAgcHJpdmF0ZSBmdW4gcGljayhwYXJhbTogWE1QKTogYW5kcm9pZC5jb250ZW50LkludGVudD8gew0KICAgICAgICBpZiAoaW50ZW50SWR4ID49IDApIHsNCiAgICAgICAgICAgIChwYXJhbS5hcmdzLmdldE9yTnVsbChpbnRlbnRJZHgpIGFzPyBhbmRyb2lkLmNvbnRlbnQuSW50ZW50KT8ubGV0IHsgcmV0dXJuIGl0IH0NCiAgICAgICAgfQ0KICAgICAgICBmb3IgKGEgaW4gcGFyYW0uYXJncykgaWYgKGEgaXMgYW5kcm9pZC5jb250ZW50LkludGVudCkgcmV0dXJuIGENCiAgICAgICAgdmFsIHNlbGYgPSBwYXJhbS50aGlzT2JqZWN0ID86IHJldHVybiBudWxsDQogICAgICAgIChSdC5nZXQoc2VsZiwgIm1JbnRlbnQiKSBhcz8gYW5kcm9pZC5jb250ZW50LkludGVudCk/LmxldCB7IHJldHVybiBpdCB9DQogICAgICAgIFJ0LmdldChzZWxmLCAibVJlcXVlc3QiKT8ubGV0IHsNCiAgICAgICAgICAgIChSdC5nZXQoaXQsICJpbnRlbnQiKSBhcz8gYW5kcm9pZC5jb250ZW50LkludGVudCk/LmxldCB7IHIgLT4gcmV0dXJuIHIgfQ0KICAgICAgICB9DQogICAgICAgIFJ0LmdldChzZWxmLCAibVN0YXJ0QWN0aXZpdHkiKT8ubGV0IHsNCiAgICAgICAgICAgIChSdC5nZXQoaXQsICJpbnRlbnQiKSBhcz8gYW5kcm9pZC5jb250ZW50LkludGVudCk/LmxldCB7IHIgLT4gcmV0dXJuIHIgfQ0KICAgICAgICB9DQogICAgICAgIHJldHVybiBudWxsDQogICAgfQ0KDQogICAgcHJpdmF0ZSBjb21wYW5pb24gb2JqZWN0IHsNCiAgICAgICAgLyoqIGZyYW1ld29yayDnmoQgQGhpZGUg6ZSu5ZCN77yaQWN0aXZpdHlPcHRpb25zLnNldFNwbGFzaFNjcmVlblN0eWxlIOWGmeeahOWwseaYr+WugyAqLw0KICAgICAgICBjb25zdCB2YWwgS19TUExBU0hfU1RZTEUgPSAiYW5kcm9pZC5hY3Rpdml0eS5zcGxhc2hTY3JlZW5TdHlsZSINCiAgICB9fQ0K
+package com.oupao.wiz
+
+/**
+ * 名称：HookIdle —— startActivity 拦截回调（闲鱼链接定向 + 应用间跳转小窗）
+ *
+ * 进程/调用方：system_server（挂在 ActivityStarter/ActivityTaskManager 的 startActivity 上）
+ * 关键点：Intent/caller/resultTo/user 都按形参下标取（-1 表示运行时扫描实参）；
+ *         只有确定能接管时才 returnEarly，任何失败都必须放行原启动；
+ *         带 resultTo 的启动不能随意取消（结果回调会丢失）。
+ *
+ * 三件事按顺序做：
+ * 1. `tb.cn` 短链首次见 → 取消原跳转，由 [Idle] 后台解析真实地址后自己发起；
+ * 2. 闲鱼域名 → 改包名（[Idle.retarget]），即时生效；
+ * 3. 应用间跳转 → 调 `startZoomWindow` 让小窗启动（[CrossZoom.fire]），
+ *    成功后**取消原跳转**，避免同一个 Intent 开两次。
+ *
+ * 全程包在 try 里：这里挂在 system_server 的 startActivity 上，
+ * 绝不能因为自己让任何 App 打不开页面。
+ */
+class HookIdle(
+    /** Intent 在形参里的下标；<0 表示运行时再扫实参 */
+    private val intentIdx: Int = -1,
+    /** bOptions 在形参里的下标；仅用于诊断/回退方案 */
+    private val optsIdx: Int = -1,
+    /** callingPackage 在形参里的下标；<0 表示运行时退化 */
+    private val callerIdx: Int = -1,
+    /** userId 在形参里的下标（分身要用对用户） */
+    private val userIdx: Int = -1,
+    /** resultTo(IBinder) 在形参里的下标；非空表示 startActivityForResult */
+    private val resultIdx: Int = -1,
+    /** 被钩方法的返回类型（startActivityAndWait 返回 WaitResult，取消时不能塞 0） */
+    private val retType: Class<*>? = null
+) : XMH() {
+
+    /**
+     * 取消原启动并按方法的**真实返回类型**给结果。
+     * 普通 startActivity 返回 int → 0（START_SUCCESS）；void → null；
+     * `startActivityAndWait` 返回 `ActivityManager.WaitResult` → 必须造同类型对象，
+     * 否则等结果的调用方（am/Instrumentation）会 ClassCastException。
+     */
+    private fun cancel(param: XMP) {
+        val rt = retType
+        param.result = when {
+            rt == null || rt == Integer.TYPE -> 0
+            rt == java.lang.Void.TYPE -> null
+            else -> runCatching {
+                rt.getDeclaredConstructor().also { it.isAccessible = true }.newInstance()
+            }.getOrNull() ?: 0
+        }
+        param.returnEarly = true
+    }
+
+    override fun beforeHookedMethod(param: XMP) {
+        runCatching {
+            val it = pick(param) ?: return@runCatching
+            // ── 移除应用启动遮罩（FlymeUI 页的开关）──
+            // 只改 ActivityOptions 里的 splashScreenStyle，不动启动本身。
+            if (Cfg.noSplash()) noSplash(param)
+            if (Idle.takeOverShortClick(it, param.args)) {
+                cancel(param)
+                return@runCatching
+            }
+            Idle.retarget(it)
+
+            // ── 应用间跳转 → 小窗 ──
+            val caller = callerOf(param)
+            // 目标：显式 component/package 直接取；隐式 Intent（点链接的常见形态）
+            // 需要让 PackageManager 解析出真正会落到的包，否则判据一律放弃。
+            val target = CrossZoom.targetPkg(it) ?: CrossZoom.resolveTarget(ctxOf(param), it)
+            // ★ 2978：这一层拿得到真实 caller。
+            //   「选择器发起的启动」= 用户刚选完分身/应用 → 给注入层一个一次性信号，
+            //   让它对这一跳做小窗注入（选择器本身已经弹完了）。
+            //   用户**取消**选择器时根本不会有这一跳 → 不会误置位。
+            if (CrossZoom.isChooserCaller(caller) && !target.isNullOrEmpty()) {
+                CrossZoom.noteChooserPick(target)
+                // 2980：选完了 → 把「刚弹过选择器」标记清掉，让这一跳能被注入
+                CrossZoom.clearChooserLaunch()
+            }
+            // 2979：这一跳就是选择器本身 → 全局置位，后面几层一律不接管
+            // 2983：SystemUI（NotifFly）注入的小窗不经过我们的 fire，
+            //   这里看到「已带小窗参数」就补一次 arm，否则 FlexFix 会把它挡成全屏。
+            if (runCatching { it.getIntExtra("extra_window_mode", 0) == 100 }.getOrDefault(false)) {
+                CrossZoom.armZoomSupport()
+            }
+            if (CrossZoom.isChooserHop(it, target)) {
+                CrossZoom.noteChooserLaunch()
+                // ★ 2981：彩蛋在这里 —— ColorOS 会给分享选择器带上
+                //   `oplus.intent.extra.allow_flexible_share=true`，系统自己就把选择器开成了小窗（
+                //   不是我们注入的！所以光挡注入没用）。把它摘掉即可。
+                val hadFlex = runCatching { it.hasExtra("oplus.intent.extra.allow_flexible_share") }
+                    .getOrDefault(false)
+                if (hadFlex) runCatching { it.removeExtra("oplus.intent.extra.allow_flexible_share") }
+                val flexibleShare = hadFlex
+                SLog.r(
+                    "XZoom",
+                    "XZoom: 选择器一律全屏(已摘 allow_flexible_share) stripped=" + flexibleShare +
+                        " caller=" + caller + " -> " + target,
+                    600L
+                )
+            }
+            val take = CrossZoom.shouldTake(it, caller, target, hasResult(param))
+            CrossZoom.diagRes("Idle", caller, target, hasResult(param), param.args, resultIdx)
+            if (CrossZoom.diagOn()) {
+                if (target != null) {
+                    SLog.r(
+                        "XZdiag",
+                        "XZdiag: $caller -> $target take=$take res=${hasResult(param)}" +
+                            " u=${uidOf(param)} comp=${it.component} optsIdx=$optsIdx" +
+                            " act=${it.action} switch=${Cfg.crossZoom()}",
+                        800L
+                    )
+                } else if (!caller.isNullOrEmpty()) {
+                    SLog.r(
+                        "XZmiss",
+                        "XZmiss: $caller -> ? act=${it.action} comp=${it.component}" +
+                            " dat=${it.dataString} flags=${Integer.toHexString(it.flags)}",
+                        2000L
+                    )
+                }
+            }
+            // QQ 分享：注入对 JumpActivity 不生效（QQ 会再起全屏 task），直接走 startZoomWindow。
+            // 有分身时第一跳先让选择器弹（take=false/clone），选完后 caller=multiapp 再走这里。
+            // 这条在 take 判定之前，必须自己看「分享至应用」开关，否则关了分享也照开小窗。
+            val qqShare = CrossZoom.isQqShare(it, target)
+            val fromMulti = caller == "com.oplus.multiapp" || caller == "com.coloros.multiapp"
+            if (qqShare && Cfg.lightShare() && (fromMulti || !CrossZoom.hasClone(target))) {
+                val ok = CrossZoom.fire(it, uidOf(param), param.thisObject, "QqShare")
+                SLog.r(
+                    "XZoom",
+                    "XZoom: QQ分享 → 取消原启动走小窗 ok=" + ok + " " + caller + " -> " + target,
+                    800L,
+                )
+                if (ok) {
+                    cancel(param)
+                    return@runCatching
+                }
+            }
+            if (!take) return@runCatching
+
+            // SDK 分享（QQ/微信）：带 resultTo，不能取消；
+            // 交给 ActivityStarter 层的 HookStarter 深注入（保留结果，比这里补 Bundle 可靠）。
+            if (CrossZoom.isSdkShare(it, target)) {
+                SLog.r(
+                    "XZinj",
+                    "XZinj: SDK 分享 + resultTo → 放行交给 inject " + caller + " -> " + target,
+                    800L,
+                )
+                return@runCatching
+            }
+
+            // 2906：**带 resultTo（startActivityForResult）的启动不能取消**。
+            //   实测：QQ 下载 apk →「其他应用打开」→ MT管理器 →「定位所在位置」
+            //   这一下是 `com.tencent.mobileqq -> bin.mt.plus act=VIEW res=true`，
+            //   我们原来在这里 `CrossZoom.fire()` 成功 → 取消原启动 → 结果回调没人收 →
+            //   MT管理器永远等不到结果 → 点了没反应（既不小窗也不全屏）。
+            //   → 改成「补 zoom 参数 + 放行」：回调还在，窗口仍按小窗起。
+            //   ★ 4057：浏览器目标的网页启动例外 —— 官方分享器/文字菜单「打开」就是
+            //   android.ext.services → mark.via.Trampoline（VIEW https + resultTo），
+            //   它不是 App-Link 手接，用户要的是小窗；这里放行会把它全屏。
+            if (hasResult(param) && CrossZoom.isWebLaunch(it) &&
+                !CrossZoom.isBrowserPkg(target)
+            ) {
+                // 2946：网页/App-Link 式的 for-result 启动（如 Gemini 入口）不小窗
+                SLog.r("XZinj", "XZinj: resultTo + 网页 → 直接放行 " + caller + " -> " + target, 800L)
+                return@runCatching
+            }
+            val textSearch = CrossZoom.isTextSearchTarget(it, target)
+            // ★ 4057：PROCESS_TEXT 的其他选项（地图/AI/便签/翻译）也直接 fire 小窗。
+            //   实测 bundleZoom 对 BaiduMap/DeepSeek 这类目标不生效（wrote=true 仍全屏），
+            //   而文字菜单的结果回调没人用；和 textSearch 一样取消原启动、走 startZoomWindow。
+            val textOp = CrossZoom.isTextIntent(it)
+            if (textSearch) {
+                SLog.r(
+                    "XZoom",
+                    "XZoom: 文本搜索 + resultTo → 取消原启动走小窗 " + caller + " -> " + target,
+                    800L,
+                )
+            } else if (textOp && hasResult(param)) {
+                SLog.r(
+                    "XZoom",
+                    "XZoom: 文本操作 + resultTo → 取消原启动走小窗 " + caller + " -> " + target,
+                    800L,
+                )
+            }
+            if (hasResult(param) && !textSearch && !textOp) {
+                // 2937（用户：微信→消息通知小窗，但要按两次返回）：
+                //   目标是**系统设置页**时，这个 resultTo 根本没人用，
+                //   但「补参数放行」会让原启动照常发生（全屏设置页），
+                //   同时后面 HookXzPath/HookStarter 又 fire 了一个小窗 → **两次启动**，
+                //   所以要先关小窗、再关那个全屏 Activity，表现就是「要按两次返回」。
+                //   → 设置类目标：直接 fire（取消原启动），只开一个窗口。
+                if (CrossZoom.isSettingsTarget(target)) {
+                    // 2938（用户：还是要返回两次）：
+                    //   不能在这里 fire + 取消 —— 取消一个 startActivityForResult 会让微信自己那个
+                    //   等结果的 PermissionActivity 一直挂着，关掉小窗后它顶在上面 → 点不了微信。
+                    //   改成：放行原启动（不取消，结果照常回去），
+                    //   zoom 参数交给 ActivityStarter 层的 HookStarter.inject 去写（和磁贴同一条路）。
+                    SLog.r(
+                        "XZoom",
+                        "XZoom: 设置页 + resultTo → 放行交给 inject " + caller + " -> " + target,
+                        800L,
+                    )
+                    return@runCatching
+                }
+                val wrote = CrossZoom.bundleZoom(param.args, optsIdx, it)
+                SLog.r(
+                    "XZoom",
+                    "XZoom: \u5e26 resultTo \u2192 \u8865\u53c2\u6570\u653e\u884c wrote=" + wrote +
+                        " " + caller + " -> " + target + " act=" + it.action,
+                    800L,
+                )
+                return@runCatching
+            }
+
+            // ★ 控制中心磁贴 / 通知设置按钮（SystemUI 发起）：直接给这次启动的 ActivityOptions
+            //   写 zoom 键，让系统自己按小窗启动 —— 与 NotifFly 在 SystemUI 里的做法一致，
+            //   不取消原启动、不重建 task。自测通道（shell）允许时也走这条，方便 adb 验收。
+            if ("com.android.systemui" == caller || "com.android.shell" == caller) {
+                // ★ 2026-12-02：只有「磁贴/控制中心」来源才走这条。
+                //   通知横幅的下滑展开是系统原生手势（不是一次 startActivity 点击），
+                //   对它注入 windowingMode/剥转场会让遮罩末尾卡白屏 —— 直接放行原生。
+                if ("com.android.systemui" == caller &&
+                    !it.getBooleanExtra("start_from_systemui_qs", false) &&
+                    !CrossZoom.isTileLaunch(it)
+                ) {
+                    return@runCatching
+                }
+                // 2969：网页手接（VIEW http/https）**绝不**走「取消原启动 + 延时重发」
+                //   —— 重发的是 Intent 拷贝，resultTo 会丢，App-Link 入口变成小窗。
+                if (CrossZoom.isWebLaunch(it)) {
+                    SLog.i("XZoom: 磁贴通道跳过网页手接 " + it.dataString)
+                    return@runCatching
+                }
+                if (CrossZoom.bundleZoom(param.args, optsIdx, it)) {
+                    if ("com.android.systemui" == caller) {
+                        // 用户要求
+                        // 可关掉「先收面板」这套拦截，回到原始行为（bundleZoom 直接放行、磁贴锚点过渡动画）
+                        // 2026-12-02：默认改为 **关** —— 实测开启后 SystemUI 发起的启动
+                        //   （悬浮横幅下滑展开等原生动作）会被取消并延时 320ms 重发，
+                        //   表现为遮罩末尾卡白屏。需要旧行为的机器再置 1。
+                        if (Cfg.getProp("persist.oupao.zoom_intercept", "0") == "0") return@runCatching
+                        // 做法：先收面板，拦住这次立即启动，延时 ~280ms（面板收起动画时长）后再自己启动，
+                        // 这样就不会出现「小窗先出来、面板后收」。
+                        // 2954：收面板改走**带动画**那条（system_server 的 IStatusBarService 只有无动画的
+                        //   collapsePanels，带画的是 SystemUI 的 OplusSeparateQSPluginImpl.collapseQSPanel →
+                        //   广播 QS_COLLAPSE 让它去调）。
+                        CrossZoom.collapsePanelsAnimated()
+                        val intentCopy = android.content.Intent(it)
+                        val bIdx = runCatching {
+                            var k = optsIdx
+                            if (k < 0 || k >= param.args.size || param.args[k] !is android.os.Bundle)
+                                k = param.args.indexOfFirst { a -> a is android.os.Bundle }
+                            k
+                        }.getOrDefault(-1)
+                        val opts = if (bIdx >= 0) (param.args[bIdx] as? android.os.Bundle) else null
+                        val uid2 = uidOf(param)
+                        val atms2 = param.thisObject
+                        cancel(param)
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            runCatching {
+                                val ok = CrossZoom.fire(intentCopy, uid2, atms2, "IdleTile")
+                                SLog.i("XZoom: 面板收起后启动 zoom ok=" + ok)
+                                if (!ok && opts != null) {
+                                    // 兜底：用同一份 zoom 参数走普通 startActivity，别把这次点击吞掉
+                                    val ctx = runCatching { CrossZoom.sysCtxOf(atms2) }.getOrNull()
+                                    ctx?.startActivity(intentCopy, opts)
+                                    SLog.i("XZoom: 兜底 startActivity 已调用")
+                                }
+                            }
+                        }, runCatching {
+                            // 可调延时：面板收起动画播完再出小窗。
+                            // 3331：合并模式（caller=systemui）改用 `zoom_delay_sysui`，默认 **320ms**。
+                            //   原来 160/180ms 时，ROM 的收起动画才播到一半，小窗就压上来了，
+                            //   用户体感就是「长按磁贴没有动画」（同一台机器上滑/返回关闭是有动画的）。
+                            //   分离模式不走这里（它的收起由 smartsidebar 自己完成），不受影响。
+                            (Cfg.getProp("persist.oupao.zoom_delay_sysui", "320").toLongOrNull() ?: 320L)
+                                .coerceIn(0L, 800L)
+                        }.getOrDefault(320L))
+                        return@runCatching
+                    }
+                    return@runCatching
+                }
+            }
+
+            // 控制中心/通知面板发起的：先把面板收起来，否则会「小窗先出现、面板后收」
+            //   2954：同样走带动画那条
+            if ("com.android.systemui" == caller) CrossZoom.collapsePanelsAnimated()
+            if (CrossZoom.fire(it, uidOf(param), param.thisObject, "Idle")) {
+                // 已交给小窗：取消原调用并返回成功结果，避免开两次
+                cancel(param)
+            }
+            // 失败 → 什么都不做，原方法照常执行（全屏打开），绝不丢请求
+        }
+    }
+
+    /**
+     * 移除应用启动遮罩：把这次启动的 ActivityOptions Bundle 里
+     * `android.activity.splashScreenStyle` 写成 0（SPLASH_SCREEN_STYLE_EMPTY）。
+     *
+     * 只动这一个键，不动启动参数/Intent/task 模式，失败也不影响启动本身。
+     * bOptions 参数为 null 时补一个空 Bundle 再写（等价于 ActivityOptions.makeBasic()）。
+     */
+    private fun noSplash(param: XMP) {
+        runCatching {
+            var idx = optsIdx
+            if (idx < 0 || idx >= param.args.size) {
+                idx = param.args.indexOfFirst { it is android.os.Bundle }
+            }
+            if (idx < 0) {
+                // 部分重载（如 startActivityFromRecents）没有 bOptions 形参，跳过
+                return@runCatching
+            }
+            val b = (param.args.getOrNull(idx) as? android.os.Bundle)
+                ?: android.os.Bundle().also { param.args[idx] = it }
+            if (!b.containsKey(K_SPLASH_STYLE)) b.putInt(K_SPLASH_STYLE, 0)
+            // 限流日志：开关开着时每 2s 最多一条，方便确认确实生效
+            SLog.r("NSplash", "NSplash: 已置 splashScreenStyle=0 idx=$idx", 2000L)
+        }
+    }
+
+    /** callingPackage：优先用 install 时算好的下标，退化时扫实参里第一个「像包名」的 String */
+    private fun callerOf(param: XMP): String? {
+        if (callerIdx >= 0) {
+            (param.args.getOrNull(callerIdx) as? String)?.let { return it }
+        }
+        for (a in param.args) {
+            if (a is String && a.contains('.') && !a.startsWith(".")) return a
+        }
+        return null
+    }
+
+    /** userId：分身应用必须用对用户，否则 startZoomWindow 找不到应用 */
+    private fun uidOf(param: XMP): Int {
+        if (userIdx < 0) return 0
+        return (param.args.getOrNull(userIdx) as? Int) ?: 0
+    }
+
+    /** 是否带返回结果（resultTo 非空 = startActivityForResult） */
+    private fun hasResult(param: XMP): Boolean {
+        if (resultIdx < 0) return false
+        return param.args.getOrNull(resultIdx) != null
+    }
+
+    /**
+     * 取 Context 用于解析隐式 Intent。
+     * 优先 ATMS 自己的 `mContext`（同在 system_server，零跨进程），退 [Cfg.sysContext]。
+     */
+    private fun ctxOf(param: XMP): android.content.Context? {
+        (Rt.get(param.thisObject, "mContext") as? android.content.Context)?.let { return it }
+        return runCatching { Cfg.sysContext() }.getOrNull()
+    }
+
+    /** 取 Intent：优先用已知下标，退化时再扫实参 */
+    private fun pick(param: XMP): android.content.Intent? {
+        if (intentIdx >= 0) {
+            (param.args.getOrNull(intentIdx) as? android.content.Intent)?.let { return it }
+        }
+        for (a in param.args) if (a is android.content.Intent) return a
+        val self = param.thisObject ?: return null
+        (Rt.get(self, "mIntent") as? android.content.Intent)?.let { return it }
+        Rt.get(self, "mRequest")?.let {
+            (Rt.get(it, "intent") as? android.content.Intent)?.let { r -> return r }
+        }
+        Rt.get(self, "mStartActivity")?.let {
+            (Rt.get(it, "intent") as? android.content.Intent)?.let { r -> return r }
+        }
+        return null
+    }
+
+    private companion object {
+        /** framework 的 @hide 键名：ActivityOptions.setSplashScreenStyle 写的就是它 */
+        const val K_SPLASH_STYLE = "android.activity.splashScreenStyle"
+    }}

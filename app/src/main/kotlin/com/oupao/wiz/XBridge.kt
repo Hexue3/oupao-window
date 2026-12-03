@@ -1,1 +1,193 @@
-cGFja2FnZSBjb20ub3VwYW8ud2l6DQoNCmltcG9ydCBpby5naXRodWIubGlieHBvc2VkLmFwaS5YcG9zZWRJbnRlcmZhY2UNCmltcG9ydCBqYXZhLmxhbmcucmVmbGVjdC5FeGVjdXRhYmxlDQppbXBvcnQgamF2YS5sYW5nLnJlZmxlY3QuTWVtYmVyDQppbXBvcnQgamF2YS5sYW5nLnJlZmxlY3QuTWV0aG9kDQoNCi8qKg0KICog5ZCN56ew77yaWEJyaWRnZSDigJTigJQgaG9vayDmoYbmnrbpgILphY3lsYLvvIjmi6bmiKrlmajpk74g4oaSIGJlZm9yZS9hZnRlciDkuKTpmLbmrrXvvIkNCiAqDQogKiDov5vnqIsv6LCD55So5pa577ya5omA5pyJ6KKrIGhvb2sg55qE6L+b56iL77yIWEluaXQg5Zyo5Zue6LCD6YeMIGF0dGFjaCDlkI7vvIzlhajlsYDlhbHnlKjvvIkNCiAqIOWFs+mUrueCue+8muaKiuahhuaetueahCBDaGFpbi5pbnRlcmNlcHQg5qih5Z6L5YyF5oiQIFhNSC5iZWZvcmVIb29rZWRNZXRob2QgLyBhZnRlckhvb2tlZE1ldGhvZO+8jA0KICogICAgICAgICDorqnlhbbkvZnkuIrnmb7kuKrlm57osIPnsbvkv53mjIHnroDljZXlhpnms5XvvJtiZWZvcmUg5oqb5byC5bi45pe25LuN6KaB5omn6KGM5Y6f5pa55rOV77yMDQogKiAgICAgICAgIHByb2NlZWQg55qE5byC5bi45b+F6aG75Y6f5qC35oqb5Zue77yI5ZCe5oiQIG51bGwg5Lya6K6pIHN5c3RlbV9zZXJ2ZXIg54q25oCB5LiN5LiA6Ie077yJ77ybDQogKiAgICAgICAgIOWfuuacrOexu+Wei+i/lOWbnuWAvOWcqCBudWxsIOaXtue7mem7mOiupOWAvO+8jOWQpuWImeahhuaetuS+p+S8miBOUEXjgIINCiAqLw0Kb2JqZWN0IFhCcmlkZ2Ugew0KDQogICAgLyoqDQogICAgICog55SxIFhJbml0IOWcqCBvbk1vZHVsZUxvYWRlZCAvIG9uUGFja2FnZUxvYWRlZCDnrYnlm57osIPph4zms6jlhaXjgIINCiAgICAgKg0KICAgICAqIOWOn+WunueOsOaYr+WFrOW8gOmdmeaAgeWtl+aute+8jOS+myBIb29rcy9EaWFnIOetieebtOaOpeivu+WPlu+8jOaJgOS7pei/memHjOS5n+W/hemhu+aYr+WFrOW8gOWtl+autQ0KICAgICAqIOiAjOS4jeaYr+engeaciSBzZXR0ZXLjgIINCiAgICAgKi8NCiAgICBAVm9sYXRpbGUNCiAgICBASnZtRmllbGQNCiAgICB2YXIgeHA6IFhwb3NlZEludGVyZmFjZT8gPSBudWxsDQoNCiAgICAvKiog5bey5rOo5YaMIGhvb2sg6K6h5pWw77yI6K+K5pat55So77yJICovDQogICAgQEp2bVN0YXRpYw0KICAgIHZhciBob29rQ291bnQgPSAwDQogICAgICAgIHByaXZhdGUgc2V0DQoNCiAgICBASnZtU3RhdGljDQogICAgZnVuIGF0dGFjaChpZmFjZTogWHBvc2VkSW50ZXJmYWNlKSB7DQogICAgICAgIHhwID0gaWZhY2UNCiAgICB9DQoNCiAgICAvLyAtLS0tLS0tLS0tIGhvb2sg5YWl5Y+jIC0tLS0tLS0tLS0NCg0KICAgIC8qKg0KICAgICAqIOijheS4gOS4qiBob29r44CC6L+U5Zue5Y+v5pKk6ZSA5Y+l5p+E77yb5Lu75LiA546v6IqC5aSx6LSl6YO96L+U5ZueIG51bGwg5bm26K6w5pel5b+X77yI5LiN5oqb5byC5bi477yMDQogICAgICog6LCD55So5pa55pmu6YGN6Z2gIG51bGwg5Yik5patIuayoeijheS4iiLvvInjgIINCiAgICAgKg0KICAgICAqIFtndWFyZF3vvJrng63ot6/lvoTnmoTigJzlv6vpgJ/mlL7ooYzigJ3mnaHku7bjgILov5Tlm54gZmFsc2Ug5pe2KirkuI3lu7ogWE1Q44CB5LiN5aSN5Yi25Y+C5pWwKirvvIwNCiAgICAgKiDnm7TmjqXotbDljp/lrp7njrDjgILnu5nmr4/luKcv5q+P5qyh56qX5Y+j5LqL5Yqh6YO95Lya6Kem5Y+R44CB5L2G57ud5aSn5aSa5pWw5pe25YCZ5peg5LqL5Y+v5YGa55qE6ZKp5a2Q55SoDQogICAgICog77yI5L6L5aaC5peg5omL5oqK5Lya6K+d5pe255qEIFRyYW5zYWN0aW9uIOmSqeWtkO+8ieOAgg0KICAgICAqLw0KICAgIEBKdm1TdGF0aWMNCiAgICBmdW4gaG9va01ldGhvZChtZW1iZXI6IE1lbWJlcj8sIGNiOiBYTUgsIGd1YXJkOiAoKCkgLT4gQm9vbGVhbik/ID0gbnVsbCk6IFhVbmhvb2s/IHsNCiAgICAgICAgaWYgKG1lbWJlciA9PSBudWxsKSByZXR1cm4gbnVsbA0KICAgICAgICByZWcobWVtYmVyLCBjYikNCiAgICAgICAgdmFsIGV4ZWMgPSBtZW1iZXIgYXM/IEV4ZWN1dGFibGUgPzogcmV0dXJuIG51bGwNCiAgICAgICAgdmFsIGlmYWNlID0geHAgPzogcmV0dXJuIG51bGwNCiAgICAgICAgcmV0dXJuIHJ1bkNhdGNoaW5nIHsNCiAgICAgICAgICAgIHZhbCBkZWYgPSBkZWZhdWx0VmFsdWVGb3IoZXhlYykNCiAgICAgICAgICAgIHZhbCBoYW5kbGUgPSBpZmFjZS5ob29rKGV4ZWMpLmludGVyY2VwdCB7IGNoYWluIC0+IGludGVyY2VwdChjaGFpbiwgY2IsIGRlZiwgZ3VhcmQpIH0NCiAgICAgICAgICAgIFhVbmhvb2soaGFuZGxlKQ0KICAgICAgICB9Lm9uRmFpbHVyZSB7IGxvZyhpdCkgfS5nZXRPck51bGwoKQ0KICAgIH0NCg0KICAgIC8qKiDkuI4gaG9va01ldGhvZCDlkIzkuYnvvIzkv53nlZnku6Xlr7npvZDljp8gQVBJICovDQogICAgQEp2bVN0YXRpYw0KICAgIGZ1biBob29rUmF3KG1lbWJlcjogTWVtYmVyPywgY2I6IFhNSCk6IFhVbmhvb2s/ID0gaG9va01ldGhvZChtZW1iZXIsIGNiKQ0KDQogICAgQEp2bVN0YXRpYw0KICAgIGZ1biBob29rQWxsQ29uc3RydWN0b3JzKGNsYXp6OiBDbGFzczwqPj8sIGNiOiBYTUgpOiBTZXQ8WFVuaG9vaz4gew0KICAgICAgICB2YWwgb3V0ID0gSGFzaFNldDxYVW5ob29rPigpDQogICAgICAgIGlmIChjbGF6eiA9PSBudWxsKSByZXR1cm4gb3V0DQogICAgICAgIHJ1bkNhdGNoaW5nIHsNCiAgICAgICAgICAgIGNsYXp6LmRlY2xhcmVkQ29uc3RydWN0b3JzLmZvckVhY2ggeyBjdG9yIC0+DQogICAgICAgICAgICAgICAgaG9va01ldGhvZChjdG9yLCBjYik/LmxldChvdXQ6OmFkZCkNCiAgICAgICAgICAgIH0NCiAgICAgICAgfQ0KICAgICAgICByZXR1cm4gb3V0DQogICAgfQ0KDQogICAgLy8gLS0tLS0tLS0tLSDmi6bmiKrlmajvvJpiZWZvcmUg4oaSIHByb2NlZWQg4oaSIGFmdGVyIC0tLS0tLS0tLS0NCg0KICAgIHByaXZhdGUgZnVuIGludGVyY2VwdCgNCiAgICAgICAgY2hhaW46IFhwb3NlZEludGVyZmFjZS5DaGFpbiwNCiAgICAgICAgY2I6IFhNSCwNCiAgICAgICAgZGVmOiBBbnk/LA0KICAgICAgICBndWFyZDogKCgpIC0+IEJvb2xlYW4pPyA9IG51bGwNCiAgICApOiBBbnk/IHsNCiAgICAgICAgLy8g5b+r6YCf5pS+6KGM77ya54Ot6Lev5b6E5LiK56m66L2s5pe25LiN5YGa5Lu75L2V5YiG6YWN77yIWE1QICsg5Y+C5pWw5pWw57uE6YO95LiN5bu677yJDQogICAgICAgIGlmIChndWFyZCAhPSBudWxsKSB7DQogICAgICAgICAgICB2YWwgb24gPSB0cnkgew0KICAgICAgICAgICAgICAgIGd1YXJkKCkNCiAgICAgICAgICAgIH0gY2F0Y2ggKHQ6IFRocm93YWJsZSkgew0KICAgICAgICAgICAgICAgIGZhbHNlDQogICAgICAgICAgICB9DQogICAgICAgICAgICBpZiAoIW9uKSB7DQogICAgICAgICAgICAgICAgcmV0dXJuIGNoYWluLnByb2NlZWQoKSA/OiBkZWYNCiAgICAgICAgICAgIH0NCiAgICAgICAgfQ0KICAgICAgICB2YWwgcCA9IFhNUCgpLmFwcGx5IHsNCiAgICAgICAgICAgIHRoaXNPYmplY3QgPSBjaGFpbi50aGlzT2JqZWN0DQogICAgICAgICAgICBhcmdzID0gY2hhaW4uYXJncy50b1R5cGVkQXJyYXkoKQ0KICAgICAgICB9DQoNCiAgICAgICAgLy8gYmVmb3Jl77yb5byC5bi45pe25LuN6KaB6K6p5Y6f5pa55rOV5omn6KGM77yM5LiN6IO95ZCe5o6J6LCD55SoDQogICAgICAgIHRyeSB7DQogICAgICAgICAgICBjYi5iZWZvcmVIb29rZWRNZXRob2QocCkNCiAgICAgICAgfSBjYXRjaCAodDogVGhyb3dhYmxlKSB7DQogICAgICAgICAgICAvLyAxODIwZml4OiBiZWZvcmUg6Ieq6Lqr5Ye66ZSZ5pe25LuN6KaB5q2j5bi46LCD55So5Y6f5pa55rOV77yM5L2GKirkuI3opoEqKuaKiuWOn+aWueazleeahOW8guW4uOWQnuaIkCBudWxsDQogICAgICAgICAgICBTTG9nLmUoIm91cGFvOiBob29rIGJlZm9yZSDlvILluLgiLCB0KQ0KICAgICAgICAgICAgcmV0dXJuIGNoYWluLnByb2NlZWQoKSA/OiBkZWYNCiAgICAgICAgfQ0KDQogICAgICAgIC8vIOacquimgeaxguaPkOWJjei/lOWbnuWImeiwg+eUqOWOn+WunueOsO+8iOeUqOWPr+iDveiiqyBiZWZvcmUg5pS56L+H55qE5Y+C5pWw77yJDQogICAgICAgIGlmICghcC5yZXR1cm5FYXJseSkgew0KICAgICAgICAgICAgLy8gMTgyMGZpeDog5Y6f5a6e546w55qE5byC5bi46KaB5Y6f5qC35oqb5Zue5Lia5Yqh5Luj56CB77yI5Y6f5a6e546w5bCx5piv6L+Z5LmI5YGa55qE77yJ44CCDQogICAgICAgICAgICAvLyDnlKggcnVuQ2F0Y2hpbmcg5ZCe5oiQIG51bGwg5Lya6K6pIHN5c3RlbV9zZXJ2ZXIg6YeM6KKrIGhvb2sg55qE5pa55rOV54q25oCB5LiN5LiA6Ie044CCDQogICAgICAgICAgICBwLnJlc3VsdCA9IGNoYWluLnByb2NlZWQocC5hcmdzKQ0KICAgICAgICB9DQoNCiAgICAgICAgLy8gYWZ0ZXIg5byC5bi45LiN5b2x5ZON6L+U5Zue5YC8DQogICAgICAgIHJ1bkNhdGNoaW5nIHsgY2IuYWZ0ZXJIb29rZWRNZXRob2QocCkgfQ0KDQogICAgICAgIHJldHVybiBwLnJlc3VsdCA/OiBkZWYNCiAgICB9DQoNCiAgICAvKioNCiAgICAgKiDln7rmnKznsbvlnovov5Tlm57lgLzlnKggbnVsbCDml7bnmoTlhZzlupXlgLzjgIINCiAgICAgKiDlm6DkuLogaW50ZXJjZXB0IOi/lOWbniBPYmplY3TvvIx2b2lkL+aehOmAoOaWueazlei/lOWbniBudWxs77yMDQogICAgICog6ICM5Z+65pys57G75Z6L77yIYm9vbGVhbi9pbnQvLi4u77yJ6L+U5ZueIG51bGwg5Lya5a+86Ie05qGG5p625L6nIE5QRe+8jOaVhemcgOe7mem7mOiupOWAvOOAgg0KICAgICAqLw0KICAgIHByaXZhdGUgZnVuIGRlZmF1bHRWYWx1ZUZvcihleGVjOiBFeGVjdXRhYmxlKTogQW55PyB7DQogICAgICAgIHZhbCBydCA9IChleGVjIGFzPyBNZXRob2QpPy5yZXR1cm5UeXBlID86IHJldHVybiBudWxsDQogICAgICAgIHJldHVybiB3aGVuIChydCkgew0KICAgICAgICAgICAgamF2YS5sYW5nLkJvb2xlYW4uVFlQRSAtPiBmYWxzZQ0KICAgICAgICAgICAgamF2YS5sYW5nLkludGVnZXIuVFlQRSAtPiAwDQogICAgICAgICAgICBqYXZhLmxhbmcuQnl0ZS5UWVBFIC0+IDAudG9CeXRlKCkNCiAgICAgICAgICAgIGphdmEubGFuZy5TaG9ydC5UWVBFIC0+IDAudG9TaG9ydCgpDQogICAgICAgICAgICBqYXZhLmxhbmcuTG9uZy5UWVBFIC0+IDBMDQogICAgICAgICAgICBqYXZhLmxhbmcuRmxvYXQuVFlQRSAtPiAwZg0KICAgICAgICAgICAgamF2YS5sYW5nLkRvdWJsZS5UWVBFIC0+IDAuMA0KICAgICAgICAgICAgamF2YS5sYW5nLkNoYXJhY3Rlci5UWVBFIC0+IDAudG9DaGFyKCkNCiAgICAgICAgICAgIGVsc2UgLT4gbnVsbA0KICAgICAgICB9DQogICAgfQ0KDQogICAgLy8gLS0tLS0tLS0tLSDms6jlhozml6Xlv5cgLS0tLS0tLS0tLQ0KDQogICAgLyoqIOiusOW9lSBob29rIOazqOWGjO+8iOaooeW8j+WPt+i2iueVjOS8mumineWkluaPkOekuu+8jOWvueW6lOWOnyByZWcoKSDnmoTmoKHpqozvvIkgKi8NCiAgICBwcml2YXRlIGZ1biByZWcobWVtYmVyOiBNZW1iZXIsIGNiOiBYTUgpIHsNCiAgICAgICAgcnVuQ2F0Y2hpbmcgew0KICAgICAgICAgICAgaG9va0NvdW50KysNCiAgICAgICAgICAgIHZhbCBzYiA9IFN0cmluZ0J1aWxkZXIoIkhvb2vms6jlhowgIikNCiAgICAgICAgICAgICAgICAuYXBwZW5kKG1lbWJlci5kZWNsYXJpbmdDbGFzcz8uc2ltcGxlTmFtZSkNCiAgICAgICAgICAgICAgICAuYXBwZW5kKCIuIikNCiAgICAgICAgICAgICAgICAuYXBwZW5kKG1lbWJlci5uYW1lKQ0KICAgICAgICAgICAgaWYgKG1lbWJlciBpcyBNZXRob2QpIHNiLmFwcGVuZCgiKCIpLmFwcGVuZChtZW1iZXIucGFyYW1ldGVyVHlwZXMuc2l6ZSkuYXBwZW5kKCIpIikNCg0KICAgICAgICAgICAgaWYgKGNiIGlzIEhvb2spIHsNCiAgICAgICAgICAgICAgICB2YWwgbW9kZSA9IGNiLm1vZGUNCiAgICAgICAgICAgICAgICBzYi5hcHBlbmQoIiDmqKHlvI89IikuYXBwZW5kKG1vZGUpDQogICAgICAgICAgICAgICAgLy8g5pyJ5pWI5qih5byP5Y+3IDF+MjLvvIzotornlYzor7TmmI7liIblj5Hooajph4zmvI/kuobliIbmlK8NCiAgICAgICAgICAgICAgICBpZiAobW9kZSAhaW4gMS4uMjIpIHNiLmFwcGVuZCgiICA8PT0g5qih5byP5Y+36LaK55WMKOacieaViCAxfjIyKSIpDQogICAgICAgICAgICB9DQogICAgICAgICAgICBTTG9nLmkoc2IudG9TdHJpbmcoKSkNCiAgICAgICAgfQ0KICAgIH0NCg0KICAgIC8vIC0tLS0tLS0tLS0g5pel5b+X6L2s5Y+RIC0tLS0tLS0tLS0NCg0KICAgIC8qKiDlkIzml7blhpnmoYbmnrbml6Xlv5fvvIhMU1Bvc2VkIOeuoeeQhuWZqOWPr+inge+8ieWSjOaooeWdl+aXpeW/lyAqLw0KICAgIEBKdm1TdGF0aWMNCiAgICBmdW4gbG9nKG1zZzogU3RyaW5nKSB7DQogICAgICAgIGZ3TG9nKG1zZykNCiAgICAgICAgcnVuQ2F0Y2hpbmcgeyBTTG9nLmkobXNnKSB9DQogICAgfQ0KDQogICAgQEp2bVN0YXRpYw0KICAgIGZ1biBsb2codDogVGhyb3dhYmxlKSB7DQogICAgICAgIGZ3TG9nKCJleGNlcHRpb24gJHt0fSIpDQogICAgICAgIHJ1bkNhdGNoaW5nIHsgU0xvZy5lKCJleGNlcHRpb24iLCB0KSB9DQogICAgfQ0KDQogICAgQEp2bVN0YXRpYw0KICAgIGZ1biBmbG9nKG1zZzogU3RyaW5nKSA9IGZ3TG9nKG1zZykNCg0KICAgIEBKdm1TdGF0aWMNCiAgICBmdW4gZmxvZyh0OiBUaHJvd2FibGU/KSB7DQogICAgICAgIHJ1bkNhdGNoaW5nIHsgZndMb2coImV4Y2VwdGlvbiAke3Q/LnRvU3RyaW5nKCl9IikgfQ0KICAgIH0NCg0KICAgIC8qKiDmoYbmnrbml6Xlv5fvvJrkvJjlhYjnuqcgMyA9IExvZy5XQVJO77yMdGFnICJvdXBhbyIgKi8NCiAgICBwcml2YXRlIGZ1biBmd0xvZyhtc2c6IFN0cmluZykgew0KICAgICAgICBydW5DYXRjaGluZyB7IHhwPy5sb2coMywgIm91cGFvIiwgbXNnKSB9DQogICAgfQ0KfQ0K
+package com.oupao.wiz
+
+import io.github.libxposed.api.XposedInterface
+import java.lang.reflect.Executable
+import java.lang.reflect.Member
+import java.lang.reflect.Method
+
+/**
+ * 名称：XBridge —— hook 框架适配层（拦截器链 → before/after 两阶段）
+ *
+ * 进程/调用方：所有被 hook 的进程（XInit 在回调里 attach 后，全局共用）
+ * 关键点：把框架的 Chain.intercept 模型包成 XMH.beforeHookedMethod / afterHookedMethod，
+ *         让其余上百个回调类保持简单写法；before 抛异常时仍要执行原方法，
+ *         proceed 的异常必须原样抛回（吞成 null 会让 system_server 状态不一致）；
+ *         基本类型返回值在 null 时给默认值，否则框架侧会 NPE。
+ */
+object XBridge {
+
+    /**
+     * 由 XInit 在 onModuleLoaded / onPackageLoaded 等回调里注入。
+     *
+     * 原实现是公开静态字段，供 Hooks/Diag 等直接读取，所以这里也必须是公开字段
+     * 而不是私有 setter。
+     */
+    @Volatile
+    @JvmField
+    var xp: XposedInterface? = null
+
+    /** 已注册 hook 计数（诊断用） */
+    @JvmStatic
+    var hookCount = 0
+        private set
+
+    @JvmStatic
+    fun attach(iface: XposedInterface) {
+        xp = iface
+    }
+
+    // ---------- hook 入口 ----------
+
+    /**
+     * 装一个 hook。返回可撤销句柄；任一环节失败都返回 null 并记日志（不抛异常，
+     * 调用方普遍靠 null 判断"没装上"）。
+     *
+     * [guard]：热路径的“快速放行”条件。返回 false 时**不建 XMP、不复制参数**，
+     * 直接走原实现。给每帧/每次窗口事务都会触发、但绝大多数时候无事可做的钩子用
+     * （例如无手把会话时的 Transaction 钩子）。
+     */
+    @JvmStatic
+    fun hookMethod(member: Member?, cb: XMH, guard: (() -> Boolean)? = null): XUnhook? {
+        if (member == null) return null
+        reg(member, cb)
+        val exec = member as? Executable ?: return null
+        val iface = xp ?: return null
+        return runCatching {
+            val def = defaultValueFor(exec)
+            val handle = iface.hook(exec).intercept { chain -> intercept(chain, cb, def, guard) }
+            XUnhook(handle)
+        }.onFailure { log(it) }.getOrNull()
+    }
+
+    /** 与 hookMethod 同义，保留以对齐原 API */
+    @JvmStatic
+    fun hookRaw(member: Member?, cb: XMH): XUnhook? = hookMethod(member, cb)
+
+    @JvmStatic
+    fun hookAllConstructors(clazz: Class<*>?, cb: XMH): Set<XUnhook> {
+        val out = HashSet<XUnhook>()
+        if (clazz == null) return out
+        runCatching {
+            clazz.declaredConstructors.forEach { ctor ->
+                hookMethod(ctor, cb)?.let(out::add)
+            }
+        }
+        return out
+    }
+
+    // ---------- 拦截器：before → proceed → after ----------
+
+    private fun intercept(
+        chain: XposedInterface.Chain,
+        cb: XMH,
+        def: Any?,
+        guard: (() -> Boolean)? = null
+    ): Any? {
+        // 快速放行：热路径上空转时不做任何分配（XMP + 参数数组都不建）
+        if (guard != null) {
+            val on = try {
+                guard()
+            } catch (t: Throwable) {
+                false
+            }
+            if (!on) {
+                return chain.proceed() ?: def
+            }
+        }
+        val p = XMP().apply {
+            thisObject = chain.thisObject
+            args = chain.args.toTypedArray()
+        }
+
+        // before；异常时仍要让原方法执行，不能吞掉调用
+        try {
+            cb.beforeHookedMethod(p)
+        } catch (t: Throwable) {
+            // 1820fix: before 自身出错时仍要正常调用原方法，但**不要**把原方法的异常吞成 null
+            SLog.e("oupao: hook before 异常", t)
+            return chain.proceed() ?: def
+        }
+
+        // 未要求提前返回则调用原实现（用可能被 before 改过的参数）
+        if (!p.returnEarly) {
+            // 1820fix: 原实现的异常要原样抛回业务代码（原实现就是这么做的）。
+            // 用 runCatching 吞成 null 会让 system_server 里被 hook 的方法状态不一致。
+            p.result = chain.proceed(p.args)
+        }
+
+        // after 异常不影响返回值
+        runCatching { cb.afterHookedMethod(p) }
+
+        return p.result ?: def
+    }
+
+    /**
+     * 基本类型返回值在 null 时的兜底值。
+     * 因为 intercept 返回 Object，void/构造方法返回 null，
+     * 而基本类型（boolean/int/...）返回 null 会导致框架侧 NPE，故需给默认值。
+     */
+    private fun defaultValueFor(exec: Executable): Any? {
+        val rt = (exec as? Method)?.returnType ?: return null
+        return when (rt) {
+            java.lang.Boolean.TYPE -> false
+            java.lang.Integer.TYPE -> 0
+            java.lang.Byte.TYPE -> 0.toByte()
+            java.lang.Short.TYPE -> 0.toShort()
+            java.lang.Long.TYPE -> 0L
+            java.lang.Float.TYPE -> 0f
+            java.lang.Double.TYPE -> 0.0
+            java.lang.Character.TYPE -> 0.toChar()
+            else -> null
+        }
+    }
+
+    // ---------- 注册日志 ----------
+
+    /** 记录 hook 注册（模式号越界会额外提示，对应原 reg() 的校验） */
+    private fun reg(member: Member, cb: XMH) {
+        runCatching {
+            hookCount++
+            val sb = StringBuilder("Hook注册 ")
+                .append(member.declaringClass?.simpleName)
+                .append(".")
+                .append(member.name)
+            if (member is Method) sb.append("(").append(member.parameterTypes.size).append(")")
+
+            if (cb is Hook) {
+                val mode = cb.mode
+                sb.append(" 模式=").append(mode)
+                // 有效模式号 1~22，越界说明分发表里漏了分支
+                if (mode !in 1..22) sb.append("  <== 模式号越界(有效 1~22)")
+            }
+            SLog.i(sb.toString())
+        }
+    }
+
+    // ---------- 日志转发 ----------
+
+    /** 同时写框架日志（LSPosed 管理器可见）和模块日志 */
+    @JvmStatic
+    fun log(msg: String) {
+        fwLog(msg)
+        runCatching { SLog.i(msg) }
+    }
+
+    @JvmStatic
+    fun log(t: Throwable) {
+        fwLog("exception ${t}")
+        runCatching { SLog.e("exception", t) }
+    }
+
+    @JvmStatic
+    fun flog(msg: String) = fwLog(msg)
+
+    @JvmStatic
+    fun flog(t: Throwable?) {
+        runCatching { fwLog("exception ${t?.toString()}") }
+    }
+
+    /** 框架日志：优先级 3 = Log.WARN，tag "oupao" */
+    private fun fwLog(msg: String) {
+        runCatching { xp?.log(3, "oupao", msg) }
+    }
+}

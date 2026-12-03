@@ -1,1 +1,198 @@
-cGFja2FnZSBjb20ub3VwYW8ud2l6DQoNCmltcG9ydCBqYXZhLmxhbmcucmVmbGVjdC5Db25zdHJ1Y3Rvcg0KaW1wb3J0IGphdmEubGFuZy5yZWZsZWN0LkZpZWxkDQppbXBvcnQgamF2YS5sYW5nLnJlZmxlY3QuTWV0aG9kDQppbXBvcnQgamF2YS51dGlsLmNvbmN1cnJlbnQuQ29uY3VycmVudEhhc2hNYXANCg0KLyoqDQogKiDlj43lsITlt6XlhbfvvIjluKbnvJPlrZjvvInjgILlr7nlupQgUmVm44CCDQogKg0KICog6L+Z5piv5pW05Liq5qih5Z2X6LCD55SoIFN5c3RlbVVJIC8gQ29sb3JPUyDnp4HmnIkgQVBJIOeahOWcsOWfuuOAgg0KICogaG9vayDlm57osIPph4zpq5jpopHotbDov5nkupvot6/lvoTvvIzmiYDku6XlgZrkuobkuInlsYLnvJPlrZjvvJoNCiAqICAgY2xhc3NNYyDigJTigJQg5pa55rOV57yT5a2Y77ya57G7IOKGkiDmlrnms5XlkI0g4oaSIOWPguaVsOS4quaVsCDihpIgTWV0aG9k77yI5pyq5ZG95Lit6K6wIE5PTkXvvIkNCiAqICAgY2xhc3NGYyDigJTigJQg5a2X5q6157yT5a2Y77ya57G7IOKGkiDlrZfmrrXlkI0g4oaSIEZpZWxk77yI5pyq5ZG95Lit6K6wIE5PTkXvvIkNCiAqICAgc2JUbCAgICDigJTigJQg5q+P57q/56iL5aSN55SoIFN0cmluZ0J1aWxkZXINCiAqDQogKiDnvJPlrZjmjIkgQ2xhc3Mg5a+56LGh5YiG5qG26ICM5LiN5piv5ou8ICLnsbvlkI0j5pa55rOV5ZCNI+WPguaVsOS4quaVsCIg5a2X56ym5Liy77yaDQogKiDov7fkvaDnqpfot5/pmo/lvqrnjq8gMzJtcyDkuIDluKfjgIHmr4/luKfopoHosIMgNH42IOasoeaXoOWPguWPjeWwhO+8jOaLvCBrZXkg55qE5a2X56ym5Liy5YiG6YWN5pys6LqrDQogKiDlsLHmmK/lj6/op4LnmoTlvIDplIDjgILmnKrlkb3kuK3kuZ/opoHnvJPlrZjvvIhOT05F77yJ77yM5ZCm5YiZ5o6i5rWL5aSx6LSl55qE5pa55rOV5q+P5bin6YO95Lya6YeN5paw5omr5LiA6YGNDQogKiBkZWNsYXJlZE1ldGhvZHPjgIINCiAqDQogKiDmiYDmnInmlrnms5Xpg73lkJ7lvILluLjov5Tlm54gbnVsbO+8jOe7neS4jeWQkeS4iuWGkuazoSDigJTigJQNCiAqIFN5c3RlbVVJIOWQhOeJiOacrOexu+WQjS/mlrnms5XlkI3lt67lvILmnoHlpKfvvIzmib7kuI3liLDmmK/luLjmgIHogIzkuI3mmK/plJnor6/jgIINCiAqLw0Kb2JqZWN0IFJlZiB7DQoNCiAgICBwcml2YXRlIHZhbCBOT05FID0gQW55KCkNCiAgICBwcml2YXRlIHZhbCBOT19BUkdTID0gYXJyYXlPZk51bGxzPEFueT8+KDApDQogICAgcHJpdmF0ZSB2YWwgY2xhc3NNYyA9IENvbmN1cnJlbnRIYXNoTWFwPENsYXNzPCo+LCBDb25jdXJyZW50SGFzaE1hcDxTdHJpbmcsIENvbmN1cnJlbnRIYXNoTWFwPEludCwgQW55Pj4+KCkNCiAgICBwcml2YXRlIHZhbCBjbGFzc0ZjID0gQ29uY3VycmVudEhhc2hNYXA8Q2xhc3M8Kj4sIENvbmN1cnJlbnRIYXNoTWFwPFN0cmluZywgQW55Pj4oKQ0KICAgIHByaXZhdGUgdmFsIHNiVGwgPSBUaHJlYWRMb2NhbDxTdHJpbmdCdWlsZGVyPigpDQoNCg0KICAgIC8vIC0tLS0tLS0tLS0g57G75Yqg6L29IC0tLS0tLS0tLS0NCg0KICAgIC8qKiBDbGFzcy5mb3JOYW1lKG5hbWUsIGZhbHNlLCBsb2FkZXIp77yM5aSx6LSl6L+U5ZueIG51bGwgKi8NCiAgICBASnZtU3RhdGljDQogICAgZnVuIGNscyhsb2FkZXI6IENsYXNzTG9hZGVyPywgbmFtZTogU3RyaW5nPyk6IENsYXNzPCo+PyB7DQogICAgICAgIGlmIChuYW1lID09IG51bGwpIHJldHVybiBudWxsDQogICAgICAgIHJldHVybiBydW5DYXRjaGluZyB7IENsYXNzLmZvck5hbWUobmFtZSwgZmFsc2UsIGxvYWRlcikgfS5nZXRPck51bGwoKQ0KICAgIH0NCg0KICAgIC8vIC0tLS0tLS0tLS0g5pa55rOV5p+l5om+IC0tLS0tLS0tLS0NCg0KICAgIC8qKg0KICAgICAqIOaMieOAjOaWueazleWQjSArIOWPguaVsOS4quaVsOOAjeafpeaJvu+8iOS4jeagoemqjOWPguaVsOexu+Wei++8ieOAgg0KICAgICAqIOayv+e7p+aJv+mTvuWQkeS4iuaJvu+8jOWRveS4reWQjuWGmeWFpee8k+WtmO+8m+aJvuS4jeWIsOS5n+e8k+WtmOaIkCBOT05F77yM6YG/5YWN6auY6aKR5o6i5rWL5Y+N5aSN5omr57G744CCDQogICAgICovDQogICAgQEp2bVN0YXRpYw0KICAgIGZ1biBtZXRob2RCeU5hbWUoY2xzOiBDbGFzczwqPj8sIG5hbWU6IFN0cmluZz8sIGFyZ2M6IEludCk6IE1ldGhvZD8gew0KICAgICAgICBpZiAobmFtZSA9PSBudWxsIHx8IGNscyA9PSBudWxsKSByZXR1cm4gbnVsbA0KICAgICAgICB2YWwgYnlOYW1lID0gY2xhc3NNYy5nZXRPclB1dChjbHMpIHsgQ29uY3VycmVudEhhc2hNYXAoKSB9DQogICAgICAgIHZhbCBieUFyZ2MgPSBieU5hbWUuZ2V0T3JQdXQobmFtZSkgeyBDb25jdXJyZW50SGFzaE1hcCgpIH0NCiAgICAgICAgdmFsIGNhY2hlZCA9IGJ5QXJnY1thcmdjXQ0KICAgICAgICBpZiAoY2FjaGVkICE9IG51bGwpIHsNCiAgICAgICAgICAgIHJldHVybiBpZiAoY2FjaGVkID09PSBOT05FKSBudWxsIGVsc2UgY2FjaGVkIGFzIE1ldGhvZA0KICAgICAgICB9DQogICAgICAgIHZhciBjOiBDbGFzczwqPj8gPSBjbHMNCiAgICAgICAgd2hpbGUgKGMgIT0gbnVsbCkgew0KICAgICAgICAgICAgdmFsIG1ldGhvZHMgPSBydW5DYXRjaGluZyB7IGMuZGVjbGFyZWRNZXRob2RzIH0uZ2V0T3JOdWxsKCkgPzogYnJlYWsNCiAgICAgICAgICAgIGZvciAobSBpbiBtZXRob2RzKSB7DQogICAgICAgICAgICAgICAgdmFsIG9rID0gcnVuQ2F0Y2hpbmcgeyBtLm5hbWUgPT0gbmFtZSAmJiBtLnBhcmFtZXRlclR5cGVzLnNpemUgPT0gYXJnYyB9DQogICAgICAgICAgICAgICAgICAgIC5nZXRPckRlZmF1bHQoZmFsc2UpDQogICAgICAgICAgICAgICAgaWYgKG9rKSB7DQogICAgICAgICAgICAgICAgICAgIGJ5QXJnY1thcmdjXSA9IG0NCiAgICAgICAgICAgICAgICAgICAgcmV0dXJuIG0NCiAgICAgICAgICAgICAgICB9DQogICAgICAgICAgICB9DQogICAgICAgICAgICBjID0gYy5zdXBlcmNsYXNzDQogICAgICAgIH0NCiAgICAgICAgYnlBcmdjW2FyZ2NdID0gTk9ORQ0KICAgICAgICByZXR1cm4gbnVsbA0KICAgIH0NCg0KICAgIC8qKg0KICAgICAqIOeyvuehruafpeaJvu+8muWFiCBnZXREZWNsYXJlZE1ldGhvZO+8jOWGjSBnZXRNZXRob2TvvIzmnIDlkI7msr/niLbnsbvpgJLlvZLjgIINCiAgICAgKiDkuI4gW21ldGhvZEJ5TmFtZV0g55qE5Yy65Yir5piv5qCh6aqM5Y+C5pWw57G75Z6L44CCDQogICAgICovDQogICAgQEp2bVN0YXRpYw0KICAgIGZ1biBtZXRob2QoY2xzOiBDbGFzczwqPj8sIG5hbWU6IFN0cmluZywgcGFyYW1zOiBBcnJheTxDbGFzczwqPj4/KTogTWV0aG9kPyB7DQogICAgICAgIGlmIChjbHMgPT0gbnVsbCkgcmV0dXJuIG51bGwNCiAgICAgICAgdmFsIHAgPSBwYXJhbXMgPzogZW1wdHlBcnJheSgpDQogICAgICAgIHJ1bkNhdGNoaW5nIHsgY2xzLmdldERlY2xhcmVkTWV0aG9kKG5hbWUsICpwKSB9LmdldE9yTnVsbCgpPy5sZXQgeyByZXR1cm4gaXQgfQ0KICAgICAgICBydW5DYXRjaGluZyB7IGNscy5nZXRNZXRob2QobmFtZSwgKnApIH0uZ2V0T3JOdWxsKCk/LmxldCB7IHJldHVybiBpdCB9DQogICAgICAgIHZhbCBzdXAgPSBjbHMuc3VwZXJjbGFzcyA/OiByZXR1cm4gbnVsbA0KICAgICAgICByZXR1cm4gbWV0aG9kKHN1cCwgbmFtZSwgcGFyYW1zKQ0KICAgIH0NCg0KICAgIC8vIC0tLS0tLS0tLS0g5a2X5q616K+75Y+WIC0tLS0tLS0tLS0NCg0KICAgIC8qKiDor7vlj5blr7nosaHlrZfmrrXvvIjlkKvniLbnsbvnp4HmnInlrZfmrrXvvInvvIzluKbnvJPlrZggKi8NCiAgICBASnZtU3RhdGljDQogICAgZnVuIGdldCh0YXJnZXQ6IEFueT8sIG5hbWU6IFN0cmluZz8pOiBBbnk/IHsNCiAgICAgICAgaWYgKHRhcmdldCA9PSBudWxsIHx8IG5hbWUgPT0gbnVsbCkgcmV0dXJuIG51bGwNCiAgICAgICAgdmFsIGNscyA9IHRhcmdldC5qYXZhQ2xhc3MNCiAgICAgICAgdmFsIGJ5TmFtZSA9IGNsYXNzRmMuZ2V0T3JQdXQoY2xzKSB7IENvbmN1cnJlbnRIYXNoTWFwKCkgfQ0KICAgICAgICB2YWwgY2FjaGVkID0gYnlOYW1lW25hbWVdDQogICAgICAgIGlmIChjYWNoZWQgIT0gbnVsbCkgew0KICAgICAgICAgICAgaWYgKGNhY2hlZCA9PT0gTk9ORSkgcmV0dXJuIG51bGwNCiAgICAgICAgICAgIHJldHVybiBydW5DYXRjaGluZyB7IChjYWNoZWQgYXMgRmllbGQpLmdldCh0YXJnZXQpIH0uZ2V0T3JOdWxsKCkNCiAgICAgICAgfQ0KICAgICAgICB2YXIgZjogRmllbGQ/ID0gbnVsbA0KICAgICAgICB2YXIgYzogQ2xhc3M8Kj4/ID0gY2xzDQogICAgICAgIHdoaWxlIChjICE9IG51bGwpIHsNCiAgICAgICAgICAgIGYgPSBydW5DYXRjaGluZyB7DQogICAgICAgICAgICAgICAgYyEhLmdldERlY2xhcmVkRmllbGQobmFtZSkuYXBwbHkgeyBpc0FjY2Vzc2libGUgPSB0cnVlIH0NCiAgICAgICAgICAgIH0uZ2V0T3JOdWxsKCkNCiAgICAgICAgICAgIGlmIChmICE9IG51bGwpIGJyZWFrDQogICAgICAgICAgICBjID0gYy5zdXBlcmNsYXNzDQogICAgICAgIH0NCiAgICAgICAgaWYgKGYgPT0gbnVsbCkgew0KICAgICAgICAgICAgYnlOYW1lW25hbWVdID0gTk9ORQ0KICAgICAgICAgICAgcmV0dXJuIG51bGwNCiAgICAgICAgfQ0KICAgICAgICBieU5hbWVbbmFtZV0gPSBmDQogICAgICAgIHJldHVybiBydW5DYXRjaGluZyB7IGYuZ2V0KHRhcmdldCkgfS5nZXRPck51bGwoKQ0KICAgIH0NCg0KICAgIC8vIC0tLS0tLS0tLS0g6LCD55SoIC0tLS0tLS0tLS0NCg0KICAgIC8qKiDosIPnlKjmlrnms5XvvIzlpLHotKXmiZPml6Xlv5fvvIjnlKjkuo7pnIDopoHmjpLmn6XnmoTosIPnlKjngrnvvIkgKi8NCiAgICBASnZtU3RhdGljDQogICAgZnVuIGludm9rZShtOiBNZXRob2Q/LCB0YXJnZXQ6IEFueT8sIGFyZ3M6IEFycmF5PEFueT8+Pyk6IEFueT8gew0KICAgICAgICBpZiAobSA9PSBudWxsKSByZXR1cm4gbnVsbA0KICAgICAgICByZXR1cm4gcnVuQ2F0Y2hpbmcgew0KICAgICAgICAgICAgaWYgKCFtLmlzQWNjZXNzaWJsZSkgbS5pc0FjY2Vzc2libGUgPSB0cnVlDQogICAgICAgICAgICBtLmludm9rZSh0YXJnZXQsICooYXJncyA/OiBOT19BUkdTKSkNCiAgICAgICAgfS5vbkZhaWx1cmUgeyBTTG9nLmUoIlJlZjogaW52b2tlIEZBSUxFRCAke20ubmFtZX0iLCBpdCkgfS5nZXRPck51bGwoKQ0KICAgIH0NCg0KICAgIC8qKiDpnZnpu5jniYggaW52b2tl77ya5aSx6LSl5LiN5omT5pel5b+X77yI55So5LqO6auY6aKR5o6i5rWL77yJICovDQogICAgQEp2bVN0YXRpYw0KICAgIGZ1biBpbnZva2VRKG06IE1ldGhvZD8sIHRhcmdldDogQW55PywgYXJnczogQXJyYXk8QW55Pz4/KTogQW55PyB7DQogICAgICAgIGlmIChtID09IG51bGwpIHJldHVybiBudWxsDQogICAgICAgIHJldHVybiBydW5DYXRjaGluZyB7DQogICAgICAgICAgICBpZiAoIW0uaXNBY2Nlc3NpYmxlKSBtLmlzQWNjZXNzaWJsZSA9IHRydWUNCiAgICAgICAgICAgIG0uaW52b2tlKHRhcmdldCwgKihhcmdzID86IE5PX0FSR1MpKQ0KICAgICAgICB9LmdldE9yTnVsbCgpDQogICAgfQ0KDQogICAgLyoqIOaMieWQjeWtl+iwg+eUqOebruagh+WvueixoeS4iueahOaWueazle+8iOaMieWPguaVsOS4quaVsOiHquWKqOWMuemFje+8iSAqLw0KICAgIEBKdm1TdGF0aWMNCiAgICBmdW4gY2FsbExvb3NlKHRhcmdldDogQW55PywgbmFtZTogU3RyaW5nPywgYXJnczogQXJyYXk8QW55Pz4/KTogQW55PyB7DQogICAgICAgIGlmICh0YXJnZXQgPT0gbnVsbCkgcmV0dXJuIG51bGwNCiAgICAgICAgdmFsIG0gPSBtZXRob2RCeU5hbWUodGFyZ2V0LmphdmFDbGFzcywgbmFtZSwgYXJncz8uc2l6ZSA/OiAwKQ0KICAgICAgICByZXR1cm4gaW52b2tlKG0sIHRhcmdldCwgYXJncykNCiAgICB9DQoNCiAgICAvKiog6LCD55So5peg5Y+C5pa55rOVICovDQogICAgQEp2bVN0YXRpYw0KICAgIGZ1biBjYWxsTm9BcmcodGFyZ2V0OiBBbnk/LCBuYW1lOiBTdHJpbmc/KTogQW55PyB7DQogICAgICAgIGlmICh0YXJnZXQgPT0gbnVsbCkgcmV0dXJuIG51bGwNCiAgICAgICAgdmFsIG0gPSBtZXRob2RCeU5hbWUodGFyZ2V0LmphdmFDbGFzcywgbmFtZSwgMCkgPzogcmV0dXJuIG51bGwNCiAgICAgICAgcmV0dXJuIGludm9rZShtLCB0YXJnZXQsIE5PX0FSR1MpDQogICAgfQ0KDQogICAgLyoqIOmdmem7mOeJiCBjYWxsTm9BcmcgKi8NCiAgICBASnZtU3RhdGljDQogICAgZnVuIGNhbGxOb0FyZ1EodGFyZ2V0OiBBbnk/LCBuYW1lOiBTdHJpbmc/KTogQW55PyB7DQogICAgICAgIGlmICh0YXJnZXQgPT0gbnVsbCkgcmV0dXJuIG51bGwNCiAgICAgICAgdmFsIG0gPSBtZXRob2RCeU5hbWUodGFyZ2V0LmphdmFDbGFzcywgbmFtZSwgMCkgPzogcmV0dXJuIG51bGwNCiAgICAgICAgcmV0dXJuIGludm9rZVEobSwgdGFyZ2V0LCBOT19BUkdTKQ0KICAgIH0NCg0KICAgIC8vIC0tLS0tLS0tLS0g5p6E6YCgIC0tLS0tLS0tLS0NCg0KICAgIC8qKiDmjInlj4LmlbDkuKrmlbDmjJHmnoTpgKDlmajlrp7kvovljJYgKi8NCiAgICBASnZtU3RhdGljDQogICAgZnVuIG5ld0luc3RhbmNlKGNsczogQ2xhc3M8Kj4/LCBhcmdzOiBBcnJheTxBbnk/Pj8pOiBBbnk/IHsNCiAgICAgICAgaWYgKGNscyA9PSBudWxsKSByZXR1cm4gbnVsbA0KICAgICAgICB2YWwgd2FudCA9IGFyZ3M/LnNpemUgPzogMA0KICAgICAgICB2YWwgY3RvcnM6IEFycmF5PENvbnN0cnVjdG9yPCo+PiA9DQogICAgICAgICAgICBydW5DYXRjaGluZyB7IGNscy5kZWNsYXJlZENvbnN0cnVjdG9ycyB9LmdldE9yTnVsbCgpID86IHJldHVybiBudWxsDQogICAgICAgIGZvciAoYyBpbiBjdG9ycykgew0KICAgICAgICAgICAgaWYgKGMucGFyYW1ldGVyVHlwZXMuc2l6ZSAhPSB3YW50KSBjb250aW51ZQ0KICAgICAgICAgICAgdmFsIHIgPSBydW5DYXRjaGluZyB7DQogICAgICAgICAgICAgICAgYy5pc0FjY2Vzc2libGUgPSB0cnVlDQogICAgICAgICAgICAgICAgYy5uZXdJbnN0YW5jZSgqKGFyZ3MgPzogZW1wdHlBcnJheSgpKSkNCiAgICAgICAgICAgIH0NCiAgICAgICAgICAgIGlmIChyLmlzU3VjY2VzcykgcmV0dXJuIHIuZ2V0T3JOdWxsKCkNCiAgICAgICAgfQ0KICAgICAgICByZXR1cm4gbnVsbA0KICAgIH0NCg0KICAgIC8vIC0tLS0tLS0tLS0g5YaF6YOoIC0tLS0tLS0tLS0NCg0KICAgIHByaXZhdGUgZnVuIHNiKCk6IFN0cmluZ0J1aWxkZXIgew0KICAgICAgICByZXR1cm4gcnVuQ2F0Y2hpbmcgew0KICAgICAgICAgICAgdmFsIHMgPSBzYlRsLmdldCgpID86IFN0cmluZ0J1aWxkZXIoKS5hbHNvIHsgc2JUbC5zZXQoaXQpIH0NCiAgICAgICAgICAgIHMuc2V0TGVuZ3RoKDApDQogICAgICAgICAgICBzDQogICAgICAgIH0uZ2V0T3JEZWZhdWx0KFN0cmluZ0J1aWxkZXIoKSkNCiAgICB9DQoNCiAgICAvKiog6K+K5pat77ya5b2T5YmN57yT5a2Y5LqG5aSa5bCR57G755qE5pa55rOVL+Wtl+autSAqLw0KICAgIEBKdm1TdGF0aWMNCiAgICBmdW4gc3RhdCgpOiBTdHJpbmcgPSAiUmVmOiBtYz0ke2NsYXNzTWMuc2l6ZX0gZmM9JHtjbGFzc0ZjLnNpemV9Ig0KfQ0K
+package com.oupao.wiz
+
+import java.lang.reflect.Constructor
+import java.lang.reflect.Field
+import java.lang.reflect.Method
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * 反射工具（带缓存）。对应 Ref。
+ *
+ * 这是整个模块调用 SystemUI / ColorOS 私有 API 的地基。
+ * hook 回调里高频走这些路径，所以做了三层缓存：
+ *   classMc —— 方法缓存：类 → 方法名 → 参数个数 → Method（未命中记 NONE）
+ *   classFc —— 字段缓存：类 → 字段名 → Field（未命中记 NONE）
+ *   sbTl    —— 每线程复用 StringBuilder
+ *
+ * 缓存按 Class 对象分桶而不是拼 "类名#方法名#参数个数" 字符串：
+ * 迷你窗跟随循环 32ms 一帧、每帧要调 4~6 次无参反射，拼 key 的字符串分配本身
+ * 就是可观的开销。未命中也要缓存（NONE），否则探测失败的方法每帧都会重新扫一遍
+ * declaredMethods。
+ *
+ * 所有方法都吞异常返回 null，绝不向上冒泡 ——
+ * SystemUI 各版本类名/方法名差异极大，找不到是常态而不是错误。
+ */
+object Ref {
+
+    private val NONE = Any()
+    private val NO_ARGS = arrayOfNulls<Any?>(0)
+    private val classMc = ConcurrentHashMap<Class<*>, ConcurrentHashMap<String, ConcurrentHashMap<Int, Any>>>()
+    private val classFc = ConcurrentHashMap<Class<*>, ConcurrentHashMap<String, Any>>()
+    private val sbTl = ThreadLocal<StringBuilder>()
+
+
+    // ---------- 类加载 ----------
+
+    /** Class.forName(name, false, loader)，失败返回 null */
+    @JvmStatic
+    fun cls(loader: ClassLoader?, name: String?): Class<*>? {
+        if (name == null) return null
+        return runCatching { Class.forName(name, false, loader) }.getOrNull()
+    }
+
+    // ---------- 方法查找 ----------
+
+    /**
+     * 按「方法名 + 参数个数」查找（不校验参数类型）。
+     * 沿继承链向上找，命中后写入缓存；找不到也缓存成 NONE，避免高频探测反复扫类。
+     */
+    @JvmStatic
+    fun methodByName(cls: Class<*>?, name: String?, argc: Int): Method? {
+        if (name == null || cls == null) return null
+        val byName = classMc.getOrPut(cls) { ConcurrentHashMap() }
+        val byArgc = byName.getOrPut(name) { ConcurrentHashMap() }
+        val cached = byArgc[argc]
+        if (cached != null) {
+            return if (cached === NONE) null else cached as Method
+        }
+        var c: Class<*>? = cls
+        while (c != null) {
+            val methods = runCatching { c.declaredMethods }.getOrNull() ?: break
+            for (m in methods) {
+                val ok = runCatching { m.name == name && m.parameterTypes.size == argc }
+                    .getOrDefault(false)
+                if (ok) {
+                    byArgc[argc] = m
+                    return m
+                }
+            }
+            c = c.superclass
+        }
+        byArgc[argc] = NONE
+        return null
+    }
+
+    /**
+     * 精确查找：先 getDeclaredMethod，再 getMethod，最后沿父类递归。
+     * 与 [methodByName] 的区别是校验参数类型。
+     */
+    @JvmStatic
+    fun method(cls: Class<*>?, name: String, params: Array<Class<*>>?): Method? {
+        if (cls == null) return null
+        val p = params ?: emptyArray()
+        runCatching { cls.getDeclaredMethod(name, *p) }.getOrNull()?.let { return it }
+        runCatching { cls.getMethod(name, *p) }.getOrNull()?.let { return it }
+        val sup = cls.superclass ?: return null
+        return method(sup, name, params)
+    }
+
+    // ---------- 字段读取 ----------
+
+    /** 读取对象字段（含父类私有字段），带缓存 */
+    @JvmStatic
+    fun get(target: Any?, name: String?): Any? {
+        if (target == null || name == null) return null
+        val cls = target.javaClass
+        val byName = classFc.getOrPut(cls) { ConcurrentHashMap() }
+        val cached = byName[name]
+        if (cached != null) {
+            if (cached === NONE) return null
+            return runCatching { (cached as Field).get(target) }.getOrNull()
+        }
+        var f: Field? = null
+        var c: Class<*>? = cls
+        while (c != null) {
+            f = runCatching {
+                c!!.getDeclaredField(name).apply { isAccessible = true }
+            }.getOrNull()
+            if (f != null) break
+            c = c.superclass
+        }
+        if (f == null) {
+            byName[name] = NONE
+            return null
+        }
+        byName[name] = f
+        return runCatching { f.get(target) }.getOrNull()
+    }
+
+    // ---------- 调用 ----------
+
+    /** 调用方法，失败打日志（用于需要排查的调用点） */
+    @JvmStatic
+    fun invoke(m: Method?, target: Any?, args: Array<Any?>?): Any? {
+        if (m == null) return null
+        return runCatching {
+            if (!m.isAccessible) m.isAccessible = true
+            m.invoke(target, *(args ?: NO_ARGS))
+        }.onFailure { SLog.e("Ref: invoke FAILED ${m.name}", it) }.getOrNull()
+    }
+
+    /** 静默版 invoke：失败不打日志（用于高频探测） */
+    @JvmStatic
+    fun invokeQ(m: Method?, target: Any?, args: Array<Any?>?): Any? {
+        if (m == null) return null
+        return runCatching {
+            if (!m.isAccessible) m.isAccessible = true
+            m.invoke(target, *(args ?: NO_ARGS))
+        }.getOrNull()
+    }
+
+    /** 按名字调用目标对象上的方法（按参数个数自动匹配） */
+    @JvmStatic
+    fun callLoose(target: Any?, name: String?, args: Array<Any?>?): Any? {
+        if (target == null) return null
+        val m = methodByName(target.javaClass, name, args?.size ?: 0)
+        return invoke(m, target, args)
+    }
+
+    /** 调用无参方法 */
+    @JvmStatic
+    fun callNoArg(target: Any?, name: String?): Any? {
+        if (target == null) return null
+        val m = methodByName(target.javaClass, name, 0) ?: return null
+        return invoke(m, target, NO_ARGS)
+    }
+
+    /** 静默版 callNoArg */
+    @JvmStatic
+    fun callNoArgQ(target: Any?, name: String?): Any? {
+        if (target == null) return null
+        val m = methodByName(target.javaClass, name, 0) ?: return null
+        return invokeQ(m, target, NO_ARGS)
+    }
+
+    // ---------- 构造 ----------
+
+    /** 按参数个数挑构造器实例化 */
+    @JvmStatic
+    fun newInstance(cls: Class<*>?, args: Array<Any?>?): Any? {
+        if (cls == null) return null
+        val want = args?.size ?: 0
+        val ctors: Array<Constructor<*>> =
+            runCatching { cls.declaredConstructors }.getOrNull() ?: return null
+        for (c in ctors) {
+            if (c.parameterTypes.size != want) continue
+            val r = runCatching {
+                c.isAccessible = true
+                c.newInstance(*(args ?: emptyArray()))
+            }
+            if (r.isSuccess) return r.getOrNull()
+        }
+        return null
+    }
+
+    // ---------- 内部 ----------
+
+    private fun sb(): StringBuilder {
+        return runCatching {
+            val s = sbTl.get() ?: StringBuilder().also { sbTl.set(it) }
+            s.setLength(0)
+            s
+        }.getOrDefault(StringBuilder())
+    }
+
+    /** 诊断：当前缓存了多少类的方法/字段 */
+    @JvmStatic
+    fun stat(): String = "Ref: mc=${classMc.size} fc=${classFc.size}"
+}

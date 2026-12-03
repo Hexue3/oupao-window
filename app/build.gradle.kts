@@ -1,1 +1,135 @@
-cGx1Z2lucyB7DQogICAgaWQoImNvbS5hbmRyb2lkLmFwcGxpY2F0aW9uIikNCiAgICBpZCgib3JnLmpldGJyYWlucy5rb3RsaW4ucGx1Z2luLmNvbXBvc2UiKQ0KfQ0KDQphbmRyb2lkIHsNCiAgICBuYW1lc3BhY2UgPSAiY29tLm91cGFvLndpeiINCiAgICAvLyDorr7nva7nlYzpnaLnlKggQ09VSe+8iENvbG9yT1MgMTcg5Yed5YWJ6KeG5pWI77yJ77ybQ09VSSDnmoQgQUFSIOWFg+aVsOaNruimgeaxgiBjb21waWxlU2RrIDM3LjHjgIINCiAgICBjb21waWxlU2RrID0gMzcNCiAgICBjb21waWxlU2RrTWlub3IgPSAxDQogICAgYnVpbGRUb29sc1ZlcnNpb24gPSAiMzcuMC4wIg0KDQogICAgZGVmYXVsdENvbmZpZyB7DQogICAgICAgIGFwcGxpY2F0aW9uSWQgPSAiaW8uZ2l0aHViLmhleHVlMy5vdXBhbyINCiAgICAgICAgLy8gQ09VSSDnu4Tku7bov5DooYzpl6jmp5vmmK8gQVBJIDMx77yb5qih5Z2X5pys6Lqr55qE55uu5qCH5py65Z6L5pivIENvbG9yT1MgMTYvMTfjgIINCiAgICAgICAgbWluU2RrID0gMzENCiAgICAgICAgdGFyZ2V0U2RrID0gMjkNCiAgICAgICAgdmVyc2lvbkNvZGUgPSA0NjAxDQogICAgICAgIHZlcnNpb25OYW1lID0gIjQuMC0iICsgdmVyc2lvbkNvZGUNCiAgICAgICAgLy8gMzMxN++8muWPquS/neeVmeaJi+acuuaetuaehOOAguS+nei1lu+8iGFuZHJvaWR4LmdyYXBoaWNzLnBhdGjvvInoh6rluKYgeDg2L3g4Nl82NCDkuZ/opoHliZTmjonjgIINCiAgICAgICAgLy8g55uu5qCH6K6+5aSH5YWo5pivIGFybTY077yIQ29sb3JPUyDmiYvmnLrvvInvvIzlhbbkvZnmnrbmnoTnuq/lsZ7ljaDkvZPnp6/jgIINCiAgICAgICAgbmRrIHsNCiAgICAgICAgICAgIGFiaUZpbHRlcnMgKz0gbGlzdE9mKCJhcm02NC12OGEiKQ0KICAgICAgICB9DQogICAgfQ0KDQogICAgYnVpbGRUeXBlcyB7DQogICAgICAgIHJlbGVhc2Ugew0KICAgICAgICAgICAgLy8g5Y+R6KGM5Lqn54mp77yaUjgg5Y6L57ypICsg5re35reGICsg6LWE5rqQ5pS257yp77yM55SoIGRlYnVnIGtleSDnrb7lkI3ku6Xkvr/opobnm5blronoo4XjgIINCiAgICAgICAgICAgIGlzTWluaWZ5RW5hYmxlZCA9IHRydWUNCiAgICAgICAgICAgIGlzU2hyaW5rUmVzb3VyY2VzID0gdHJ1ZQ0KICAgICAgICAgICAgc2lnbmluZ0NvbmZpZyA9IHNpZ25pbmdDb25maWdzLmdldEJ5TmFtZSgiZGVidWciKQ0KICAgICAgICAgICAgcHJvZ3VhcmRGaWxlcygNCiAgICAgICAgICAgICAgICBnZXREZWZhdWx0UHJvZ3VhcmRGaWxlKCJwcm9ndWFyZC1hbmRyb2lkLW9wdGltaXplLnR4dCIpLA0KICAgICAgICAgICAgICAgICJwcm9ndWFyZC1ydWxlcy5wcm8iDQogICAgICAgICAgICApDQogICAgICAgIH0NCiAgICAgICAgZGVidWcgew0KICAgICAgICAgICAgLy8g5a6e6ZmF5Y+R6LSn55qE5Lmf5piv6L+Z5Liq77yaUjgg5Lya5Y6L57ypIENvbXBvc2UvQ09VSSBkZXjvvIxwcm9ndWFyZC1ydWxlcy5wcm8g5L+d5L2P5pys5qih5Z2X55qE5YyF44CCDQogICAgICAgICAgICBpc01pbmlmeUVuYWJsZWQgPSB0cnVlDQogICAgICAgICAgICBpc1Nocmlua1Jlc291cmNlcyA9IHRydWUNCiAgICAgICAgICAgIHByb2d1YXJkRmlsZXMoDQogICAgICAgICAgICAgICAgZ2V0RGVmYXVsdFByb2d1YXJkRmlsZSgicHJvZ3VhcmQtYW5kcm9pZC1vcHRpbWl6ZS50eHQiKSwNCiAgICAgICAgICAgICAgICAicHJvZ3VhcmQtcnVsZXMucHJvIg0KICAgICAgICAgICAgKQ0KICAgICAgICB9DQogICAgfQ0KDQogICAgY29tcGlsZU9wdGlvbnMgew0KICAgICAgICBzb3VyY2VDb21wYXRpYmlsaXR5ID0gSmF2YVZlcnNpb24uVkVSU0lPTl8xNw0KICAgICAgICB0YXJnZXRDb21wYXRpYmlsaXR5ID0gSmF2YVZlcnNpb24uVkVSU0lPTl8xNw0KICAgIH0NCg0KICAgIGtvdGxpbiB7DQogICAgICAgIGNvbXBpbGVyT3B0aW9ucyB7DQogICAgICAgICAgICBqdm1UYXJnZXQuc2V0KG9yZy5qZXRicmFpbnMua290bGluLmdyYWRsZS5kc2wuSnZtVGFyZ2V0LkpWTV8xNykNCiAgICAgICAgICAgIGZyZWVDb21waWxlckFyZ3MuYWRkQWxsKCItanZtLWRlZmF1bHQ9ZW5hYmxlIiwgIi1vcHQtaW49a290bGluLlJlcXVpcmVzT3B0SW4iKQ0KICAgICAgICB9DQogICAgfQ0KDQogICAgcGFja2FnaW5nIHsNCiAgICAgICAgcmVzb3VyY2VzIHsNCiAgICAgICAgICAgIC8vIHhwb3NlZCBtZXRhZGF0YSDlv4Xpobvljp/moLfmiZPljIUNCiAgICAgICAgICAgIGV4Y2x1ZGVzICs9IHNldE9mKA0KICAgICAgICAgICAgICAgICJNRVRBLUlORi8qLnZlcnNpb24iLA0KICAgICAgICAgICAgICAgIC8vIDMzMTfvvJrkvp3otZboh6rluKbnmoTorrjlj6/or4Ev5p6E5bu65YWD5pWw5o2u77yM6L+Q6KGM5pe255So5LiN5YiwDQogICAgICAgICAgICAgICAgIk1FVEEtSU5GL2FuZHJvaWR4LyoqL0xJQ0VOU0UudHh0IiwNCiAgICAgICAgICAgICAgICAiTUVUQS1JTkYvY29tL2FuZHJvaWQvYnVpbGQvZ3JhZGxlLyoqIiwNCiAgICAgICAgICAgICAgICAiTUVUQS1JTkYvdmVyc2lvbi1jb250cm9sLWluZm8qIiwNCiAgICAgICAgICAgICAgICAvLyBjb3JvdXRpbmVzIOeahOiwg+ivleaOoumSiO+8iOWPquacieW8gCBEZWJ1Z1Byb2JlcyDmiY3nlKjvvIkNCiAgICAgICAgICAgICAgICAiRGVidWdQcm9iZXNLdC5iaW4iDQogICAgICAgICAgICApDQogICAgICAgICAgICBtZXJnZXMgKz0gc2V0T2YoIk1FVEEtSU5GL3hwb3NlZC8qIikNCiAgICAgICAgfQ0KICAgICAgICBqbmlMaWJzLnVzZUxlZ2FjeVBhY2thZ2luZyA9IGZhbHNlDQogICAgfQ0KDQogICAgYnVpbGRGZWF0dXJlcyB7DQogICAgICAgIGJ1aWxkQ29uZmlnID0gdHJ1ZQ0KICAgICAgICBjb21wb3NlID0gdHJ1ZQ0KICAgIH0NCg0KICAgIC8vIOacrOacuuemu+e6v+WHuuWMhe+8m3ZpdGFsLWxpbnQg6ZyA6KaB55qE5Lqn54mp5LiN5Zyo56a757q/57yT5a2Y6YeM77yM5Lmf5LuO5LiN5piv5pys6aG555uu55qE5qOA5p+l6aG544CCDQogICAgbGludCB7DQogICAgICAgIGNoZWNrUmVsZWFzZUJ1aWxkcyA9IGZhbHNlDQogICAgICAgIGFib3J0T25FcnJvciA9IGZhbHNlDQogICAgfQ0KfQ0KDQpkZXBlbmRlbmNpZXMgew0KICAgIGNvbXBpbGVPbmx5KCJpby5naXRodWIubGlieHBvc2VkOmFwaToxMDIuMC4wIikNCiAgICAvLyAzMTQ277yaQXBwIOS4jeiHquW7uiBTaGFyZWRQcmVmZXJlbmNlc++8m+mSqeWtkOi/m+eoi+ivu+ahhuaetuaPkOS+m+eahOi/nOeoiyBwcmVmc++8jOWGmeWFpei1sCBzZXJ2aWNlIOmAmumBk+OAgg0KICAgIGltcGxlbWVudGF0aW9uKCJpby5naXRodWIubGlieHBvc2VkOnNlcnZpY2U6MTAyLjAuMCIpDQoNCiAgICAvLyDorr7nva7nlYzpnaLlj6rnlKggQ09VSe+8jOS4jeWGjeS/neeVmeWFtuWugyBVSSDnu4Tku7blupPjgIINCiAgICB2YWwgY29tcG9zZUJvbSA9IHBsYXRmb3JtKCJhbmRyb2lkeC5jb21wb3NlOmNvbXBvc2UtYm9tOjIwMjUuMDQuMDEiKQ0KICAgIGltcGxlbWVudGF0aW9uKGNvbXBvc2VCb20pDQogICAgaW1wbGVtZW50YXRpb24oImFuZHJvaWR4LmFjdGl2aXR5OmFjdGl2aXR5LWNvbXBvc2U6MS4xMC4xIikNCiAgICAvLyBDb2xvck9T44CM6YCa55+l5LiO5o6n5Yi25Lit5b+D44CN6YeM5rOo5YWl55qE5YGP5aW96aG15pivIGFuZHJvaWR4LnByZWZlcmVuY2Ug5YaZ55qE77yMDQogICAgLy8g5Y+q5Zyo57yW6K+R5pyf5byV55So77ybQXBwIOS+p+eUseezu+e7n+ahhuaetuaPkOS+m++8jGRleCDkuI3miZPljIXjgIINCiAgICBjb21waWxlT25seSgiYW5kcm9pZHgucHJlZmVyZW5jZTpwcmVmZXJlbmNlOjEuMi4xIikNCiAgICAvLyA0MTYx77ya6KeS6JC954Ot5Yy65oqi5rWB55SoIElucHV0TW9uaXRvcu+8iElucHV0Q2hhbm5lbCAvIElucHV0RXZlbnRSZWNlaXZlciDmmK8gQGhpZGXvvInvvIwNCiAgICAvLyDku4XnvJbor5HmnJ/lvJXnlKjlt6XkvZzljLogdG9vbGNoYWluIOeahOWujOaVtCBmcmFtZXdvcmvvvJvov5DooYzmnJ/nlLHns7vnu5/mj5DkvpvvvIzkuI3ov5sgQVBL44CCDQogICAgY29tcGlsZU9ubHkoZmlsZXMocm9vdERpci5yZXNvbHZlKCIuLi90b29sY2hhaW4vYW5kcm9pZC1hbGwuamFyIikpKQ0KICAgIGltcGxlbWVudGF0aW9uKCJhbmRyb2lkeC5jb21wb3NlLnVpOnVpIikNCiAgICBpbXBsZW1lbnRhdGlvbigiYW5kcm9pZHguY29tcG9zZS5mb3VuZGF0aW9uOmZvdW5kYXRpb24iKQ0KICAgIGltcGxlbWVudGF0aW9uKCJhbmRyb2lkeC5jb21wb3NlLmZvdW5kYXRpb246Zm91bmRhdGlvbi1sYXlvdXQiKQ0KICAgIGltcGxlbWVudGF0aW9uKCJhbmRyb2lkeC5jb21wb3NlLnJ1bnRpbWU6cnVudGltZSIpDQogICAgLy8gQ09VSSDmi4notbfnmoQgY29tcG9zZSAxLjEzIOS+nei1liBhbm5vdGF0aW9uIDEuMTDvvIznprvnur/nvJPlrZjph4zlj6rmnIkgMS4xMe+8mw0KICAgIC8vIOazqOino+W6k+WPquW9seWTjee8luivkeacn+WFg+aVsOaNru+8jOebtOaOpeWNh+WIsOW3sue8k+WtmOeJiOacrOWNs+WPr+OAgg0KICAgIGltcGxlbWVudGF0aW9uKCJhbmRyb2lkeC5hbm5vdGF0aW9uOmFubm90YXRpb24tanZtOjEuMTEuMCIpDQogICAgLy8gQ09VSe+8iENvbG9yT1MgMTcg5Yed5YWJ6KeG5pWI77yJ5piv6K6+572u55WM6Z2i5ZSv5LiA55qEIFVJIOe7hOS7tuW6k+OAgg0KICAgIGltcGxlbWVudGF0aW9uKCJpby5naXRodWIuaXRvc2VvOmNvdWk6MC4wLjEtYWxwaGExNyIpDQogICAgaW1wbGVtZW50YXRpb24oImlvLmdpdGh1Yi5pdG9zZW86Y291aS1pY29uczowLjAuMS1hbHBoYTE3IikNCn0NCg0KLy8gQ09VSS9jb21wb3NlIDEuMTMg5Lya5oqKIGFjdGl2aXR5IOS8oOmAkuWNh+WIsCAxLjEy44CCMS4xMiDnmoQgUHJlZGljdGl2ZUJhY2tIYW5kbGVyIOaUuei1sA0KLy8gYW5kcm9pZHgubmF2aWdhdGlvbmV2ZW5077yIYWN0aXZpdHktY29tcG9zZSAxLjEyIOmHjOWFiOivuyBMb2NhbE5hdmlnYXRpb25FdmVudERpc3BhdGNoZXJPd25lcu+8jA0KLy8g5YaN5ou8IEJhY2tIYW5kbGVyRGlzcGF0Y2hlckNvbXBhdO+8ie+8jOWcqCBDb2xvck9TIDE3IOS4iuaLv+S4jeWIsCBvbkJhY2tQcm9ncmVzc2Vk77ybDQovLyA0MDcz77yITWl1aXgg54mI77yJ55So55qE5pivIGFjdGl2aXR5IDEuMTAuMSDnmoQgT25CYWNrUHJlc3NlZERpc3BhdGNoZXIgKyBPbkJhY2tBbmltYXRpb25DYWxsYmFja++8jA0KLy8g6Lef5omL6L+U5Zue5piv5aW955qE44CC6L+Z6YeM5oqKIGFjdGl2aXR5IOWbuuWumuWbniAxLjEwLjHvvIzkv53mjIHkuI4gNDA3MyDlkIzkuIDlpZfov5Tlm57lrp7njrDjgIINCmNvbmZpZ3VyYXRpb25zLmNvbmZpZ3VyZUVhY2ggew0KICAgIHJlc29sdXRpb25TdHJhdGVneSB7DQogICAgICAgIGZvcmNlKA0KICAgICAgICAgICAgImFuZHJvaWR4LmFjdGl2aXR5OmFjdGl2aXR5OjEuMTAuMSIsDQogICAgICAgICAgICAiYW5kcm9pZHguYWN0aXZpdHk6YWN0aXZpdHkta3R4OjEuMTAuMSIsDQogICAgICAgICAgICAiYW5kcm9pZHguYWN0aXZpdHk6YWN0aXZpdHktY29tcG9zZToxLjEwLjEiLA0KICAgICAgICApDQogICAgfQ0KfQ0KDQovLyBDb21wb3NlIOeahCBncm91cCBtYXBwaW5nIOeUn+aIkOWZqOaYr+WPr+mAieW3peWFt++8jOS6p+eJqeS4jeWcqOemu+e6v+e8k+WtmOmHjO+8m+WPkeihjOS6p+eJqeS4jemcgOimgeWug+OAgg0KdGFza3MubWF0Y2hpbmcgeyBpdC5uYW1lLmNvbnRhaW5zKCJDb21wb3NlTWFwcGluZyIpIH0NCiAgICAuY29uZmlndXJlRWFjaCB7IGVuYWJsZWQgPSBmYWxzZSB9DQoNCg==
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "com.oupao.wiz"
+    // 设置界面用 COUI（ColorOS 17 凝光视效）；COUI 的 AAR 元数据要求 compileSdk 37.1。
+    compileSdk = 37
+    compileSdkMinor = 1
+    buildToolsVersion = "37.0.0"
+
+    defaultConfig {
+        applicationId = "io.github.hexue3.oupao"
+        // COUI 组件运行门槛是 API 31；模块本身的目标机型是 ColorOS 16/17。
+        minSdk = 31
+        targetSdk = 29
+        versionCode = 4643
+        versionName = "4.0-" + versionCode
+        // 3317：只保留手机架构。依赖（androidx.graphics.path）自带 x86/x86_64 也要剔掉。
+        // 目标设备全是 arm64（ColorOS 手机），其余架构纯属占体积。
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    buildTypes {
+        release {
+            // 发行产物：R8 压缩 + 混淆 + 资源收缩，用 debug key 签名以便覆盖安装。
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+        debug {
+            // 实际发货的也是这个：R8 会压缩 Compose/COUI dex，proguard-rules.pro 保住本模块的包。
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+            freeCompilerArgs.addAll("-jvm-default=enable", "-opt-in=kotlin.RequiresOptIn")
+        }
+    }
+
+    packaging {
+        resources {
+            // xposed metadata 必须原样打包
+            excludes += setOf(
+                "META-INF/*.version",
+                // 3317：依赖自带的许可证/构建元数据，运行时用不到
+                "META-INF/androidx/**/LICENSE.txt",
+                "META-INF/com/android/build/gradle/**",
+                "META-INF/version-control-info*",
+                // coroutines 的调试探针（只有开 DebugProbes 才用）
+                "DebugProbesKt.bin"
+            )
+            merges += setOf("META-INF/xposed/*")
+        }
+        jniLibs.useLegacyPackaging = false
+    }
+
+    buildFeatures {
+        buildConfig = true
+        compose = true
+    }
+
+    // 本机离线出包；vital-lint 需要的产物不在离线缓存里，也从不是本项目的检查项。
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+}
+
+dependencies {
+    compileOnly("io.github.libxposed:api:102.0.0")
+    // 3146：App 不自建 SharedPreferences；钩子进程读框架提供的远程 prefs，写入走 service 通道。
+    implementation("io.github.libxposed:service:102.0.0")
+
+    // 设置界面只用 COUI，不再保留其它 UI 组件库。
+    val composeBom = platform("androidx.compose:compose-bom:2025.04.01")
+    implementation(composeBom)
+    implementation("androidx.activity:activity-compose:1.10.1")
+    // ColorOS「通知与控制中心」里注入的偏好页是 androidx.preference 写的，
+    // 只在编译期引用；App 侧由系统框架提供，dex 不打包。
+    compileOnly("androidx.preference:preference:1.2.1")
+    // 4161：角落热区抢流用 InputMonitor（InputChannel / InputEventReceiver 是 @hide），
+    // 仅编译期引用工作区 toolchain 的完整 framework；运行期由系统提供，不进 APK。
+    compileOnly(files(rootDir.resolve("../toolchain/android-all.jar")))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.foundation:foundation-layout")
+    implementation("androidx.compose.runtime:runtime")
+    // COUI 拉起的 compose 1.13 依赖 annotation 1.10，离线缓存里只有 1.11；
+    // 注解库只影响编译期元数据，直接升到已缓存版本即可。
+    implementation("androidx.annotation:annotation-jvm:1.11.0")
+    // COUI（ColorOS 17 凝光视效）是设置界面唯一的 UI 组件库。
+    implementation("io.github.itoseo:coui:0.0.1-alpha17")
+    implementation("io.github.itoseo:coui-icons:0.0.1-alpha17")
+}
+
+// COUI/compose 1.13 会把 activity 传递升到 1.12。1.12 的 PredictiveBackHandler 改走
+// androidx.navigationevent（activity-compose 1.12 里先读 LocalNavigationEventDispatcherOwner，
+// 再拼 BackHandlerDispatcherCompat），在 ColorOS 17 上拿不到 onBackProgressed；
+// 4073（Miuix 版）用的是 activity 1.10.1 的 OnBackPressedDispatcher + OnBackAnimationCallback，
+// 跟手返回是好的。这里把 activity 固定回 1.10.1，保持与 4073 同一套返回实现。
+configurations.configureEach {
+    resolutionStrategy {
+        force(
+            "androidx.activity:activity:1.10.1",
+            "androidx.activity:activity-ktx:1.10.1",
+            "androidx.activity:activity-compose:1.10.1",
+        )
+    }
+}
+
+// Compose 的 group mapping 生成器是可选工具，产物不在离线缓存里；发行产物不需要它。
+tasks.matching { it.name.contains("ComposeMapping") }
+    .configureEach { enabled = false }
+

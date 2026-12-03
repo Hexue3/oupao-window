@@ -1,1 +1,294 @@
-cGFja2FnZSBjb20ub3VwYW8ud2l6DQoNCmltcG9ydCBhbmRyb2lkLm9zLlN5c3RlbUNsb2NrDQppbXBvcnQgYW5kcm9pZC52aWV3Lk1vdGlvbkV2ZW50DQoNCi8qKg0KICog5ZCN56ew77ya6KeS5Yy65ruR5YqoIOKGkiDmiYflvaLoj5zljZXnmoTllK/kuIDnirbmgIHmnLrvvIg0LjAtNDI5MyDph43mnoTvvIkNCiAqDQogKiAjIyDkuovku7bmupDvvIjllK/kuIDvvIkNCiAqIOWPqueUqCBXTVMg55qE5oyH6ZKI5peB5ZCs77yIW0ZseUgucmVnXSDms6jlhoznmoQgYFdpbmRvd01hbmFnZXJQb2xpY3lDb25zdGFudHMuUG9pbnRlckV2ZW50TGlzdGVuZXJg77yMDQogKiDlhoXpg6jmmK8gYFBvaW50ZXJFdmVudERpc3BhdGNoZXIwYO+8ieOAguWug+aYryBgU1BZIHwgRE9fTk9UX1BJTEZFUmDvvJoNCiAqIOaUtuWIsOWxj+W5leinpuaRuOeahOWJr+acrO+8jOS4jea2iOi0ue+8jOeCueWHu+eFp+W4uOiQveWIsCBBcHDjgIINCiAqIGBET19OT1RfUElMRkVSYCDkuI3kv53or4HkuI3kvJrmlLbliLAgYENBTkNFTGDvvJvlj5bmtojml7bku4XmuIXnkIbvvIzkuI3lkK/liqjpgInmi6njgIINCiAqDQogKiAjIyDmiqLmtYHvvIjkuI7oj5zljZXop6PogKbvvIkNCiAqIFtDb3JuZXJQaWxmZXJdIOiHquW3seaLv+S4gOadoSBJbnB1dE1vbml0b3Ig6YCa6YGT77yM5Y+q5ZyoIui/meehruWunuaYr+S4gOadoeinkuWMuuWRvOWHuuaJi+WKvyLml7YNCiAqIGBwaWxmZXJQb2ludGVycygpYO+8jOebrueahOaYr+iuqeW6leWxgiBBcHAg5Yir6Lef552A5rua44CC5oqi5rWB5oiQ5Yqf5LiO5ZCm44CB5LmL5ZCO6YKj5p2h6YCa6YGT6L+Y5pS25LiN5pS25LqL5Lu277yMDQogKiDpg73kuI3lvbHlk43oj5zljZUg4oCU4oCUIOiPnOWNleWPquiupOaXgeWQrOOAgg0KICoNCiAqICMjIOeKtuaAgeacug0KICogICBJRExFICAtLURPV04g6JC95Zyo6KeS5Yy65LiU6Zeo56aB5pS+6KGMLS0+ICBUUkFDSw0KICogICBUUkFDSyAtLeS9jeenu+i+vuWIsOWRvOWHuuWIpOaNri0tLS0tLS0tPiAgc2hvdyArIOaMr+WKqCAgLS0+ICBNRU5VDQogKiAgIFRSQUNLL01FTlUgLS1VUC0tLS0tLS0tLS0tLS0tLS0tPiAg6YCJ5Lit4oaS5ZCv5Yqo77yb5ZCm5YiZ5oyJ44CM5p2+5omL6Ieq5Yqo5pS26LW344CN5pS26LW3L+WBnOeVmQ0KICogICBUUkFDSy9NRU5VIC0tQ0FOQ0VMLS0tLS0tLS0tLS0tLT4gIOaUtui1t+W5tua4heeQhu+8jOS4jeWQr+WKqOmAieaLqQ0KICoNCiAqIOehrOe6puadn++8mg0KICogICDikaAg6L6T5YWl5rOV5by55Ye6IC8g5ri45oiPIC8g6ZSB5bGP5pe25pW05p2h5omL5Yq/5LiN5o6l77ya5LiN5oyv5Yqo44CB5LiN5bu66I+c5Y2V77ybDQogKiAgIOKRoSDmnb7miYvkuIDlrprmlLblsL7vvIjkuI3kvJrlh7rnjrAi6I+c5Y2V5oyC5Zyo5bGP5bmV5LiKIu+8ieOAgg0KICovDQpvYmplY3QgQ29ybmVyR2VzdHVyZSB7DQoNCiAgICBwcml2YXRlIGNvbnN0IHZhbCBQSEFTRV9JRExFID0gMA0KICAgIHByaXZhdGUgY29uc3QgdmFsIFBIQVNFX1RSQUNLID0gMQ0KICAgIHByaXZhdGUgY29uc3QgdmFsIFBIQVNFX01FTlUgPSAyDQogICAgcHJpdmF0ZSBjb25zdCB2YWwgUEhBU0VfQkxPQ0tFRCA9IDMNCg0KICAgIC8qKiDmiYvmjIci6L+Y5Zyo5bGP5LiKIueahOWIpOWumueql+WPo++8muaMgee7rei/meS5iOS5heayoeacieS7u+S9leS6i+S7tuWwseS4jeWGjeiupOS4uuWug+aMieedgCAqLw0KICAgIHByaXZhdGUgY29uc3QgdmFsIFNUQUxFX01TID0gMzAwMEwNCg0KICAgIC8qKiDlvZPliY3miYvlir/nmoTovrnvvIgxIOW3piAvIDIg5Y+zIC8gMCDml6DvvInjgIJGbHlGYW5IIOaNruatpOWIpOaWreaJi+WKv+aYr+WQpui/mOWcqOi/m+ihjCAqLw0KICAgIEBWb2xhdGlsZQ0KICAgIHZhciBzaWRlOiBJbnQgPSAwDQogICAgICAgIHByaXZhdGUgc2V0DQoNCiAgICAvKiog5pyA6L+R5LiA5qyh6KeS5Yy65ZG85Ye655qE6L6577yI5LiN6ZqP5omL5Yq/57uT5p2f5riF6Zu277yJ44CCTW9yZVBhbmVsIOeUqOWug+mAieW3puWPs+S4pOS+p+eahOaVsOaNriAqLw0KICAgIEBWb2xhdGlsZQ0KICAgIHZhciBsYXN0Q29ybmVyU2lkZTogSW50ID0gMA0KICAgICAgICBwcml2YXRlIHNldA0KDQogICAgQFZvbGF0aWxlDQogICAgcHJpdmF0ZSB2YXIgcGhhc2UgPSBQSEFTRV9JRExFDQogICAgcHJpdmF0ZSB2YXIgZG93blggPSAwZg0KICAgIHByaXZhdGUgdmFyIGRvd25ZID0gMGYNCiAgICBwcml2YXRlIHZhciBtb3ZlZCA9IGZhbHNlDQogICAgcHJpdmF0ZSB2YXIgbGFzdFNlbCA9IC0xDQogICAgcHJpdmF0ZSB2YXIgbGFzdEV2ZW50QXQgPSAwTA0KICAgIHByaXZhdGUgdmFyIGZpbmdlckRvd24gPSBmYWxzZQ0KDQogICAgLyoqIOaJi+aMh+S7jeaMieWcqOWxj+S4iu+8iOS4lOaIkeS7rOi/mOWcqOi3n+i/meadoeaJi+WKv++8iSAqLw0KICAgIEBKdm1TdGF0aWMNCiAgICBmdW4gZmluZ2VyU3RpbGxEb3duKCk6IEJvb2xlYW4gPQ0KICAgICAgICBmaW5nZXJEb3duICYmIChTeXN0ZW1DbG9jay51cHRpbWVNaWxsaXMoKSAtIGxhc3RFdmVudEF0KSA8IFNUQUxFX01TDQoNCiAgICAvKioNCiAgICAgKiDmipXpgJLlhaXlj6PvvIjku7vmhI/nur/nqIvvvInigJTigJTnu5/kuIDliIfliLDkuLvnur/nqIvvvIznqpflj6Pmk43kvZzlv4XpobvlnKjkuLvnur/nqIvjgIINCiAgICAgKi8NCiAgICBASnZtU3RhdGljDQogICAgZnVuIHBvc3QoYTogSW50LCB4OiBGbG9hdCwgeTogRmxvYXQpIHsNCiAgICAgICAgaWYgKGEgPCBNb3Rpb25FdmVudC5BQ1RJT05fRE9XTiB8fCBhID4gTW90aW9uRXZlbnQuQUNUSU9OX0NBTkNFTCkgcmV0dXJuDQogICAgICAgIC8vIOayoeacieWcqOi3n+i4queahOaJi+WKv+aXtu+8jE1PVkUg55u05o6l5Lii5o6J77ya55yB5o6J5q+P5Liq6Kem5pG45LqL5Lu25LiA5qyhIEhhbmRsZXIg5oqV6YCSDQogICAgICAgIC8vIO+8iFdNUyDmjIfpkojnm5HlkKzmmK/mlbTlsY/ml4HlkKzvvIzmma7pgJrmu5HliqjkuZ/kvJrmr4/luKfov5vmnaXvvInjgIINCiAgICAgICAgaWYgKGEgPT0gTW90aW9uRXZlbnQuQUNUSU9OX01PVkUgJiYgKHBoYXNlID09IFBIQVNFX0lETEUgfHwgcGhhc2UgPT0gUEhBU0VfQkxPQ0tFRCkpIHJldHVybg0KICAgICAgICB2YWwgaCA9IHJ1bkNhdGNoaW5nIHsgSG9va3MubWFpbigpIH0uZ2V0T3JOdWxsKCkgPzogcmV0dXJuDQogICAgICAgIHBlbmRBLnNldChhKQ0KICAgICAgICBwZW5kWCA9IHgNCiAgICAgICAgcGVuZFkgPSB5DQogICAgICAgIGlmIChhID09IE1vdGlvbkV2ZW50LkFDVElPTl9NT1ZFICYmIHBlbmRQb3N0ZWQpIHsNCiAgICAgICAgICAgIHJldHVybiAgIC8vIOW3suacieS4gOW4p+W+heaKlemAku+8mueUqOacgOaWsOWdkOagh+WQiOW5tu+8jOS4jeWGjeWFpemYnw0KICAgICAgICB9DQogICAgICAgIHBlbmRQb3N0ZWQgPSB0cnVlDQogICAgICAgIGgucG9zdChkZWxpdmVyKQ0KICAgIH0NCg0KICAgIC8qKiDlvoXmipXpgJLnmoTmiYvlir/kuovku7bvvIjnlKjlkIzkuIDku73lnZDmoIflkIjlubYgTU9WRe+8jOmBv+WFjeavj+S4quinpuaRuOS6i+S7tumDveWIhumFjSBSdW5uYWJsZS9NZXNzYWdl77yJ44CCICovDQogICAgcHJpdmF0ZSB2YWwgcGVuZEEgPSBqYXZhLnV0aWwuY29uY3VycmVudC5hdG9taWMuQXRvbWljSW50ZWdlcigtMSkNCiAgICBAVm9sYXRpbGUNCiAgICBwcml2YXRlIHZhciBwZW5kWCA9IDBmDQogICAgQFZvbGF0aWxlDQogICAgcHJpdmF0ZSB2YXIgcGVuZFkgPSAwZg0KICAgIEBWb2xhdGlsZQ0KICAgIHByaXZhdGUgdmFyIHBlbmRQb3N0ZWQgPSBmYWxzZQ0KDQogICAgcHJpdmF0ZSB2YWwgZGVsaXZlciA9IG9iamVjdCA6IFJ1bm5hYmxlIHsNCiAgICAgICAgb3ZlcnJpZGUgZnVuIHJ1bigpIHsNCiAgICAgICAgICAgIHBlbmRQb3N0ZWQgPSBmYWxzZQ0KICAgICAgICAgICAgdmFsIGEgPSBwZW5kQS5nZXRBbmRTZXQoLTEpDQogICAgICAgICAgICBpZiAoYSA8IDApIHJldHVybg0KICAgICAgICAgICAgcnVuQ2F0Y2hpbmcgeyBvbkV2ZW50KGEsIHBlbmRYLCBwZW5kWSkgfQ0KICAgICAgICAgICAgICAgIC5vbkZhaWx1cmUgeyBTTG9nLmUoIkNvcm5lckdlc3R1cmU6IOS6i+S7tuW8guW4uCIsIGl0KSB9DQogICAgICAgIH0NCiAgICB9DQoNCiAgICBAU3luY2hyb25pemVkDQogICAgcHJpdmF0ZSBmdW4gb25FdmVudChhOiBJbnQsIHg6IEZsb2F0LCB5OiBGbG9hdCkgew0KICAgICAgICBsYXN0RXZlbnRBdCA9IFN5c3RlbUNsb2NrLnVwdGltZU1pbGxpcygpDQogICAgICAgIHdoZW4gKGEpIHsNCiAgICAgICAgICAgIE1vdGlvbkV2ZW50LkFDVElPTl9ET1dOIC0+IG9uRG93bih4LCB5KQ0KICAgICAgICAgICAgTW90aW9uRXZlbnQuQUNUSU9OX01PVkUgLT4gb25Nb3ZlKHgsIHkpDQogICAgICAgICAgICBNb3Rpb25FdmVudC5BQ1RJT05fVVAgLT4gb25VcCh4LCB5KQ0KICAgICAgICAgICAgTW90aW9uRXZlbnQuQUNUSU9OX0NBTkNFTCAtPiBvbkNhbmNlbCgpDQogICAgICAgIH0NCiAgICB9DQoNCiAgICAvKiog6L6T5YWl5rOVIC8g5ri45oiPIC8g6ZSB5bGP77ya5Lu75LiA5ZG95Lit5bCx5pW05p2h5omL5Yq/5LiN5o6l77yI5LiN5oqi5rWB44CB5LiN5oyv5Yqo44CB5LiN5bu66I+c5Y2V77yJICovDQogICAgaW50ZXJuYWwgZnVuIGJsb2NrZWROb3coKTogQm9vbGVhbiA9IGJsb2NrZWQoKQ0KDQogICAgLyoqIOmXqOemgee8k+WtmO+8mkRPV04g5LiO6aaW5qyhIE1PVkUg5ZCE6Zeu5LiA5qyh77yM5YaF6YOo5piv5LiJ5qyh5Y+N5bCEL+eKtuaAgeafpeivou+8jDMwMG1zIOWGheWkjeeUqCAqLw0KICAgIEBWb2xhdGlsZQ0KICAgIHByaXZhdGUgdmFyIGJsb2NrZWRBdCA9IDBMDQogICAgQFZvbGF0aWxlDQogICAgcHJpdmF0ZSB2YXIgYmxvY2tlZFZhbCA9IGZhbHNlDQoNCiAgICBwcml2YXRlIGZ1biBibG9ja2VkKCk6IEJvb2xlYW4gew0KICAgICAgICB2YWwgbm93ID0gU3lzdGVtQ2xvY2sudXB0aW1lTWlsbGlzKCkNCiAgICAgICAgaWYgKChub3cgLSBibG9ja2VkQXQpIDwgMzAwTCkgew0KICAgICAgICAgICAgcmV0dXJuIGJsb2NrZWRWYWwNCiAgICAgICAgfQ0KICAgICAgICB2YWwgdiA9IHJ1bkNhdGNoaW5nIHsgSG9va3MuaW1lU2hvd24oKSB9LmdldE9yRGVmYXVsdChmYWxzZSkgfHwNCiAgICAgICAgICAgICAgICBydW5DYXRjaGluZyB7IEhvb2tzLmdhbWVCbG9jaygpIH0uZ2V0T3JEZWZhdWx0KGZhbHNlKSB8fA0KICAgICAgICAgICAgICAgIHJ1bkNhdGNoaW5nIHsgR3VhcmQua2V5Z3VhcmRMb2NrZWQoKSB9LmdldE9yRGVmYXVsdChmYWxzZSkNCiAgICAgICAgYmxvY2tlZFZhbCA9IHYNCiAgICAgICAgYmxvY2tlZEF0ID0gbm93DQogICAgICAgIHJldHVybiB2DQogICAgfQ0KDQogICAgcHJpdmF0ZSBmdW4gb25Eb3duKHg6IEZsb2F0LCB5OiBGbG9hdCkgew0KICAgICAgICBmaW5nZXJEb3duID0gdHJ1ZQ0KICAgICAgICAvLyDoj5zljZXlt7Lnu4/lnKjlsY/kuIrvvIjkuJTkuI3mmK/lgZznlZnmgIHvvInvvJrkuI3mlLbjgIHkuI3ph43lu7rvvIzlkI7nu60gTU9WRSDnu6fnu63pqbHliqjlroMNCiAgICAgICAgaWYgKHJ1bkNhdGNoaW5nIHsgRmx5RmFuSC5hbGl2ZSgpICYmICFGbHlGYW5ILnN0YXlpbmcoKSB9LmdldE9yRGVmYXVsdChmYWxzZSkpIHsNCiAgICAgICAgICAgIHBoYXNlID0gUEhBU0VfTUVOVQ0KICAgICAgICAgICAgbW92ZWQgPSB0cnVlDQogICAgICAgICAgICBsYXN0U2VsID0gLTENCiAgICAgICAgICAgIGRvd25YID0geA0KICAgICAgICAgICAgZG93blkgPSB5DQogICAgICAgICAgICByZXR1cm4NCiAgICAgICAgfQ0KICAgICAgICBwaGFzZSA9IFBIQVNFX0lETEUNCiAgICAgICAgc2lkZSA9IDANCiAgICAgICAgbW92ZWQgPSBmYWxzZQ0KICAgICAgICBsYXN0U2VsID0gLTENCiAgICAgICAgZG93blggPSB4DQogICAgICAgIGRvd25ZID0geQ0KDQogICAgICAgIC8vIOiPnOWNleWBnOeVmeWcqOetiemAieaLqe+8muS4jeWQg+aWsOaJi+WKv++8iOeCuemAieS6pOe7meiPnOWNleeql+WPo+iHquW3seWkhOeQhu+8iQ0KICAgICAgICBpZiAocnVuQ2F0Y2hpbmcgeyBGbHlGYW5ILnN0YXlpbmcoKSB9LmdldE9yRGVmYXVsdChmYWxzZSkpIHsNCiAgICAgICAgICAgIHBoYXNlID0gUEhBU0VfQkxPQ0tFRA0KICAgICAgICAgICAgcmV0dXJuDQogICAgICAgIH0NCiAgICAgICAgaWYgKGJsb2NrZWQoKSkgew0KICAgICAgICAgICAgcGhhc2UgPSBQSEFTRV9CTE9DS0VEDQogICAgICAgICAgICBTTG9nLnIoInItY2ctZ2F0ZSIsICJDb3JuZXJHZXN0dXJlOiDpl6jnpoHmi6bkuIvvvIjovpPlhaXms5Uv5ri45oiPL+mUgeWxj++8iSIsIDEwMDBMKQ0KICAgICAgICAgICAgcmV0dXJuDQogICAgICAgIH0NCiAgICAgICAgdmFsIGMgPSBDZmcuc3lzQ29udGV4dCgpID86IHJ1biB7DQogICAgICAgICAgICBwaGFzZSA9IFBIQVNFX0JMT0NLRUQNCiAgICAgICAgICAgIHJldHVybg0KICAgICAgICB9DQogICAgICAgIHZhbCBkbSA9IGMucmVzb3VyY2VzLmRpc3BsYXlNZXRyaWNzDQogICAgICAgIHZhbCByID0gRmx5Uy5yYWRpdXNOb3coKQ0KICAgICAgICB2YWwgbHIgPSBGbHlTLmxyTm93KCkNCiAgICAgICAgaWYgKHIgPD0gMCB8fCBsciA9PSAwKSB7DQogICAgICAgICAgICBwaGFzZSA9IFBIQVNFX0JMT0NLRUQNCiAgICAgICAgICAgIHJldHVybg0KICAgICAgICB9DQogICAgICAgIHZhbCBzZCA9IEZseUdlb20uc2lkZSgNCiAgICAgICAgICAgIHgsIHksDQogICAgICAgICAgICBkbS53aWR0aFBpeGVscy50b0Zsb2F0KCksIGRtLmhlaWdodFBpeGVscy50b0Zsb2F0KCksDQogICAgICAgICAgICByLnRvRmxvYXQoKSwgbHINCiAgICAgICAgKQ0KICAgICAgICBpZiAoc2QgPT0gRmx5R2VvbS5TSURFX05PTkUpIHsNCiAgICAgICAgICAgIHBoYXNlID0gUEhBU0VfQkxPQ0tFRA0KICAgICAgICAgICAgcmV0dXJuDQogICAgICAgIH0NCiAgICAgICAgcGhhc2UgPSBQSEFTRV9UUkFDSw0KICAgICAgICBzaWRlID0gc2QNCiAgICAgICAgbGFzdENvcm5lclNpZGUgPSBzZA0KICAgICAgICBTTG9nLnIoInItY2ctZG93biIsICJDb3JuZXJHZXN0dXJlOiBET1dOIHNpZGU9JHNkICR7eC50b0ludCgpfSwke3kudG9JbnQoKX0iLCA1MDBMKQ0KICAgIH0NCg0KICAgIHByaXZhdGUgZnVuIG9uTW92ZSh4OiBGbG9hdCwgeTogRmxvYXQpIHsNCiAgICAgICAgaWYgKHBoYXNlID09IFBIQVNFX0lETEUgfHwgcGhhc2UgPT0gUEhBU0VfQkxPQ0tFRCkgcmV0dXJuDQogICAgICAgIGZpbmdlckRvd24gPSB0cnVlDQoNCiAgICAgICAgaWYgKHBoYXNlID09IFBIQVNFX1RSQUNLICYmICFtb3ZlZCkgew0KICAgICAgICAgICAgdmFsIGMgPSBDZmcuc3lzQ29udGV4dCgpID86IHJldHVybg0KICAgICAgICAgICAgdmFsIGRtID0gYy5yZXNvdXJjZXMuZGlzcGxheU1ldHJpY3MNCiAgICAgICAgICAgIHZhciBzbG9wID0gOC4wZiAqIGRtLmRlbnNpdHkNCiAgICAgICAgICAgIHJ1bkNhdGNoaW5nIHsNCiAgICAgICAgICAgICAgICBzbG9wID0gYW5kcm9pZC52aWV3LlZpZXdDb25maWd1cmF0aW9uLmdldChjKS5zY2FsZWRUb3VjaFNsb3AudG9GbG9hdCgpDQogICAgICAgICAgICB9DQogICAgICAgICAgICB2YWwgY2xhaW1lZCA9IEZseUdlb20uY2xhaW1lZChzaWRlLCBkb3duWCwgZG93blksIHgsIHksIHNsb3AsIGRtLmRlbnNpdHkpDQogICAgICAgICAgICB2YWwgdXB3YXJkID0gZG93blkgLSB5DQogICAgICAgICAgICB2YWwgdmVydGljYWwgPSB1cHdhcmQgPj0gRmx5R2VvbS51cHdhcmRUaHJlc2hvbGQoc2xvcCwgZG0uZGVuc2l0eSkgJiYNCiAgICAgICAgICAgICAgICB1cHdhcmQgPj0gTWF0aC5hYnMoeCAtIGRvd25YKSAqIDJmDQogICAgICAgICAgICBpZiAoIWNsYWltZWQgJiYgIXZlcnRpY2FsKSByZXR1cm4NCiAgICAgICAgICAgIC8vIOaMieS4i+S5i+WQjui+k+WFpeazleWPr+iDveaJjeW8ueWHuuadpe+8muWRvOWHuuWJjeWGjeWIpOS4gOasoQ0KICAgICAgICAgICAgaWYgKGJsb2NrZWQoKSkgew0KICAgICAgICAgICAgICAgIHBoYXNlID0gUEhBU0VfQkxPQ0tFRA0KICAgICAgICAgICAgICAgIHJldHVybg0KICAgICAgICAgICAgfQ0KICAgICAgICAgICAgbW92ZWQgPSB0cnVlDQogICAgICAgICAgICBydW5DYXRjaGluZyB7IEZseUZhbkguc2hvdyhjLCBzaWRlLCB4LCB5KSB9DQogICAgICAgICAgICBpZiAoIXJ1bkNhdGNoaW5nIHsgRmx5RmFuSC5hbGl2ZSgpIH0uZ2V0T3JEZWZhdWx0KGZhbHNlKSkgew0KICAgICAgICAgICAgICAgIHBoYXNlID0gUEhBU0VfQkxPQ0tFRA0KICAgICAgICAgICAgICAgIHJldHVybg0KICAgICAgICAgICAgfQ0KICAgICAgICAgICAgcGhhc2UgPSBQSEFTRV9NRU5VDQogICAgICAgICAgICBsYXN0U2VsID0gLTENCiAgICAgICAgICAgIHJ1bkNhdGNoaW5nIHsgRmx5SC5idXp6KCkgfQ0KICAgICAgICAgICAgU0xvZy5yKCJyLWNnLXNob3ciLCAiQ29ybmVyR2VzdHVyZTog5ZG85Ye66I+c5Y2VIHNpZGU9JHNpZGUiLCA1MDBMKQ0KICAgICAgICB9DQoNCiAgICAgICAgaWYgKHBoYXNlID09IFBIQVNFX01FTlUpIHsNCiAgICAgICAgICAgIGlmICghcnVuQ2F0Y2hpbmcgeyBGbHlGYW5ILmFsaXZlKCkgfS5nZXRPckRlZmF1bHQoZmFsc2UpKSB7DQogICAgICAgICAgICAgICAgcmVzZXQoKQ0KICAgICAgICAgICAgICAgIHJldHVybg0KICAgICAgICAgICAgfQ0KICAgICAgICAgICAgcnVuQ2F0Y2hpbmcgew0KICAgICAgICAgICAgICAgIEZseUZhbkgubW92ZSh4LCB5LCB0cnVlKQ0KICAgICAgICAgICAgICAgIHZhbCBjdXIgPSBGbHlGYW5ILnNlbCgpDQogICAgICAgICAgICAgICAgaWYgKGN1ciAhPSBsYXN0U2VsKSB7DQogICAgICAgICAgICAgICAgICAgIGxhc3RTZWwgPSBjdXINCiAgICAgICAgICAgICAgICAgICAgaWYgKGN1ciA+PSAwKSBGbHlILmJ1enooKQ0KICAgICAgICAgICAgICAgIH0NCiAgICAgICAgICAgIH0ub25GYWlsdXJlIHsgU0xvZy5lKCJDb3JuZXJHZXN0dXJlOiBtb3ZlIOW8guW4uCIsIGl0KSB9DQogICAgICAgIH0NCiAgICB9DQoNCiAgICBwcml2YXRlIGZ1biBvblVwKHg6IEZsb2F0LCB5OiBGbG9hdCkgew0KICAgICAgICBpZiAocGhhc2UgPT0gUEhBU0VfQkxPQ0tFRCB8fCBwaGFzZSA9PSBQSEFTRV9JRExFKSB7DQogICAgICAgICAgICByZXNldCgpDQogICAgICAgICAgICByZXR1cm4NCiAgICAgICAgfQ0KICAgICAgICBmaW5pc2goeCwgeSwgIuadvuaJiyIpDQogICAgfQ0KDQogICAgcHJpdmF0ZSBmdW4gb25DYW5jZWwoKSB7DQogICAgICAgIGlmIChwaGFzZSA9PSBQSEFTRV9CTE9DS0VEIHx8IHBoYXNlID09IFBIQVNFX0lETEUpIHsNCiAgICAgICAgICAgIHJlc2V0KCkNCiAgICAgICAgICAgIHJldHVybg0KICAgICAgICB9DQogICAgICAgIC8vIERPX05PVF9QSUxGRVIg5LiN5L+d6K+B5LiN5Lya5pS25YiwIENBTkNFTO+8m+WPlua2iOWPqua4heeQhu+8jOS4jeWQr+WKqOmAieaLqeOAgg0KICAgICAgICB0cnkgew0KICAgICAgICAgICAgRmx5RmFuSC5oaWRlKHRydWUpDQogICAgICAgIH0gY2F0Y2ggKHQ6IFRocm93YWJsZSkgew0KICAgICAgICAgICAgU0xvZy5lKCJDb3JuZXJHZXN0dXJlOiDlj5bmtojlvILluLgiLCB0KQ0KICAgICAgICB9IGZpbmFsbHkgew0KICAgICAgICAgICAgcnVuQ2F0Y2hpbmcgeyBGbHlTdGF0ZS5zZXRPcGVuKGZhbHNlKSB9DQogICAgICAgICAgICByZXNldCgpDQogICAgICAgIH0NCiAgICB9DQoNCiAgICAvKioNCiAgICAgKiDmlLblsL7vvJrpgInkuK3kuoYg4oaSIOWQr+WKqO+8m+ayoemAiSDihpIg44CM5p2+5omL6Ieq5Yqo5pS26LW344CN5byA5bCx5pS26LW377yM5YWz5bCx5YGc55WZ44CCDQogICAgICovDQogICAgcHJpdmF0ZSBmdW4gZmluaXNoKHg6IEZsb2F0LCB5OiBGbG9hdCwgd2h5OiBTdHJpbmcpIHsNCiAgICAgICAgdHJ5IHsNCiAgICAgICAgICAgIGlmICghcnVuQ2F0Y2hpbmcgeyBGbHlGYW5ILmFsaXZlKCkgfS5nZXRPckRlZmF1bHQoZmFsc2UpKSByZXR1cm4NCiAgICAgICAgICAgIGlmICgheC5pc05hTigpKSBydW5DYXRjaGluZyB7IEZseUZhbkguaGl0VXAoeCwgeSkgfQ0KICAgICAgICAgICAgdmFsIHNlbCA9IHJ1bkNhdGNoaW5nIHsgRmx5RmFuSC5zZWwoKSB9LmdldE9yRGVmYXVsdCgtMSkNCiAgICAgICAgICAgIGlmIChzZWwgPj0gMCkgew0KICAgICAgICAgICAgICAgIFNMb2cucigici1jZy1lbmQiLCAiQ29ybmVyR2VzdHVyZTogJHdoeSDihpIg5ZCv5Yqo6YCJ5Lit6aG5IiwgMzAwTCkNCiAgICAgICAgICAgICAgICBGbHlGYW5ILnJlbGVhc2UoKQ0KICAgICAgICAgICAgfSBlbHNlIHsNCiAgICAgICAgICAgICAgICB2YWwgc3RheU9mZiA9IHJ1bkNhdGNoaW5nIHsgQ2ZnLmZseVN0YXlPZmYoKSB9LmdldE9yRGVmYXVsdChmYWxzZSkNCiAgICAgICAgICAgICAgICBTTG9nLnIoInItY2ctZW5kIiwgIkNvcm5lckdlc3R1cmU6ICR3aHkg4oaSICIgKyAoaWYgKHN0YXlPZmYpICLmlLbotbciIGVsc2UgIuWBnOeVmSIpLCAzMDBMKQ0KICAgICAgICAgICAgICAgIGlmIChzdGF5T2ZmKSBGbHlGYW5ILmhpZGUodHJ1ZSkgZWxzZSBGbHlGYW5ILnN0YXkoKQ0KICAgICAgICAgICAgfQ0KICAgICAgICB9IGNhdGNoICh0OiBUaHJvd2FibGUpIHsNCiAgICAgICAgICAgIFNMb2cuZSgiQ29ybmVyR2VzdHVyZTog5pS25bC+5byC5bi4IiwgdCkNCiAgICAgICAgfSBmaW5hbGx5IHsNCiAgICAgICAgICAgIHJ1bkNhdGNoaW5nIHsgRmx5U3RhdGUuc2V0T3BlbihmYWxzZSkgfQ0KICAgICAgICAgICAgcmVzZXQoKQ0KICAgICAgICB9DQogICAgfQ0KDQogICAgcHJpdmF0ZSBmdW4gcmVzZXQoKSB7DQogICAgICAgIHBoYXNlID0gUEhBU0VfSURMRQ0KICAgICAgICBzaWRlID0gMA0KICAgICAgICBtb3ZlZCA9IGZhbHNlDQogICAgICAgIGxhc3RTZWwgPSAtMQ0KICAgICAgICBmaW5nZXJEb3duID0gZmFsc2UNCiAgICB9DQp9DQo=
+package com.oupao.wiz
+
+import android.os.SystemClock
+import android.view.MotionEvent
+
+/**
+ * 名称：角区滑动 → 扇形菜单的唯一状态机（4.0-4293 重构）
+ *
+ * ## 事件源（唯一）
+ * 只用 WMS 的指针旁听（[FlyH.reg] 注册的 `WindowManagerPolicyConstants.PointerEventListener`，
+ * 内部是 `PointerEventDispatcher0`）。它是 `SPY | DO_NOT_PILFER`：
+ * 收到屏幕触摸的副本，不消费，点击照常落到 App。
+ * `DO_NOT_PILFER` 不保证不会收到 `CANCEL`；取消时仅清理，不启动选择。
+ *
+ * ## 抢流（与菜单解耦）
+ * [CornerPilfer] 自己拿一条 InputMonitor 通道，只在"这确实是一条角区呼出手势"时
+ * `pilferPointers()`，目的是让底层 App 别跟着滚。抢流成功与否、之后那条通道还收不收事件，
+ * 都不影响菜单 —— 菜单只认旁听。
+ *
+ * ## 状态机
+ *   IDLE  --DOWN 落在角区且门禁放行-->  TRACK
+ *   TRACK --位移达到呼出判据-------->  show + 振动  -->  MENU
+ *   TRACK/MENU --UP----------------->  选中→启动；否则按「松手自动收起」收起/停留
+ *   TRACK/MENU --CANCEL------------->  收起并清理，不启动选择
+ *
+ * 硬约束：
+ *   ① 输入法弹出 / 游戏 / 锁屏时整条手势不接：不振动、不建菜单；
+ *   ② 松手一定收尾（不会出现"菜单挂在屏幕上"）。
+ */
+object CornerGesture {
+
+    private const val PHASE_IDLE = 0
+    private const val PHASE_TRACK = 1
+    private const val PHASE_MENU = 2
+    private const val PHASE_BLOCKED = 3
+
+    /** 手指"还在屏上"的判定窗口：持续这么久没有任何事件就不再认为它按着 */
+    private const val STALE_MS = 3000L
+
+    /** 当前手势的边（1 左 / 2 右 / 0 无）。FlyFanH 据此判断手势是否还在进行 */
+    @Volatile
+    var side: Int = 0
+        private set
+
+    /** 最近一次角区呼出的边（不随手势结束清零）。MorePanel 用它选左右两侧的数据 */
+    @Volatile
+    var lastCornerSide: Int = 0
+        private set
+
+    @Volatile
+    private var phase = PHASE_IDLE
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = false
+    private var lastSel = -1
+    private var lastEventAt = 0L
+    private var fingerDown = false
+
+    /** 手指仍按在屏上（且我们还在跟这条手势） */
+    @JvmStatic
+    fun fingerStillDown(): Boolean =
+        fingerDown && (SystemClock.uptimeMillis() - lastEventAt) < STALE_MS
+
+    /**
+     * 投递入口（任意线程）——统一切到主线程，窗口操作必须在主线程。
+     */
+    @JvmStatic
+    fun post(a: Int, x: Float, y: Float) {
+        if (a < MotionEvent.ACTION_DOWN || a > MotionEvent.ACTION_CANCEL) return
+        // 没有在跟踪的手势时，MOVE 直接丢掉：省掉每个触摸事件一次 Handler 投递
+        // （WMS 指针监听是整屏旁听，普通滑动也会每帧进来）。
+        if (a == MotionEvent.ACTION_MOVE && (phase == PHASE_IDLE || phase == PHASE_BLOCKED)) return
+        val h = runCatching { Hooks.main() }.getOrNull() ?: return
+        pendA.set(a)
+        pendX = x
+        pendY = y
+        if (a == MotionEvent.ACTION_MOVE && pendPosted) {
+            return   // 已有一帧待投递：用最新坐标合并，不再入队
+        }
+        pendPosted = true
+        h.post(deliver)
+    }
+
+    /** 待投递的手势事件（用同一份坐标合并 MOVE，避免每个触摸事件都分配 Runnable/Message）。 */
+    private val pendA = java.util.concurrent.atomic.AtomicInteger(-1)
+    @Volatile
+    private var pendX = 0f
+    @Volatile
+    private var pendY = 0f
+    @Volatile
+    private var pendPosted = false
+
+    private val deliver = object : Runnable {
+        override fun run() {
+            pendPosted = false
+            val a = pendA.getAndSet(-1)
+            if (a < 0) return
+            runCatching { onEvent(a, pendX, pendY) }
+                .onFailure { SLog.e("CornerGesture: 事件异常", it) }
+        }
+    }
+
+    @Synchronized
+    private fun onEvent(a: Int, x: Float, y: Float) {
+        lastEventAt = SystemClock.uptimeMillis()
+        when (a) {
+            MotionEvent.ACTION_DOWN -> onDown(x, y)
+            MotionEvent.ACTION_MOVE -> onMove(x, y)
+            MotionEvent.ACTION_UP -> onUp(x, y)
+            MotionEvent.ACTION_CANCEL -> onCancel()
+        }
+    }
+
+    /** 输入法 / 游戏 / 锁屏：任一命中就整条手势不接（不抢流、不振动、不建菜单） */
+    internal fun blockedNow(): Boolean = blocked()
+
+    /** 门禁缓存：DOWN 与首次 MOVE 各问一次，内部是三次反射/状态查询，300ms 内复用 */
+    @Volatile
+    private var blockedAt = 0L
+    @Volatile
+    private var blockedVal = false
+
+    private fun blocked(): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if ((now - blockedAt) < 300L) {
+            return blockedVal
+        }
+        val v = runCatching { Hooks.imeShown() }.getOrDefault(false) ||
+                runCatching { Hooks.gameBlock() }.getOrDefault(false) ||
+                runCatching { Guard.keyguardLocked() }.getOrDefault(false)
+        blockedVal = v
+        blockedAt = now
+        return v
+    }
+
+    private fun onDown(x: Float, y: Float) {
+        fingerDown = true
+        // 菜单已经在屏上（且不是停留态）：不收、不重建，后续 MOVE 继续驱动它
+        if (runCatching { FlyFanH.alive() && !FlyFanH.staying() }.getOrDefault(false)) {
+            phase = PHASE_MENU
+            moved = true
+            lastSel = -1
+            downX = x
+            downY = y
+            return
+        }
+        phase = PHASE_IDLE
+        side = 0
+        moved = false
+        lastSel = -1
+        downX = x
+        downY = y
+
+        // 菜单停留在等选择：不吃新手势（点选交给菜单窗口自己处理）
+        if (runCatching { FlyFanH.staying() }.getOrDefault(false)) {
+            phase = PHASE_BLOCKED
+            return
+        }
+        if (blocked()) {
+            phase = PHASE_BLOCKED
+            SLog.r("r-cg-gate", "CornerGesture: 门禁拦下（输入法/游戏/锁屏）", 1000L)
+            return
+        }
+        val c = Cfg.sysContext() ?: run {
+            phase = PHASE_BLOCKED
+            return
+        }
+        val dm = c.resources.displayMetrics
+        val r = FlyS.radiusNow()
+        val lr = FlyS.lrNow()
+        if (r <= 0 || lr == 0) {
+            phase = PHASE_BLOCKED
+            return
+        }
+        val sd = FlyGeom.side(
+            x, y,
+            dm.widthPixels.toFloat(), dm.heightPixels.toFloat(),
+            r.toFloat(), lr
+        )
+        if (sd == FlyGeom.SIDE_NONE) {
+            phase = PHASE_BLOCKED
+            return
+        }
+        phase = PHASE_TRACK
+        side = sd
+        lastCornerSide = sd
+        SLog.r("r-cg-down", "CornerGesture: DOWN side=$sd ${x.toInt()},${y.toInt()}", 500L)
+    }
+
+    private fun onMove(x: Float, y: Float) {
+        if (phase == PHASE_IDLE || phase == PHASE_BLOCKED) return
+        fingerDown = true
+
+        if (phase == PHASE_TRACK && !moved) {
+            val c = Cfg.sysContext() ?: return
+            val dm = c.resources.displayMetrics
+            var slop = 8.0f * dm.density
+            runCatching {
+                slop = android.view.ViewConfiguration.get(c).scaledTouchSlop.toFloat()
+            }
+            val claimed = FlyGeom.claimed(side, downX, downY, x, y, slop, dm.density)
+            val upward = downY - y
+            val vertical = upward >= FlyGeom.upwardThreshold(slop, dm.density) &&
+                upward >= Math.abs(x - downX) * 2f
+            if (!claimed && !vertical) return
+            // 按下之后输入法可能才弹出来：呼出前再判一次
+            if (blocked()) {
+                phase = PHASE_BLOCKED
+                return
+            }
+            moved = true
+            runCatching { FlyFanH.show(c, side, x, y) }
+            if (!runCatching { FlyFanH.alive() }.getOrDefault(false)) {
+                phase = PHASE_BLOCKED
+                return
+            }
+            phase = PHASE_MENU
+            lastSel = -1
+            runCatching { FlyH.buzz() }
+            SLog.r("r-cg-show", "CornerGesture: 呼出菜单 side=$side", 500L)
+        }
+
+        if (phase == PHASE_MENU) {
+            if (!runCatching { FlyFanH.alive() }.getOrDefault(false)) {
+                reset()
+                return
+            }
+            runCatching {
+                FlyFanH.move(x, y, true)
+                val cur = FlyFanH.sel()
+                if (cur != lastSel) {
+                    lastSel = cur
+                    if (cur >= 0) FlyH.buzz()
+                }
+            }.onFailure { SLog.e("CornerGesture: move 异常", it) }
+        }
+    }
+
+    private fun onUp(x: Float, y: Float) {
+        if (phase == PHASE_BLOCKED || phase == PHASE_IDLE) {
+            reset()
+            return
+        }
+        finish(x, y, "松手")
+    }
+
+    private fun onCancel() {
+        if (phase == PHASE_BLOCKED || phase == PHASE_IDLE) {
+            reset()
+            return
+        }
+        // DO_NOT_PILFER 不保证不会收到 CANCEL；取消只清理，不启动选择。
+        try {
+            FlyFanH.hide(true)
+        } catch (t: Throwable) {
+            SLog.e("CornerGesture: 取消异常", t)
+        } finally {
+            runCatching { FlyState.setOpen(false) }
+            reset()
+        }
+    }
+
+    /**
+     * 收尾：选中了 → 启动；没选 → 「松手自动收起」开就收起，关就停留。
+     */
+    private fun finish(x: Float, y: Float, why: String) {
+        try {
+            if (!runCatching { FlyFanH.alive() }.getOrDefault(false)) return
+            if (!x.isNaN()) runCatching { FlyFanH.hitUp(x, y) }
+            val sel = runCatching { FlyFanH.sel() }.getOrDefault(-1)
+            if (sel >= 0) {
+                SLog.r("r-cg-end", "CornerGesture: $why → 启动选中项", 300L)
+                FlyFanH.release()
+            } else {
+                val stayOff = runCatching { Cfg.flyStayOff() }.getOrDefault(false)
+                SLog.r("r-cg-end", "CornerGesture: $why → " + (if (stayOff) "收起" else "停留"), 300L)
+                if (stayOff) FlyFanH.hide(true) else FlyFanH.stay()
+            }
+        } catch (t: Throwable) {
+            SLog.e("CornerGesture: 收尾异常", t)
+        } finally {
+            runCatching { FlyState.setOpen(false) }
+            reset()
+        }
+    }
+
+    private fun reset() {
+        phase = PHASE_IDLE
+        side = 0
+        moved = false
+        lastSel = -1
+        fingerDown = false
+    }
+}
