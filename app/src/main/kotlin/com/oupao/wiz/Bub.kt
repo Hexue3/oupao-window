@@ -3,9 +3,16 @@ package com.oupao.wiz
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Region
+import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -20,19 +27,10 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 
 /**
- * 合并气泡（**只改形态，不改信息流**），支持**多个气泡同时存在**。
+ * 合并气泡：通知快照仍由 Sug 负责，本类只绘制和管理单个消息气泡。
  *
- * 信息流沿用 `Sug.show(kind)`：判定（同会话跳过 / keepOld / 游戏屏蔽）、
- * 头像（应用图标兜底 + 微信QQ 角标）、文本（`Sug.txt`）、点击（`Sug.fire()`）都在 Sug 里。
- * 本类只负责形态：圆泡 + 向右/左延伸的信息长条（信息是画出来的虚空）、光晕、
- * 信息超时收回、常驻、上下滑切换（可选上滑/下滑关闭）、左右滑展开收起、
- * 长按拖动 + 记忆位置、**双击关闭**（单击要等 200ms 确认没有第二下才打开小窗）。
- *
- * ## 多窗口语义
- * - **常驻(persist)**：每条新通知都新开一个气泡窗口（最多 3 个，超出丢最老的），
- *   互相不覆盖、各自独立拖动/点击/收起 → 常驻气泡不会被后来者"占位"。
- * - **非常驻**：只有一个气泡窗口，新通知替换旧的（和以前一致）。
- * - `Sug.dismiss()`（通知被清等）→ 收掉全部窗口。
+ * 圆形图标与信息面板由同一 Canvas 轮廓绘制；支持信息收展、消息历史切换、拖动记忆位置、
+ * 常驻与超时、上下滑关闭/切换、左右滑收展和双击关闭。
  *
  * 接线：`Sug$S.run()` → `Sug.show(2)`；`Sug.show()` 末尾 `Bub.attach(snapshot)`。
  */
@@ -68,6 +66,11 @@ object Bub {
 
     private val wins = ArrayList<Win>()
     private val main = Handler(Looper.getMainLooper())
+    /** 拖动中：暂缓一切"收起/销毁"请求，避免手指还按着气泡就整颗消失 */
+    private var dragHold = false
+
+    @JvmStatic
+    fun setDragHold(b: Boolean) { dragHold = b }
 
     /** 最近消息环：**全局**的（通知气泡虽然每次替换窗口，但环要跨通知累积，上下滑才有得切） */
     private val ring = ArrayList<Snap>()
@@ -133,7 +136,13 @@ object Bub {
     fun hideSoon(delayMs: Long) {
         main.post {
             hideSoonRun?.let { main.removeCallbacks(it) }
-            val r = Runnable { hideSoonRun = null; hideAll() }
+            val r = object : Runnable {
+                override fun run() {
+                    if (dragHold) { main.postDelayed(this, 300L); return }
+                    hideSoonRun = null
+                    hideAll()
+                }
+            }
             hideSoonRun = r
             main.postDelayed(r, delayMs.coerceIn(0L, 5000L))
         }
@@ -160,10 +169,13 @@ object Bub {
         // 等 attach() 跑到时窗口已经没了 → 每次都重建。这里改成短暂延时 + 可取消。
         cancelPendingHide()
         val seq = ++hideSeq
-        val doIt = Runnable {
-            if (seq != hideSeq) return@Runnable
-            pendingHide = null
-            hideAll()
+        val doIt = object : Runnable {
+            override fun run() {
+                if (seq != hideSeq) return
+                if (dragHold) { main.postDelayed(this, 300L); return }
+                pendingHide = null
+                hideAll()
+            }
         }
         pendingHide = doIt
         main.postDelayed(doIt, 180L)
@@ -220,6 +232,56 @@ object Bub {
         loadPos(ctx)
     }.getOrNull()
 
+    // ================= 输入法区域 =================
+
+    private var imeH = 0
+    private var imeAt = 0L
+
+    /** 当前输入法高度（px）。200ms 缓存；force=true 时强制重读。 */
+    @JvmStatic
+    fun imeHeight(ctx: Context, force: Boolean = false): Int {
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - imeAt < 200L) return imeH
+        imeAt = now
+        var h = 0
+        val shown = Sug.imeVis != 0
+        runCatching {
+            val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE)
+                as android.view.inputmethod.InputMethodManager
+            val m = android.view.inputmethod.InputMethodManager::class.java
+                .getDeclaredMethod("getInputMethodWindowVisibleHeight")
+            m.isAccessible = true
+            h = (m.invoke(imm) as? Int) ?: 0
+        }.onFailure {
+            h = runCatching {
+                val wm = ctx.getSystemService(android.view.WindowManager::class.java)
+                wm.currentWindowMetrics.windowInsets
+                    .getInsets(android.view.WindowInsets.Type.ime()).bottom
+            }.getOrDefault(0)
+        }
+        // system_server 里 IMM 拿不到真实高度（恒 0）：键盘可见时按屏幕 45% 估算
+        if (h <= 0 && shown) h = (ctx.resources.displayMetrics.heightPixels * 0.45f).toInt()
+        imeH = h
+        return imeH
+    }
+
+    /** 输入法显示/隐藏：让所有气泡刷新裁切与触摸状态（事件驱动，不轮询） */
+    @JvmStatic
+    fun onImeChanged() {
+        main.post {
+            for (w in wins.toList()) {
+                runCatching { w.onImeChangedPublic() }
+            }
+        }
+    }
+
+    /** 用户正在碰气泡：撤销「通知被取消」和「延时销毁」的定时器，避免拖动中途整颗消失 */
+    @JvmStatic
+    fun keepAlive() {
+        cancelHideSoon()
+        cancelPendingHide()
+    }
+
     // ================= 单个气泡窗口 =================
 
     private class Snap(val message: NotificationSnapshot)
@@ -255,9 +317,44 @@ object Bub {
         private var gen = 0
         private var lastToggleAt = 0L
         private var resizeSeq = 0
-        /** 4111：窗口创建时按「圆泡 + 本会话可用最大文字宽」一次定死的宽度 */
         private var maxTextW = 0
         private var currentMessage: NotificationSnapshot? = null
+        private var edgeSnapRun: Runnable? = null
+        private val edgeSnapGap = Ui.dp(ctx, 28)
+        private var tucked = false
+        private var tuckAnim: ValueAnimator? = null
+        private val imeLoc = IntArray(2)
+        private var imeSettle: Runnable? = null
+
+        /** 键盘显示/隐藏或落定后刷新：裁切由 onDraw 读 imeHeight 完成，这里只更新触摸标志 */
+        private fun refreshImeState() {
+            val v = view ?: return
+            val p = lp ?: return
+            val ime = imeHeight(ctx, true)
+            var covered = false
+            if (ime > 0 && !v.draggingNow()) {
+                v.getLocationOnScreen(imeLoc)
+                val sh = if (screenH > 0) screenH else ctx.resources.displayMetrics.heightPixels
+                covered = imeLoc[1] >= sh - ime
+            }
+            SLog.i("Bub: 键盘高度=" + ime + " 完全盖住=" + covered)
+            val flag = 0x10 // FLAG_NOT_TOUCHABLE
+            val has = (p.flags and flag) != 0
+            if (covered != has) {
+                p.flags = if (covered) p.flags or flag else p.flags and flag.inv()
+                runCatching { wm.updateViewLayout(v, p) }
+                SLog.i("Bub: 键盘完全盖住=" + covered)
+            }
+            v.invalidate()
+        }
+
+        fun onImeChangedPublic() {
+            refreshImeState()
+            imeSettle?.let { main.removeCallbacks(it) }
+            val r = Runnable { imeSettle = null; refreshImeState() }
+            imeSettle = r
+            main.postDelayed(r, 400L)
+        }
 
         fun show(snapshot: NotificationSnapshot): Boolean = runCatching {
         // 2975：灭屏/锁屏不弹气泡
@@ -279,7 +376,7 @@ object Bub {
             v.setItem(snapshot.bmp, snapshot.txt)
 
             val scr = runCatching { BubPos.screen(ctx) }.getOrNull()
-            if (scr != null) { screenW = scr[0]; screenH = scr[1] }
+            if (scr != null) { screenW = scr[0]; screenH = scr[1]; v.screenHpx = scr[1] }
 
             val p = oldLp
             p.height = v.minH()
@@ -335,10 +432,8 @@ object Bub {
             )
 
             runCatching { v.popFromCenter() }
-            v.startHalo {
-                if (Sug.infoOn() && !snapshot.txt.isNullOrEmpty()) expand(true)
-                else { v.haloDone(); armInfoClock(); scheduleBubbleHide() }
-            }
+            if (Sug.infoOn() && !snapshot.txt.isNullOrEmpty()) expand(true)
+            else { scheduleBubbleHide(); scheduleEdgeSnap() }
             true
         }.onFailure { SLog.e("Bub: Win.show 异常", it) }.getOrDefault(false)
 
@@ -399,12 +494,12 @@ object Bub {
             if (showTxt) v.setShownInstant() else v.setClosedInstant()
             val newExtra = v.curExtra()
             // 窗口先撑到两者较大值（窗口透明），再让**气泡本身**原地延长/缩短
-            resizeWindow(maxOf(oldExtra, newExtra))
+            resizeWindow(forceWide = showTxt)
             v.animateExtra(oldExtra, newExtra, 360L)
             if (newExtra < oldExtra) {
                 val seq = ++resizeSeq
                 main.postDelayed({
-                    if (seq == resizeSeq) resizeWindow(v.curExtra())
+                    if (seq == resizeSeq) resizeWindow()
                 }, 400L)
             }
             runCatching { v.popFromCenter() }   // 来信息弹一下（弹簧，无 alpha 闪烁）
@@ -418,6 +513,11 @@ object Bub {
         fun destroy() {
             gen++
             cancelTimers()
+            cancelEdgeSnap()
+            tuckAnim?.cancel()
+            tuckAnim = null
+            imeSettle?.let { main.removeCallbacks(it) }
+            imeSettle = null
             val v = view
             val w = lp
             view = null
@@ -431,16 +531,19 @@ object Bub {
         private fun expand(open: Boolean, seedVel: Float = Float.NaN) {
             val v = view ?: return
             cancelTimers()
-            // ★先给窗口留出目标宽度，否则展开过程会被窗口裁掉 → 看起来"没有动效"
-            if (open) resizeWindow(v.textW * 1.06f + Ui.dp(ctx, 6).toFloat())
+            cancelEdgeSnap()
+            if (open) untuck()
+            // 先给窗口留出目标宽度，否则展开过程会被窗口裁掉
+            if (open) resizeWindow(forceWide = true)
             v.animateOpen(
                 open,
                 seedVel,
                 onFrame = { v.invalidate() },
                 onEnd = {
-                    resizeWindow(v.curExtra())     // 宽窗口跟着收回/展开
+                    resizeWindow()
                     applyPosition()
                     if (open) { armInfoClock(); scheduleCollapse() } else scheduleBubbleHide()
+                    if (!open) scheduleEdgeSnap()
                 }
             )
         }
@@ -494,27 +597,27 @@ object Bub {
         }
 
         /**
-         * 4112：窗口宽度**只增不减**。
-         * 4111 按第一条消息定死 → 更长的消息被裁掉（用户截图）。
-         * 4108 起 gravity 锚定：被锚定的边（圆泡侧）与宽度无关，加宽不移动圆泡、
-         * x 也不用改 → 只增不减既放得下长消息，又保持"窗口不动 = 不抽搐"。
+         * 展开时撑开窗口、收起时缩回圆泡大小。
+         * 收起后如果不缩回，预留的长条宽度会变成一大片透明区域继续吃触摸，
+         * 导致"有气泡时点其他地方失效"。
+         * 窗口用 gravity 锚定在圆泡那一侧，改宽度不会移动圆泡。
          */
-        private fun resizeWindow(extra: Float) {
+        private fun resizeWindow(forceWide: Boolean = false) {
             val v = view ?: return
             val p = lp ?: return
-            val target = v.minW() + (extra * 1.10f).toInt() + Ui.dp(ctx, 4)
-            if (target > p.width) {
-                p.width = target
-                v.winW = target
-                runCatching { wm.updateViewLayout(v, p) }   // gravity 锚定：x 不动
-            }
+            val wide = forceWide || (Sug.infoOn() && v.openFrac() > 0.5f)
+            val target = v.minW() + (if (wide) v.reserveExtra() else 0)
+            if (target == p.width) { v.invalidate(); return }
+            p.width = target
+            v.winW = target
+            applyWindowX(p, v)              // 锚定边不变，圆泡不动
+            runCatching { wm.updateViewLayout(v, p) }
             v.invalidate()
         }
 
         private fun applySize(full: Boolean) {
-            val v = view ?: return
-            if (full) resizeWindow(v.textW)
-            v.invalidate()
+            if (full) resizeWindow(forceWide = true)
+            view?.invalidate()
         }
 
         private fun showFix() {
@@ -627,13 +730,20 @@ object Bub {
             v.dir = if (rightSpace >= leftSpace) 1 else -1
             v.limitText((if (v.dir > 0) rightSpace else leftSpace) - v.pad)
             // ★ 4060：信息气泡关着 → 切消息也只换头像，不展开文字
-            if (Sug.infoOn()) v.setShownInstant() else v.setClosedInstant()
+            val wasOpen = v.openFrac() > 0.5f
+            if (Sug.infoOn() && wasOpen) v.setShownInstant()
+            else if (!Sug.infoOn()) v.setClosedInstant()
             val newExtra = v.curExtra()
-            resizeWindow(maxOf(oldExtra, newExtra))
-            v.animateExtra(oldExtra, newExtra, 300L)   // 长则延长、短则缩短（原地）
+            if (Sug.infoOn() && !wasOpen) {
+                resizeWindow(forceWide = true)
+                expand(true)
+            } else {
+                resizeWindow(forceWide = Sug.infoOn() && wasOpen)
+                v.animateExtra(oldExtra, newExtra, 300L)   // 长则延长、短则缩短（原地）
+            }
             if (newExtra < oldExtra) {
                 val seq = ++resizeSeq
-                main.postDelayed({ if (seq == resizeSeq) resizeWindow(v.curExtra()) }, 380L)
+                main.postDelayed({ if (seq == resizeSeq) resizeWindow() }, 380L)
             }
             armInfoClock()   // 换了一条消息：重新从头计时
             if (Sug.infoOn()) scheduleCollapse() else scheduleBubbleHide()
@@ -655,24 +765,86 @@ object Bub {
             }
         }
 
+        /** 收起成圆、停在屏幕边缘附近 → 3 秒后把泡体滑进边缘，只留 1/3（窗口不动） */
+        private fun scheduleEdgeSnap() {
+            cancelEdgeSnap()
+            val v = view ?: return
+            if (v.isOpen() || tucked) return
+            val sw = if (screenW > 0) screenW else ctx.resources.displayMetrics.widthPixels
+            val leftGap = circleLeft - v.pad
+            val rightGap = sw - (circleLeft + v.circle + v.pad)
+            if (minOf(leftGap, rightGap) > edgeSnapGap) return
+            val r = Runnable {
+                edgeSnapRun = null
+                val vv = view ?: return@Runnable
+                if (vv.isOpen()) return@Runnable
+                val sw2 = if (screenW > 0) screenW else ctx.resources.displayMetrics.widthPixels
+                val lg = circleLeft - vv.pad
+                val rg = sw2 - (circleLeft + vv.circle + vv.pad)
+                val left = lg <= edgeSnapGap && lg <= rg
+                val right = !left && rg <= edgeSnapGap
+                if (!left && !right) return@Runnable
+                val sb = IntArray(2)
+                vv.screenBounds(sb)
+                val shift = if (left) (-vv.circle * 2f / 3f) - sb[0]
+                else (sw2 + vv.circle * 2f / 3f) - sb[1]
+                tucked = true
+                SLog.i("Bub: 边缘停留 3s → 藏进屏幕 " + (if (left) "左" else "右"))
+                animateTuck(shift, 0.55f)
+            }
+            edgeSnapRun = r
+            main.postDelayed(r, 3000L)
+        }
+
+        private fun cancelEdgeSnap() {
+            edgeSnapRun?.let { main.removeCallbacks(it) }
+            edgeSnapRun = null
+        }
+
+        private fun untuck() {
+            if (!tucked) return
+            tucked = false
+            animateTuck(0f, 1f)
+        }
+
+        private fun animateTuck(toShift: Float, toAlpha: Float) {
+            val v = view ?: return
+            val fromShift = v.tuckShift
+            val fromAlpha = v.alpha
+            tuckAnim?.cancel()
+            val a = ValueAnimator.ofFloat(0f, 1f)
+            a.duration = 240L
+            a.interpolator = DecelerateInterpolator()
+            a.addUpdateListener {
+                val f = it.animatedValue as Float
+                v.tuckShift = fromShift + (toShift - fromShift) * f
+                v.alpha = fromAlpha + (toAlpha - fromAlpha) * f
+                v.invalidate()
+            }
+            a.addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    tuckAnim = null
+                    v.tuckShift = toShift
+                    v.alpha = toAlpha
+                    v.invalidate()
+                }
+            })
+            tuckAnim = a
+            a.start()
+        }
+
         private fun savePos() {
             val p = lp ?: return
             val v = view ?: return
-            runCatching {
-                val snap = Ui.dp(ctx, 16)
-                if (screenW > 0) {
-                    val leftEdge = circleLeft - v.pad
-                    val rightEdge = circleLeft + v.circle + v.pad
-                    if (leftEdge <= snap) circleLeft = v.pad
-                    else if (rightEdge >= screenW - snap) circleLeft = screenW - v.pad - v.circle
-                    applyPosition()
-                }
-            }
             savePosAt(circleLeft - v.pad, p.y, ctx)
+            scheduleEdgeSnap()
         }
 
         private fun moveBy(dx: Int, dy: Int) {
             val p = lp ?: return
+            cancelEdgeSnap()
+            view?.noteDrag(dx.toFloat(), dy.toFloat())
+            view?.invalidate()
             circleLeft += dx
             p.y += dy
             applyPosition()
@@ -700,11 +872,38 @@ object Bub {
             private var avatar: Bitmap? = null
             private var text: String? = null
             private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val frostPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val innerShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val glintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val txtPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
-            private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val box = RectF()
-            private var layoutCache: StaticLayout? = null
+            private val circleBounds = RectF()
+            private val endBounds = RectF()
+            private val glintBounds = RectF()
+            private val fluidPath = Path()
+            private val iconClip = Path()
+            private val bubbleRegion = Region()
+            private val regionClip = Region()
+            private val sheenMatrix = Matrix()
+            private val glowMatrix = Matrix()
+            private val ringBounds = RectF()
+            private val locTmp = IntArray(2)
+            private var fillShader: LinearGradient? = null
+            private var rimShader: LinearGradient? = null
+            private var sheenShader: LinearGradient? = null
+            private var glowShader: RadialGradient? = null
+            private var frostShader: BitmapShader? = null
+            private var innerShadowShader: LinearGradient? = null
+            private var glowTint = -1
+            private var shaderCy = -1f
+            private var tint = 0
+            /** 真实屏幕高度（由 Win 建窗时给进来）：键盘裁切不能只看 displayMetrics */
+            var screenHpx = 0
             private var lastSlot = 1
             private var cacheMsg1: String? = null
             private var cacheAvail1 = 0
@@ -714,10 +913,15 @@ object Bub {
             private var cacheLayout2: StaticLayout? = null
 
             private var open = 0f
-            private var halo = 0f
-            private var haloOn = false
             private var textAlpha = 0f
-            private var anim: ValueAnimator? = null
+            private var iconP = 0f
+            private var iconV = 0f
+            private var landP = 0f
+            private var landV = 0f
+            private var dragVX = 0f
+            private var dragVY = 0f
+            /** 贴边时泡体在画布里的横向位移（窗口本身不动） */
+            var tuckShift = 0f
 
             private var downX = 0f
             private var downY = 0f
@@ -747,28 +951,64 @@ object Bub {
             private val thCancel = Ui.dp(ctx, 30)
             private val thSwipe = Ui.dp(ctx, 16)
 
+            /** 展开后泡体半径略小于收起时的圆：圆被拉长时上下收一点，像液体被拉伸。 */
+            private val barInset = Ui.dp(ctx, 2).toFloat()
+            /** 收起时图标不铺满整颗圆，留一圈玻璃泡体。 */
+            private val iconCollapsed = Ui.dp(ctx, 36).toFloat()
+            /** 展开后图标缩到这个尺寸，腾出的空间交给玻璃条。 */
+            private val iconSmall = Ui.dp(ctx, 30).toFloat()
+            private val iconGap = Ui.dp(ctx, 6).toFloat()
+            private val textPadEnd = Ui.dp(ctx, 6).toFloat()
             var textW = 0f
                 private set
 
             init {
-                bgPaint.color = 0xE6242424.toInt()
-                txtPaint.color = Ui.adaptText(-1)
+                txtPaint.color = 0xFF000000.toInt()
                 txtPaint.textSize = Ui.dp(ctx, 15).toFloat()
-                haloPaint.style = Paint.Style.STROKE
-                haloPaint.strokeWidth = Ui.dp(ctx, 2).toFloat()
-                haloPaint.color = 0x66FFFFFF
+                bmpPaint.isFilterBitmap = true
+                rimPaint.style = Paint.Style.STROKE
+                rimPaint.strokeWidth = Ui.dp(ctx, 1).toFloat().coerceAtLeast(1f)
+                ringPaint.style = Paint.Style.STROKE
+                ringPaint.strokeWidth = Ui.dp(ctx, 1).toFloat().coerceAtLeast(1f)
+                ringPaint.color = 0xFFFFFFFF.toInt()
+                innerShadowPaint.style = Paint.Style.STROKE
+                innerShadowPaint.strokeWidth = Ui.dp(ctx, 3).toFloat()
+                glintPaint.style = Paint.Style.STROKE
+                glintPaint.strokeWidth = (Ui.dp(ctx, 1) * 1.2f).coerceAtLeast(1f)
+                glintPaint.color = 0x8AFFFFFF.toInt()
             }
 
             fun setItem(bmp: Bitmap?, msg: String?) {
                 avatar = bmp
                 text = msg
-                layoutCache = null
+                tint = runCatching {
+                    val src = bmp ?: return@runCatching 0
+                    val w = src.width
+                    val h = src.height
+                    if (w <= 0 || h <= 0) return@runCatching 0
+                    var r = 0
+                    var g = 0
+                    var b = 0
+                    var n = 0
+                    val xs = intArrayOf(w / 2, w / 4, w * 3 / 4, w / 2)
+                    val ys = intArrayOf(h / 2, h / 4, h / 4, h * 3 / 4)
+                    for (i in 0 until 4) {
+                        val c = src.getPixel(xs[i].coerceIn(0, w - 1), ys[i].coerceIn(0, h - 1))
+                        if (((c ushr 24) and 0xFF) < 24) continue
+                        r += (c ushr 16) and 0xFF
+                        g += (c ushr 8) and 0xFF
+                        b += c and 0xFF
+                        n++
+                    }
+                    if (n == 0) 0 else (0xFF shl 24) or ((r / n) shl 16) or ((g / n) shl 8) or (b / n)
+                }.getOrDefault(0)
+                shaderCy = -1f
                 runCatching {
                     txtPaint.textSize = Ui.dp(context, if ((msg?.length ?: 0) > 7) 14 else 15).toFloat()
                 }
                 textW = if (msg.isNullOrEmpty()) 0f else {
                     val maxW = Ui.dp(context, 220).toFloat()
-                    minOf(txtPaint.measureText(msg) + Ui.dp(context, 16), maxW)
+                    minOf(txtPaint.measureText(msg) + Ui.dp(context, 6), maxW)
                 }
                 runCatching { updatePivot() }
                 invalidate()
@@ -784,6 +1024,50 @@ object Bub {
             fun minH(): Int = circle + pad * 2
             fun isOpen(): Boolean = open > 0.5f
             fun openFrac(): Float = open
+            fun draggingNow(): Boolean = dragging
+
+            /** 0 = 圆，1 = 完全展开的玻璃条 */
+            private fun eased(): Float {
+                val p = open.coerceIn(0f, 1f)
+                return p * p * (3f - 2f * p)
+            }
+
+            private fun barRadius(): Float = circle / 2f - barInset * eased()
+
+            /** 图标尺寸：收起时留一圈玻璃，展开时缩进玻璃条里（跟着自己的弹簧走） */
+            private fun iconSize(): Float {
+                val p = iconP.coerceIn(-0.045f, 1.045f)
+                return iconCollapsed + (iconSmall - iconCollapsed) * p
+            }
+
+            /** 完全展开时，右端圆心到图标圆心的距离 */
+            private fun targetExtra(): Float {
+                if (textW <= 0f) return 0f
+                return iconSmall / 2f + iconGap + textW + textPadEnd - (circle / 2f - barInset)
+            }
+
+            /** 窗口为条形预留的额外宽度 */
+            fun reserveExtra(): Int =
+                if (textW <= 0f) 0 else (targetExtra() * 1.14f).toInt() + Ui.dp(context, 8)
+
+            /** 当前泡体在屏幕上的左右边缘（未贴边时的真实位置） */
+            fun screenBounds(out: IntArray) {
+                getLocationOnScreen(locTmp)
+                val r = circle / 2f
+                val cx = circleCx()
+                out[0] = (locTmp[0] + cx - r).toInt()
+                out[1] = (locTmp[0] + cx + r).toInt()
+            }
+
+            /** 长按拿起：轻轻一提 */
+            fun liftForDrag() { landP = 0.045f; landV = 0f; invalidate() }
+            /** 松手落地：先压扁再弹回 */
+            fun land() { landP = -0.10f; landV = 2.6f; invalidate() }
+            /** 拖动速度：让泡体沿用力方向被拉长 */
+            fun noteDrag(dx: Float, dy: Float) {
+                dragVX = dragVX * 0.55f + dx * 0.45f
+                dragVY = dragVY * 0.55f + dy * 0.45f
+            }
 
             /** 手指上下滑动时：按进度 p（0~1）把相邻那条消息「逐渐」淡入/滑入 */
             fun setPreview(p: Float, next: Boolean) {
@@ -843,6 +1127,8 @@ object Bub {
                 releaseSpring()
                 open = 1f
                 textAlpha = 1f
+                iconP = 1f
+                iconV = 0f
                 invalidate()
             }
 
@@ -914,7 +1200,11 @@ object Bub {
             private fun springActive(): Boolean =
                 kotlin.math.abs(sv) > 0.6f || kotlin.math.abs(sxTarget - sx) > 0.6f ||
                 kotlin.math.abs(pulseV) > 0.004f || kotlin.math.abs(1f - pulseX) > 0.004f ||
-                oTarget >= 0f
+                oTarget >= 0f ||
+                kotlin.math.abs(iconV) > 0.003f ||
+                kotlin.math.abs(iconP - open.coerceIn(0f, 1f)) > 0.003f ||
+                kotlin.math.abs(landV) > 0.002f || kotlin.math.abs(landP) > 0.002f ||
+                kotlin.math.abs(dragVX) > 0.2f || kotlin.math.abs(dragVY) > 0.2f
 
             /** 每帧推进；dt 夹在 1/120~1/30，保证 30/60/120Hz 手感一致（handfeel §7.1） */
             private fun stepSprings(): Boolean {
@@ -947,6 +1237,20 @@ object Bub {
                         e?.invoke()
                     }
                 }
+                // 图标弹簧：更软、稍慢半拍，末端轻微过冲
+                val iconTarget = open.coerceIn(0f, 1f)
+                iconV += (iconTarget - iconP) * 150f * dt
+                iconV *= Math.pow(0.82f.toDouble(), (dt * 60f).toDouble()).toFloat()
+                iconP += iconV * dt
+                if (!iconP.isFinite() || iconP < -0.3f || iconP > 1.3f) { iconP = iconTarget; iconV = 0f }
+                // 落地弹簧
+                landV += (0f - landP) * 260f * dt
+                landV *= Math.pow(0.80f.toDouble(), (dt * 60f).toDouble()).toFloat()
+                landP += landV * dt
+                if (!landP.isFinite() || landP < -0.25f || landP > 0.25f) { landP = 0f; landV = 0f }
+                val dragDecay = Math.pow(0.78f.toDouble(), (dt * 60f).toDouble()).toFloat()
+                dragVX *= dragDecay
+                dragVY *= dragDecay
                 // ★兜底：任何 NaN/离谱值都可能让整帧画不出来（"动效消失"的元凶之一）
                 if (!sx.isFinite() || sx > 20000f || sx < -1f) { sx = sxTarget.coerceAtLeast(0f); sv = 0f }
                 if (!sv.isFinite()) sv = 0f
@@ -954,8 +1258,8 @@ object Bub {
                 return springActive()
             }
 
-            /** 当前"文字露出宽度" */
-            fun curExtra(): Float = textW * open
+            /** 当前应有的展开长度（不含原地更新的宽度弹簧） */
+            fun curExtra(): Float = targetExtra() * open.coerceIn(0f, 1f)
 
             /** 原地延长/缩短：只动画绘制宽度，窗口尺寸另外调（更省） */
             fun animateExtra(from: Float, to: Float, dur: Long) {
@@ -971,8 +1275,8 @@ object Bub {
 
             fun setClosedInstant() {
                 releaseSpring()
-                anim?.cancel(); anim = null
                 open = 0f; textAlpha = 0f
+                iconP = 0f; iconV = 0f
                 invalidate()
             }
 
@@ -989,38 +1293,26 @@ object Bub {
 
             /** 气泡被销毁（或窗口被摘掉）：撤掉挂着的「单击打开」和长按拖动 */
             override fun onDetachedFromWindow() {
+                if (dragging) {
+                    dragging = false
+                    Bub.setDragHold(false)
+                }
                 tapRunnable?.let { removeCallbacks(it) }
                 tapRunnable = null
                 arm?.let { removeCallbacks(it) }
                 arm = null
                 lastTapAt = 0L
                 secondTap = false
+                springOn = false
+                oTarget = -1f
+                ov = 0f
+                oFrame = null
+                oEnd = null
+                releaseSpring()
+                animate().cancel()
+                scaleX = 1f
+                scaleY = 1f
                 super.onDetachedFromWindow()
-            }
-
-            fun startHalo(onEnd: () -> Unit) {
-                haloOn = true; halo = 0f
-                val a = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 720
-                    interpolator = LinearInterpolator()
-                    addUpdateListener { halo = it.animatedValue as Float; invalidate() }
-                    doOnEnd { haloOn = false; halo = 0f; invalidate(); onEnd() }
-                }
-                anim?.cancel(); anim = a; a.start()
-            }
-
-            fun haloDone() { haloOn = false; halo = 0f; invalidate() }
-
-            fun animateUpdate(onEnd: () -> Unit) {
-                val a = ValueAnimator.ofFloat(1f, 0.88f, 1f).apply {
-                    duration = 200
-                    addUpdateListener {
-                        scaleX = it.animatedValue as Float
-                        scaleY = it.animatedValue as Float
-                    }
-                    doOnEnd { scaleX = 1f; scaleY = 1f; onEnd() }
-                }
-                anim?.cancel(); anim = a; a.start()
             }
 
             fun animateOpen(
@@ -1029,7 +1321,6 @@ object Bub {
                 onFrame: () -> Unit,
                 onEnd: () -> Unit
             ) {
-                anim?.cancel(); anim = null
                 releaseSpring()          // 宽度弹簧让位：open 是宽度的唯一主人
                 alpha = 1f
                 if (!animationsEnabled()) {
@@ -1054,112 +1345,255 @@ object Bub {
             }
 
             override fun onDraw(c: Canvas) {
-                val active = stepSprings()          // 弹簧：每帧推进（帧率无关）
-                val r = circle / 2f
+                // 气泡压在键盘上时，按键盘顶边裁掉——视觉上就是"被键盘盖住"
+                // 拖动中不裁：手指还按着的时候不能让气泡突然消失
+                val ime = if (dragging) 0 else imeHeight(context)
+                if (ime > 0) {
+                    getLocationOnScreen(locTmp)
+                    val sh = if (screenHpx > 0) screenHpx else resources.displayMetrics.heightPixels
+                    val imeTop = (sh - ime - locTmp[1]).toFloat()
+                    if (imeTop <= 0f) return
+                    if (imeTop < height) c.clipRect(0f, 0f, width.toFloat(), imeTop)
+                }
+                val active = stepSprings()
                 val cy = height / 2f
                 val cx = circleCx()
-
-                // 4109：挤压拉伸只保留 open 弹簧分量（用户手动展开/收起，幅度小）。
-                // 宽度弹簧 sv 在「来通知」那一跳会飙到饱和（±4.5%），绕圆心水平拉伸
-                // 在右半边气泡上表现为文字往左抽一下再弹回 —— 就是用户报的“左右抽搐”。
-                val stretch = (ov * 0.012f).coerceIn(-0.045f, 0.045f)
+                val stretch = (ov * 0.008f).coerceIn(-0.025f, 0.025f)
+                val dragSX = (dragVX * 0.004f).coerceIn(-0.045f, 0.045f)
+                val dragSY = (dragVY * 0.004f).coerceIn(-0.045f, 0.045f)
+                val landSX = 1f - landP * 0.55f
+                val landSY = 1f + landP
                 val baseSc = pulseX
 
                 val save0 = c.save()
-                c.scale(baseSc * (1f + stretch), baseSc * (1f - stretch), cx, cy)
+                c.scale(
+                    baseSc * (1f + stretch + dragSX) * landSX,
+                    baseSc * (1f - stretch + dragSY) * landSY,
+                    cx, cy
+                )
+                if (tuckShift != 0f) c.translate(tuckShift, 0f)
 
                 if (prevP > 0f && prevText != null) {
                     val p = prevP
                     drawBubbleBg(c)
-                    drawAvatar(c, avatar, 1f - p)      // 旧头像渐隐
-                    drawAvatar(c, prevBmp, p)          // 新头像渐现
-                    drawMsg(c, text, 1f - p)           // 旧文字渐隐
-                    drawMsg(c, prevText, p)            // 新文字渐现
+                    drawAvatar(c, avatar, 1f - p)
+                    drawAvatar(c, prevBmp, p)
+                    drawMsg(c, text, 1f - p)
+                    drawMsg(c, prevText, p)
                 } else {
                     drawBubbleBg(c)
                     drawAvatar(c, avatar, 1f)
                     drawMsg(c, text, 1f)
                 }
                 c.restoreToCount(save0)
-                drawHalo(c)
 
                 if (active) postInvalidateOnAnimation()
             }
 
-            /**
-             * 4107：圆心在窗口内**恒为 pad + r**——窗口永远从圆泡边缘向空侧伸展（gravity 锚定），
-             * 圆泡总是贴着被锚定的那条边，所以视图内圆心与 dir 无关，也不会随窗口宽度变。
-             * 文字伸展方向仍由 dir 决定（drawBubbleBg/drawMsg）。
-             */
+            /** 圆心在窗口内固定，左右展开只改变绘制方向。 */
             private fun circleCx(): Float = if (dir > 0) pad + circle / 2f else drawW() - pad - circle / 2f
 
-            /** 只画气泡背景 */
-            private fun drawBubbleBg(c: Canvas) {
-                val r = circle / 2f
+            /** 当前泡体长度：原地更新时走宽度弹簧，否则跟随展开进度 */
+            private fun drawExtra(): Float {
+                val target = targetExtra()
+                if (target <= 0f) return 0f
+                if (sx >= 0f && open > 0.99f) return sx.coerceAtLeast(0f)
+                return target * open.coerceIn(0f, 1.12f)
+            }
+
+            private fun withAlpha(color: Int, alpha: Int): Int =
+                (alpha.coerceIn(0, 255) shl 24) or (color and 0xFFFFFF)
+
+            private fun blendColor(base: Int, over: Int, f: Float): Int {
+                if (over == 0) return base
+                val k = f.coerceIn(0f, 1f)
+                val inv = 1f - k
+                val r = (((base shr 16) and 0xFF) * inv + ((over shr 16) and 0xFF) * k).toInt().coerceIn(0, 255)
+                val g = (((base shr 8) and 0xFF) * inv + ((over shr 8) and 0xFF) * k).toInt().coerceIn(0, 255)
+                val b = ((base and 0xFF) * inv + (over and 0xFF) * k).toInt().coerceIn(0, 255)
+                return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+
+            /** 玻璃填充、边缘高光、扫光只创建一次 */
+            private fun ensureShaders(cy: Float) {
+                if (fillShader != null && shaderCy == cy) return
+                shaderCy = cy
+                val half = circle / 2f
+                val top = blendColor(0xFFFFDEE1.toInt(), tint, 0.03f)
+                val bottom = blendColor(0xFFFFC3C9.toInt(), tint, 0.02f)
+                fillShader = LinearGradient(
+                    0f, cy - half, 0f, cy + half,
+                    intArrayOf(withAlpha(top, 0xEE), withAlpha(bottom, 0xE8)),
+                    floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+                )
+                rimShader = LinearGradient(
+                    0f, cy - half, 0f, cy + half,
+                    intArrayOf(0xB4FFFFFF.toInt(), 0x38FFFFFF, 0x10FFFFFF),
+                    floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+                )
+                innerShadowShader = LinearGradient(
+                    0f, cy - half, 0f, cy + half,
+                    intArrayOf(0x00000000, 0x00000000, 0x2AB0535D),
+                    floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP
+                )
+                bgPaint.shader = fillShader
+                rimPaint.shader = rimShader
+                innerShadowPaint.shader = innerShadowShader
+                if (frostShader == null) {
+                    val n = 48
+                    val grain = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+                    val px = IntArray(n * n)
+                    val rnd = java.util.Random(7L)
+                    for (i in px.indices) {
+                        val v = 0x58 + rnd.nextInt(0x58)
+                        px[i] = (0x0E shl 24) or (v shl 16) or (v shl 8) or v
+                    }
+                    grain.setPixels(px, 0, n, 0, 0, n, n)
+                    frostShader = BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+                    frostPaint.shader = frostShader
+                }
+                if (sheenShader == null) {
+                    val band = Ui.dp(context, 64).toFloat()
+                    sheenShader = LinearGradient(
+                        0f, 0f, band, 0f,
+                        intArrayOf(0x00FFFFFF, 0x26FFFFFF, 0x00FFFFFF),
+                        floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+                    )
+                    sheenPaint.shader = sheenShader
+                }
+                if (glowShader == null || glowTint != tint) {
+                    glowTint = tint
+                    val color = 0xFFFF9AA6.toInt()
+                    glowShader = RadialGradient(
+                        0f, 0f, circle * 1.55f,
+                        intArrayOf(withAlpha(color, 0x38), withAlpha(color, 0x00)),
+                        floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+                    )
+                    glowPaint.shader = glowShader
+                }
+            }
+
+            /** 泡体轮廓：左端圆盖 + 右端圆盖 + 两条直边；extra=0 时两盖重合就是正圆 */
+            private fun buildFluidPath(): Float {
+                val r = barRadius()
                 val cy = height / 2f
                 val cx = circleCx()
-                val extra = if (sx >= 0f && open > 0.995f) sx else textW * open
-                val bodyLeft = if (dir > 0) cx - r else cx - r - extra
-                val bodyRight = if (dir > 0) cx + r + extra else cx + r
-                box.set(bodyLeft, cy - r, bodyRight, cy + r)
-                c.drawRoundRect(box, r, r, bgPaint)
+                val extra = drawExtra()
+                circleBounds.set(cx - r, cy - r, cx + r, cy + r)
+                endBounds.set(cx + extra - r, cy - r, cx + extra + r, cy + r)
+                fluidPath.reset()
+                fluidPath.moveTo(cx, cy - r)
+                fluidPath.lineTo(cx + extra, cy - r)
+                fluidPath.arcTo(endBounds, -90f, 180f)
+                fluidPath.lineTo(cx, cy + r)
+                fluidPath.arcTo(circleBounds, 90f, 180f)
+                fluidPath.close()
+                return extra
+            }
+
+            private fun drawBubbleBg(c: Canvas) {
+                val cy = height / 2f
+                val cx = circleCx()
+                ensureShaders(cy)
+                val extra = buildFluidPath()
+                val barR = barRadius()
+                val save = c.save()
+                if (dir < 0) c.scale(-1f, 1f, cx, cy)
+                c.drawPath(fluidPath, bgPaint)
+                c.drawPath(fluidPath, frostPaint)
+                glowMatrix.setTranslate(cx, cy)
+                glowShader?.setLocalMatrix(glowMatrix)
+                c.drawPath(fluidPath, glowPaint)
+                if (extra > Ui.dp(context, 3)) {
+                    val band = Ui.dp(context, 64).toFloat()
+                    val left = cx - barR
+                    val right = cx + extra + barR
+                    val pos = 0.30f + 0.40f * eased()
+                    val px = left + (right - left) * pos - band / 2f
+                    sheenMatrix.setTranslate(px, 0f)
+                    sheenShader?.setLocalMatrix(sheenMatrix)
+                    c.drawPath(fluidPath, sheenPaint)
+                }
+                c.drawPath(fluidPath, rimPaint)
+                val innerSave = c.save()
+                c.clipPath(fluidPath)
+                c.drawPath(fluidPath, innerShadowPaint)
+                c.restoreToCount(innerSave)
+                glintBounds.set(circleBounds)
+                val gi = Ui.dp(context, 2).toFloat()
+                glintBounds.inset(gi, gi)
+                c.drawArc(glintBounds, 202f, 62f, false, glintPaint)
+                c.restoreToCount(save)
             }
 
             private fun drawAvatar(c: Canvas, bmp: Bitmap?, alphaMul: Float) {
                 if (bmp == null || alphaMul <= 0.01f) return
-                val r = circle / 2f
+                val s = iconSize()
                 val cy = height / 2f
                 val cx = circleCx()
-                box.set(cx - r, cy - r, cx + r, cy + r)
+                val pull = (kotlin.math.abs(iconV) * 0.022f).coerceIn(0f, 0.05f)
+                val halfW = (s / 2f) * (1f + pull * 1.5f)
+                val halfH = (s / 2f) * (1f - pull)
+                val shift = (if (dir > 0) 1f else -1f) * pull * Ui.dp(context, 3)
+                val icx = cx + shift
+                box.set(icx - halfW, cy - halfH, icx + halfW, cy + halfH)
+
+                iconClip.reset()
+                iconClip.addOval(box, Path.Direction.CW)
+                val save = c.save()
+                c.clipPath(iconClip)
                 bmpPaint.alpha = (alphaMul * 255).toInt().coerceIn(0, 255)
                 runCatching { c.drawBitmap(bmp, null, box, bmpPaint) }
                 bmpPaint.alpha = 255
+                c.restoreToCount(save)
+
+                ringPaint.alpha = ((0x38 + 0x18 * eased()) * alphaMul).toInt().coerceIn(0, 255)
+                val rr = Ui.dp(context, 1).toFloat()
+                ringBounds.set(icx - halfW - rr, cy - halfH - rr, icx + halfW + rr, cy + halfH + rr)
+                c.drawOval(ringBounds, ringPaint)
             }
 
             /** 圆心（view 坐标），给缩放动画当 pivot */
             fun centerX(): Float = circleCx()
             fun centerY(): Float = height / 2f
 
-            /** 只画文字（带透明度，用于渐隐/渐现） */
+            /** 文字按最终宽度排版，随玻璃条从图标一侧向外揭示 */
             private fun drawMsg(c: Canvas, msg: String?, alphaMul: Float) {
-                if (open <= 0.2f || msg.isNullOrEmpty() || alphaMul <= 0.01f) return
-                val r = circle / 2f
+                if (open <= 0.06f || msg.isNullOrEmpty() || alphaMul <= 0.01f) return
+                val layoutW = textW.toInt()
+                if (layoutW <= 0) return
+                val extra = drawExtra()
                 val cy = height / 2f
                 val cx = circleCx()
-                val extra = if (sx >= 0f && open > 0.995f) sx else textW * open
-                val bodyLeft = if (dir > 0) cx - r else cx - r - extra
-                val bodyRight = if (dir > 0) cx + r + extra else cx + r
-                val avail = extra - Ui.dp(context, 12)
-                if (avail <= Ui.dp(context, 8)) return
-                val x = if (dir > 0) bodyRight - Ui.dp(context, 12) - avail
-                else bodyLeft + Ui.dp(context, 12)
-                drawTextLayout(c, msg, x, cy, avail.toInt(), 0f, alphaMul * textAlpha)
-            }
-
-            private fun drawHalo(c: Canvas) {
-                if (!haloOn) return
-                val r = circle / 2f
-                val cy = height / 2f
-                val cx = circleCx()
-                box.set(cx - r - pad * 0.55f, cy - r - pad * 0.55f,
-                    cx + r + pad * 0.55f, cy + r + pad * 0.55f)
-                val head = -90f + halo * 360f
-                val fade = 1f - halo * 0.55f
-                haloPaint.alpha = (120 * fade).toInt(); c.drawArc(box, head, 90f, false, haloPaint)
-                haloPaint.alpha = (80 * fade).toInt(); c.drawArc(box, head - 70f, 70f, false, haloPaint)
-                haloPaint.alpha = (45 * fade).toInt(); c.drawArc(box, head - 60f, 60f, false, haloPaint)
+                val s = iconSize()
+                val textX: Float
+                val clipLeft: Float
+                val clipRight: Float
+                if (dir > 0) {
+                    textX = cx + s / 2f + iconGap
+                    clipLeft = textX
+                    clipRight = cx + extra + barRadius() - textPadEnd
+                } else {
+                    textX = cx - extra - barRadius() + textPadEnd
+                    clipLeft = textX
+                    clipRight = cx - s / 2f - iconGap
+                }
+                if (clipRight - clipLeft < Ui.dp(context, 4)) return
+                drawTextLayout(c, msg, textX, cy, layoutW, clipLeft, clipRight, alphaMul * textAlpha)
             }
 
             private fun drawTextLayout(
                 c: Canvas, msg: String, x: Float, cy: Float, avail: Int,
-                dy: Float = 0f, alphaMul: Float = 1f
+                clipLeft: Float, clipRight: Float, alphaMul: Float
             ) {
-                if (avail <= 0) return
+                if (avail <= 0 || clipRight <= clipLeft) return
                 val a0 = txtPaint.alpha
                 if (alphaMul < 1f) txtPaint.alpha = (a0 * alphaMul).toInt().coerceIn(0, 255)
                 val layout = layoutFor(msg, avail)
                 val save = c.save()
-                c.translate(x, cy - layout.height / 2f + dy)
+                val halfH = layout.height / 2f + Ui.dp(context, 1)
+                c.clipRect(clipLeft, cy - halfH, clipRight, cy + halfH)
+                c.translate(x, cy - layout.height / 2f)
                 layout.draw(c)
                 c.restoreToCount(save)
                 txtPaint.alpha = a0
@@ -1185,24 +1619,35 @@ object Bub {
             }
 
             private fun hitVisible(x: Float, y: Float): Boolean {
-                val r = circle / 2f
                 val cy = height / 2f
                 val cx = circleCx()
-                val dx = x - cx
+                // 贴边时泡体在画布上整体平移了 tuckShift，命中要反向补偿
+                val tx = x - tuckShift
+                val dx = tx - cx
                 val dy = y - cy
-                val rr = r + pad * 0.8f
-                if (dx * dx + dy * dy <= rr * rr) return true
-                val extra = textW * open
-                if (extra <= 0f) return false
-                val left = if (dir > 0) cx - r else cx - r - extra
-                val right = if (dir > 0) cx + r + extra else cx + r
-                return x >= left && x <= right && kotlin.math.abs(dy) <= r
+                val touchR = circle / 2f + pad * 0.5f
+                if (dx * dx + dy * dy <= touchR * touchR) return true
+                buildFluidPath()
+                val barR = barRadius()
+                val extra = drawExtra()
+                regionClip.set(
+                    kotlin.math.floor(cx - barR).toInt(),
+                    kotlin.math.floor(cy - barR).toInt(),
+                    kotlin.math.ceil(cx + extra + barR).toInt(),
+                    kotlin.math.ceil(cy + barR).toInt()
+                )
+                bubbleRegion.setPath(fluidPath, regionClip)
+                val pathX = if (dir > 0) tx else 2f * cx - tx
+                return bubbleRegion.contains(pathX.toInt(), y.toInt())
             }
 
             override fun onTouchEvent(e: MotionEvent): Boolean {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         if (!hitVisible(e.x, e.y)) { ignore = true; return true }
+                        Bub.keepAlive()
+                        owner?.cancelEdgeSnapPublic()
+                        owner?.untuckPublic()
                         ignore = false
                         downX = e.rawX; downY = e.rawY
                         curRawX = e.rawX; curRawY = e.rawY
@@ -1229,6 +1674,7 @@ object Bub {
                                 tapRunnable = null
                                 lastTapAt = 0L
                                 dragging = true
+                                Bub.setDragHold(true)
                                 lastRawX = curRawX; lastRawY = curRawY
                                 wasOpenBeforeDrag = isOpen()
                                 owner?.cancelTimersPublic()
@@ -1240,7 +1686,7 @@ object Bub {
                                 // gravity 锚定边而卡在原地。松手由 showFix 按新位置
                                 // 重算方向并自动展开。
                                 if (wasOpenBeforeDrag) owner?.collapseForDragPublic()
-                                runCatching { animate().scaleX(1.03f).scaleY(1.03f).setDuration(120).start() }
+                                liftForDrag()
                                 SLog.i("Bub: 进入可拖动（长按 500ms）open=" + wasOpenBeforeDrag)
                             }
                         }
@@ -1306,12 +1752,16 @@ object Bub {
                         runCatching { Bar.press(this, false) }
                         if (dragging) {
                             dragging = false
+                            Bub.setDragHold(false)
                             pendingCollapse = false
                             owner?.cancelTimersPublic()
-                            runCatching { animate().scaleX(1f).scaleY(1f).setDuration(120).start() }
+                            land()
                             owner?.savePosPublic()
                             SLog.i("Bub: 拖动结束 → 已保存位置 open=" + wasOpenBeforeDrag)
+                            // 拖动期间旧计时可能已到期：重置起点，避免松手立刻被销毁
+                            owner?.armInfoClockPublic()
                             if (wasOpenBeforeDrag) owner?.showFixPublic() else owner?.scheduleHidePublic()
+                            owner?.refreshImePublic()
                             return true
                         }
                         val dx = e.rawX - downX
@@ -1378,6 +1828,10 @@ object Bub {
 
         // ----- 供 BubView 回调（Kotlin private 内部类互访的公开桥） -----
         fun cancelTimersPublic() = cancelTimers()
+        fun cancelEdgeSnapPublic() = cancelEdgeSnap()
+        fun untuckPublic() = untuck()
+        fun armInfoClockPublic() = armInfoClock()
+        fun refreshImePublic() = refreshImeState()
         fun hapticPublic() = haptic()
         fun collapseForDragPublic() = collapseForDrag()
         fun moveByPublic(dx: Int, dy: Int) = moveBy(dx, dy)
@@ -1405,7 +1859,7 @@ object Bub {
             val v = view ?: return
             cancelTimers()
             v.setShownInstant()
-            resizeWindow(v.curExtra())
+            resizeWindow(forceWide = true)
         }
 
         /** 预览没切成时：回到收起态 */
@@ -1434,9 +1888,4 @@ object Bub {
     // 旧「消息提醒」页的 View 版本（ui()/sliderRow()）已随该页迁到 Compose 而删除；
     // 四个开关/滑杆现在由 Pages.kt 的 page 12 规格渲染，写入路径仍是 Cfg.save/saveStr。
 
-    private fun ValueAnimator.doOnEnd(block: () -> Unit) {
-        addListener(object : android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) = block()
-        })
-    }
 }

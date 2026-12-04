@@ -55,6 +55,8 @@ object StatusLyrics {
 
     private var clockHiddenFor: View? = null
     private var clockOriginalVisibility = View.VISIBLE
+    /** 锁屏期间歌词被清掉，但时钟/图标是我们压住的：解锁后要恢复 */
+    private var hiddenByLock = false
 
     private var lastBoundsKey = ""
     private var textSizePx = 0f
@@ -257,7 +259,7 @@ object StatusLyrics {
         boundsAnim?.cancel()
         boundsAnim = null
         bW = 0
-        if (restore) {
+        if (restore && !Cfg.sleepingNow()) {
             restoreClock()
             restoreNotificationIcons()
         }
@@ -274,6 +276,24 @@ object StatusLyrics {
 
     private fun render(text: String?) {
         pendingText = text
+        // 锁屏/灭屏：清掉歌词但**继续压住时钟**——锁屏界面有自己的大时钟，
+        // 状态栏那个位置本该留空；恢复时钟要等解锁后（复用模块统一判据）。
+        if (Cfg.sleepingNow()) {
+            if (showing || currentText != null) {
+                showing = false
+                currentText = null
+                view?.clearNow()
+                hiddenByLock = true
+                // 不恢复时钟/图标：锁屏期间保持隐藏
+            }
+            return
+        }
+        // 从锁屏回来：先把之前压住的时钟/图标恢复，再走正常逻辑
+        if (hiddenByLock) {
+            hiddenByLock = false
+            restoreClock()
+            restoreNotificationIcons()
+        }
         // 迟注入时宿主 hook 赶不上状态栏创建；一有歌词就先扫一次窗口再继续
         if (host == null) scanRoots()
         val v = view ?: return
@@ -494,6 +514,20 @@ object StatusLyrics {
     /** 只在显示期间、布局键变化时重排；不做逐帧绘制 */
     private val preDraw = ViewTreeObserver.OnPreDrawListener {
         if (showing && host != null) {
+            // 锁屏瞬间不一定有新句子触发 render：这里复用统一判据立刻收起
+            if (Cfg.sleepingNow()) {
+                showing = false
+                currentText = null
+                view?.clearNow()
+                hiddenByLock = true
+                // 锁屏期间保持时钟/图标隐藏，不调用 restore
+                return@OnPreDrawListener true
+            }
+            if (hiddenByLock) {
+                hiddenByLock = false
+                restoreClock()
+                restoreNotificationIcons()
+            }
             val h = host!!
             ensureRefs(h)
             // 系统刷新状态栏时可能把时钟/图标重新显示出来，这里持续让位

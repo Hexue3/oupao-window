@@ -28,6 +28,10 @@ class HookIme : XMH() {
                     HandBar.onImeChanged(v1 != 0)
                 } catch (ignore: Throwable) {
                 }
+                try {
+                    Bub.onImeChanged()
+                } catch (ignore: Throwable) {
+                }
             }
         }
     }
