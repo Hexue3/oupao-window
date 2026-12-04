@@ -736,6 +736,10 @@ class MiniUI {
         @JvmField
         val miniPos = java.util.HashMap<Int, Rect>()
 
+        /** 4671：位置记录绑定的 Task 实例。系统会复用 taskId，只按 id 取会把上一扇窗的
+         *  位置套到新开的窗口上（表现为"重新打开小窗后偏移到别处"）。 */
+        private val miniPosTask = java.util.HashMap<Int, Any>()
+
         /** 4531：这扇小窗是从哪个角区菜单开的（tid → 1=左 2=右）；横屏转迷你落同侧 */
         @JvmField
         val openSides = java.util.HashMap<Int, Int>()
@@ -780,8 +784,12 @@ class MiniUI {
                 if (r.left < 0 || r.top < 0 || r.right > maxDim || r.bottom > maxDim) return
                 val tid = Win.taskId(t)
                 if (tid <= 0) return
-                if (miniPos.size > 32) miniPos.clear()
+                if (miniPos.size > 32) {
+                    miniPos.clear()
+                    miniPosTask.clear()
+                }
                 miniPos[tid] = Rect(r)
+                miniPosTask[tid] = t
             } catch (_: Throwable) {
             }
         }
@@ -791,11 +799,23 @@ class MiniUI {
         fun posOf(t: Any?): Rect? {
             if (!Cfg.miniKeepPos() || t == null) return null
             val tid = Win.taskId(t)
+            // 4671：只认**同一扇窗**（Task 实例）的记录，taskId 被系统复用时不串窗
+            val owner = runCatching { miniPosTask[tid] }.getOrNull()
+            if (owner == null || owner !== t) {
+                if (tid > 0) {
+                    miniPos.remove(tid)
+                    miniPosTask.remove(tid)
+                }
+                return null
+            }
             val r = runCatching { miniPos[tid] }.getOrNull() ?: return null
             // 4526：记录时按布局宽比例过滤；读取时再按当前窗口校验一次（旋转后布局宽会变）
             val bw = (com.oupao.wiz.Rt.callNoArg(t, "getBounds") as? Rect)?.width() ?: 0
             if (bw > 0 && r.width() > bw * 0.45f) {
-                if (tid > 0) miniPos.remove(tid)
+                if (tid > 0) {
+                    miniPos.remove(tid)
+                    miniPosTask.remove(tid)
+                }
                 return null
             }
             val c = Cfg.sysContext() ?: return Rect(r)
@@ -803,13 +823,16 @@ class MiniUI {
             val maxDim = maxOf(dm.widthPixels, dm.heightPixels)
             if (maxDim <= 0) return Rect(r)
             if (r.left < 0 || r.top < 0 || r.right > maxDim || r.bottom > maxDim) {
-                if (tid > 0) miniPos.remove(tid)
+                if (tid > 0) {
+                    miniPos.remove(tid)
+                    miniPosTask.remove(tid)
+                }
                 return null
             }
             return Rect(r)
         }
 
-        /** 窗口关闭：忘记它的迷你位置和来源侧别 */
+        /** 窗口关闭：忘记它的迷你位置和来源侧别（下次重开必须回默认） */
         @JvmStatic
         fun clearPos(t: Any?) {
             if (t == null) return
@@ -817,6 +840,7 @@ class MiniUI {
                 val tid = Win.taskId(t)
                 if (tid > 0) {
                     miniPos.remove(tid)
+                    miniPosTask.remove(tid)
                     openSides.remove(tid)
                 }
             }

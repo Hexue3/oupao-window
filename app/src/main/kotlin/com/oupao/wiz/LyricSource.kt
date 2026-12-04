@@ -22,7 +22,8 @@ import org.json.JSONObject
  *
  * 本类的职责：在 SystemUI 里旁听通知更新，取出 tickerText 交给显示层；播放状态用公开
  * MediaSessionManager 判定（暂停时隐藏，恢复后先显示上一句，等 App 下一次更新）。
- * 通知本身来自音乐 App（由 FlymeSpoof 让 App 认为自己是魅族机型后再打开它的状态栏歌词开关）。
+ * 通知来自音乐 App 自己（如 LunaBeat）：这类「原生支持状态栏歌词」的 App 完全不走在线源；
+ * 没有 ticker / lyricInfo / 标题歌词的 App 才由本类的在线源（网易云/QQ LRC + 本地缓存）兜底。
  *
  * 热路径约束：通知回调里只做两次 int/空值判断，不带标志的通知直接返回，不投 Handler。
  */
@@ -47,6 +48,8 @@ object LyricSource {
     // ---- 当前 ticker 通知（暂停时保留，恢复后先显示上一句） ----
     @Volatile private var tickerKey: String? = null
     private var tickerText: String? = null
+    /** ticker 通知来自哪个包：原生支持状态栏歌词的 App 不再走在线源 */
+    private var tickerPkg: String? = null
     private var lastEmitted: String? = null
 
     // ---- 媒体播放状态 ----
@@ -71,6 +74,23 @@ object LyricSource {
     private var lyricController: MediaController? = null
     private var lyricIdx = -1
     private var polling = false
+    /** 当前 lyricLines 是否来自在线歌词源（无 lyricInfo 的 App） */
+    private var lyricFromOnline = false
+
+    // ---- 在线歌词源（免作用域通用兜底）：歌名+歌手 → 网易云 LRC ----
+    private val netExec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "oupao-lyric-net").apply { isDaemon = true }
+    }
+    private val onlineCache = HashMap<String, List<Pair<Long, String>>>()
+    private val onlineFailAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private var onlineKey: String? = null
+    private var onlineFetching: String? = null
+    /** 在线歌词落盘目录：SystemUI files/oupao_lyrics（离线可复用） */
+    private var cacheDir: java.io.File? = null
+
+    private const val NET_UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/120.0 Mobile Safari/537.36"
 
     // ---------------- 安装（SystemUI 进程） ----------------
 
@@ -145,6 +165,10 @@ object LyricSource {
             return
         }
         runCatching {
+            // 在线歌词的本地缓存（离线也能显示听过的歌）：SystemUI 自己的 DE 目录
+            cacheDir = runCatching {
+                java.io.File(ctx.filesDir, "oupao_lyrics").apply { mkdirs() }
+            }.getOrNull()
             val m = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
                 ?: throw IllegalStateException("没有 MediaSessionManager")
             manager = m
@@ -182,7 +206,11 @@ object LyricSource {
         started = false
         tickerKey = null
         tickerText = null
+        tickerPkg = null
         lastEmitted = null
+        onlineKey = null
+        onlineFetching = null
+        lyricFromOnline = false
     }
 
     /** 开关/宿主变化后重算一次当前应显示的内容 */
@@ -197,6 +225,11 @@ object LyricSource {
             if (t != lastEmitted) emit(t) else listener?.onLine(t)
         } else {
             hide()
+            // 没有 ticker 时可能是 lyricInfo/在线歌词在显示：让轮询重新出一句
+            if (lyricController != null && lyricLines.isNotEmpty()) {
+                lyricIdx = -1
+                startPoll()
+            }
         }
     }
 
@@ -220,6 +253,7 @@ object LyricSource {
         if (md == null) return
         applyLyricInfo(c, md)
         applyTitleLyric(c, md)
+        scheduleOnline(c, md)
     }
 
     /**
@@ -229,6 +263,8 @@ object LyricSource {
     private fun applyLyricInfo(c: MediaController, md: MediaMetadata) {
         val raw = runCatching { md.getString("lyricInfo") }.getOrNull()
         if (raw.isNullOrEmpty()) {
+            // 没有 ColorOS 歌词：如果当前这扇会话的歌词来自在线源，保留，别清掉
+            if (lyricFromOnline && lyricController === c) return
             clearLyricInfo()
             return
         }
@@ -238,12 +274,14 @@ object LyricSource {
         }.getOrDefault("")
         val lines = parseLrc(lrc)
         if (lines.isEmpty()) {
+            if (lyricFromOnline && lyricController === c) return
             clearLyricInfo()
             return
         }
         lyricController = c
         lyricLines = lines
         lyricIdx = -1
+        lyricFromOnline = false
         startPoll()
     }
 
@@ -273,10 +311,283 @@ object LyricSource {
         if (titleActive && gate() && mediaPlaying && tickerText == null && lyricLines.isEmpty()) emit(t)
     }
 
+    /**
+     * 4658：通用在线歌词源（免作用域）。
+     *
+     * 有些播放器既不发 Flyme ticker、也不写 ColorOS lyricInfo、也不把歌词写标题（酷我、
+     * 网易云等）。它们只把「歌名 + 歌手」放进 MediaMetadata —— 这是公开数据，SystemUI
+     * 侧就能读到，不需要 hook 对方进程。我们拿它去网易云公开接口查 LRC，再按
+     * PlaybackState.position 推进当前句，效果和 lyricInfo 通道一致。
+     *
+     * 只在「有歌名+歌手、没有 lyricInfo、不是标题歌词 App」时触发；同一首歌只查一次，
+     * 失败 10 分钟内不重试，避免来回切歌把请求打爆。
+     */
+    private fun scheduleOnline(c: MediaController, md: MediaMetadata) {
+        if (!gate()) return
+        val pkg = runCatching { c.packageName }.getOrNull() ?: return
+        if (pkg in TITLE_LYRIC_PKGS) return
+        // 这个 App 自己发了 Flyme ticker（原生支持状态栏歌词）→ 完全不走在线源
+        if (tickerPkg != null && tickerPkg == pkg) return
+        if (!runCatching { md.getString("lyricInfo") }.getOrNull().isNullOrEmpty()) {
+            onlineKey = null
+            return
+        }
+        val title = runCatching { md.description?.title?.toString() }.getOrNull()?.trim() ?: return
+        val artist = runCatching { md.description?.subtitle?.toString() }.getOrNull()?.trim().orEmpty()
+        if (title.isEmpty() || title.length > 80) return
+        if (artist.isEmpty() || artist.length > 80) return
+        val key = title + "\u0001" + artist
+        if (key == onlineKey) return
+        onlineKey = key
+        lyricIdx = -1
+        val cached = onlineCache[key]
+        if (cached != null && cached.isNotEmpty()) {
+            applyOnlineLines(c, cached)
+            return
+        }
+        if (onlineFetching == key) return
+        onlineFetching = key
+        // 换歌了：先把上一首的在线歌词收掉，避免串歌
+        if (lyricFromOnline) {
+            lyricLines = emptyList()
+            lyricIdx = -1
+            stopPoll()
+            if (lastEmitted != null) emit(null)
+        }
+        netExec.execute { fetchOnline(key, title, artist, c) }
+    }
+
+    private fun fetchOnline(key: String, title: String, artist: String, c: MediaController) {
+        var lines: List<Pair<Long, String>>? = null
+        var lrcText: String? = null
+        var fromDisk = false
+        var err = ""
+        try {
+            // 1) 本地缓存优先（已联网查过的歌，离线也能显示）
+            val disk = readDisk(key)
+            if (!disk.isNullOrEmpty()) {
+                val parsed = parseLrc(disk)
+                if (parsed.isNotEmpty()) {
+                    lines = parsed
+                    lrcText = disk
+                    fromDisk = true
+                    SLog.i("$TAG: 歌词缓存命中 lines=" + parsed.size + " " + title + " / " + artist)
+                }
+            }
+            // 2) 没有缓存再联网；命中失败 10 分钟内不重试
+            if (lines.isNullOrEmpty()) {
+                val failAt = onlineFailAt[key]
+                val fresh = failAt == null ||
+                    android.os.SystemClock.uptimeMillis() - failAt >= 10 * 60_000L
+                if (fresh) {
+                    // 多源依次尝试：网易云 → QQ 音乐。谁先命中用谁。
+                    var lrc = fetchNetease(title, artist)
+                    if (lrc.isNullOrEmpty()) lrc = fetchQQ(title, artist)
+                    if (!lrc.isNullOrEmpty()) {
+                        val parsed = parseLrc(lrc)
+                        if (parsed.isNotEmpty()) {
+                            lines = parsed
+                            lrcText = lrc
+                            SLog.i("$TAG: 在线歌词命中 lines=" + parsed.size +
+                                " " + title + " / " + artist)
+                        }
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            err = t.javaClass.simpleName + ":" + (t.message ?: "")
+        }
+        // 联网拿到的结果落盘，下次离线直接用
+        val text = lrcText
+        if (!fromDisk && text != null && lines != null && lines!!.isNotEmpty()) {
+            writeDisk(key, text)
+        }
+        val got = lines
+        handler.post {
+            onlineFetching = null
+            if (onlineKey != key) return@post
+            if (got != null && got.isNotEmpty()) {
+                if (onlineCache.size > 24) onlineCache.clear()
+                onlineCache[key] = got
+                if (gate()) applyOnlineLines(c, got)
+            } else {
+                onlineFailAt[key] = android.os.SystemClock.uptimeMillis()
+                SLog.i("$TAG: 在线歌词未命中 " + title + " / " + artist +
+                    (if (err.isNotEmpty()) " err=$err" else ""))
+            }
+        }
+    }
+
+    private fun cacheFile(key: String): java.io.File? {
+        val d = cacheDir ?: return null
+        val h = runCatching {
+            java.security.MessageDigest.getInstance("SHA-1")
+                .digest(key.toByteArray(Charsets.UTF_8))
+                .joinToString("") { String.format("%02x", it) }
+        }.getOrNull() ?: return null
+        return java.io.File(d, h + ".lrc")
+    }
+
+    private fun readDisk(key: String): String? = runCatching {
+        val f = cacheFile(key) ?: return null
+        if (!f.exists() || f.length() <= 0L) null else f.readText()
+    }.getOrNull()
+
+    private fun writeDisk(key: String, lrc: String) {
+        runCatching {
+            val f = cacheFile(key) ?: return
+            f.writeText(lrc)
+            val fs = cacheDir?.listFiles() ?: return
+            if (fs.size > 200) {
+                fs.sortedBy { it.lastModified() }.take(fs.size - 200)
+                    .forEach { runCatching { it.delete() } }
+            }
+        }
+    }
+
+    /** 匹配打分：歌名完全一致 4 分 / 包含 2 分；歌手双向包含 3 分 */
+    private fun scoreOf(name: String, artists: String, title: String, artist: String): Int {
+        val wantName = normMatch(title)
+        val wantArtist = normMatch(artist)
+        val n = normMatch(name)
+        val a = normMatch(artists)
+        var score = 0
+        if (n.isNotEmpty() && n == wantName) score += 4
+        else if (n.isNotEmpty() && wantName.isNotEmpty() &&
+            (n.contains(wantName) || wantName.contains(n))
+        ) score += 2
+        // 歌手双向包含：酷我给「Eric周兴哲」，网易云/QQ 写「周兴哲」
+        if (a.isNotEmpty() && wantArtist.isNotEmpty() &&
+            (a.contains(wantArtist) || wantArtist.contains(a))
+        ) score += 3
+        return score
+    }
+
+    /** 网易云：搜索 → 选最匹配 → 取 LRC */
+    private fun fetchNetease(title: String, artist: String): String? {
+        val q = java.net.URLEncoder.encode("$title $artist", "UTF-8")
+        val search = httpGet(
+            "https://music.163.com/api/search/get/web?csrf_token=&s=$q" +
+                "&type=1&offset=0&total=true&limit=6"
+        )
+        val songs = runCatching {
+            JSONObject(search).optJSONObject("result")?.optJSONArray("songs")
+        }.getOrNull() ?: return null
+        var bestId = -1L
+        var bestScore = 0
+        for (i in 0 until songs.length()) {
+            val s = songs.optJSONObject(i) ?: continue
+            val id = s.optLong("id", -1L)
+            if (id <= 0) continue
+            val artists = runCatching {
+                val arr = s.optJSONArray("artists") ?: s.optJSONArray("ar")
+                val sb = StringBuilder()
+                if (arr != null) {
+                    for (j in 0 until arr.length()) {
+                        arr.optJSONObject(j)?.optString("name")?.let { sb.append(it) }
+                    }
+                }
+                sb.toString()
+            }.getOrDefault("")
+            val sc = scoreOf(s.optString("name"), artists, title, artist)
+            if (sc > bestScore) {
+                bestScore = sc
+                bestId = id
+            }
+        }
+        if (bestScore < 5 || bestId <= 0) return null
+        val body = httpGet("https://music.163.com/api/song/lyric?id=$bestId&lv=1&kv=1&tv=-1")
+        val lrc = runCatching {
+            JSONObject(body).optJSONObject("lrc")?.optString("lyric").orEmpty()
+        }.getOrDefault("")
+        SLog.i("$TAG: 网易云 " + (if (lrc.isEmpty()) "无 LRC" else "命中 id=$bestId") +
+            " " + title + " / " + artist)
+        return lrc.ifEmpty { null }
+    }
+
+    /** QQ 音乐：搜索 → 选最匹配 → 按 mid 取 LRC */
+    private fun fetchQQ(title: String, artist: String): String? {
+        val q = java.net.URLEncoder.encode("$title $artist", "UTF-8")
+        val search = httpGet(
+            "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?format=json&n=6&p=1" +
+                "&w=$q&cr=1&new_json=1",
+            "https://y.qq.com/"
+        )
+        val songs = runCatching {
+            JSONObject(search).optJSONObject("data")
+                ?.optJSONObject("song")?.optJSONArray("list")
+        }.getOrNull() ?: return null
+        var bestMid: String? = null
+        var bestScore = 0
+        for (i in 0 until songs.length()) {
+            val s = songs.optJSONObject(i) ?: continue
+            val mid = s.optString("mid")
+            if (mid.isEmpty()) continue
+            val artists = runCatching {
+                val arr = s.optJSONArray("singer")
+                val sb = StringBuilder()
+                if (arr != null) {
+                    for (j in 0 until arr.length()) {
+                        arr.optJSONObject(j)?.optString("name")?.let { sb.append(it) }
+                    }
+                }
+                sb.toString()
+            }.getOrDefault("")
+            val sc = scoreOf(s.optString("name"), artists, title, artist)
+            if (sc > bestScore) {
+                bestScore = sc
+                bestMid = mid
+            }
+        }
+        if (bestScore < 5 || bestMid == null) return null
+        val body = httpGet(
+            "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=$bestMid" +
+                "&format=json&nobase64=1",
+            "https://y.qq.com/"
+        )
+        val lrc = runCatching {
+            JSONObject(body).optString("lyric")
+        }.getOrDefault("")
+        SLog.i("$TAG: QQ音乐 " + (if (lrc.isEmpty()) "无 LRC" else "命中 mid=$bestMid") +
+            " " + title + " / " + artist)
+        return lrc.ifEmpty { null }
+    }
+
+    /** 比较用归一化：小写、去空格和常见标点/括号，避免「(Live)」「（女声版）」这类后缀干扰 */
+    private fun normMatch(s: String): String = s.lowercase()
+        .replace(
+            Regex("[\\s\\p{Punct}（）【】「」《》〈〉·・、，。！？：；\"'“”‘’…～｜]"),
+            ""
+        )
+
+    private fun applyOnlineLines(c: MediaController, lines: List<Pair<Long, String>>) {
+        lyricController = c
+        lyricLines = lines
+        lyricIdx = -1
+        lyricFromOnline = true
+        startPoll()
+    }
+
+    private fun httpGet(url: String, referer: String = "https://music.163.com"): String {
+        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection)
+        conn.connectTimeout = 6000
+        conn.readTimeout = 8000
+        conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", NET_UA)
+        conn.setRequestProperty("Referer", referer)
+        return try {
+            if (conn.responseCode !in 200..299) "" else
+                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            runCatching { conn.disconnect() }
+        }
+    }
+
     private fun clearLyricInfo() {
         lyricLines = emptyList()
         lyricController = null
         lyricIdx = -1
+        lyricFromOnline = false
         stopPoll()
         if (tickerText == null && lastEmitted != null) emit(null)
     }
@@ -377,12 +688,14 @@ object LyricSource {
         if (sbn.key == tickerKey && text == tickerText) return
         tickerKey = sbn.key
         tickerText = text
+        tickerPkg = sbn.packageName
         emit(text!!)
     }
 
     private fun hide() {
         tickerKey = null
         tickerText = null
+        tickerPkg = null
         if (lastEmitted != null) emit(null)
     }
 
@@ -438,6 +751,16 @@ object LyricSource {
             state.remove(token)
         }
         updatePlaying()
+        // SystemUI 重启时歌曲可能已经在播、之后不会再有 metadata 回调：
+        // 这里用现有会话的元数据补一次在线歌词请求。
+        if (lyricLines.isEmpty() && mediaPlaying) {
+            for (c in controllers.values) {
+                val md = runCatching { c.metadata }.getOrNull() ?: continue
+                if (runCatching { md.description?.title }.getOrNull() == null) continue
+                scheduleOnline(c, md)
+                break
+            }
+        }
     }
 
     private fun updatePlaying() {

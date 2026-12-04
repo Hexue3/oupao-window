@@ -769,7 +769,11 @@ class Hooks private constructor() {
                         if (MiniUI.memW == 0 || MiniUI.memTid == 0) return@before
                         val t = p.argOrNull(0) ?: return@before
                         if (Win.taskId(t) != MiniUI.memTid) return@before
-                        if (MiniUI.isMini(t) && !MiniUI.isBig()) return@before
+                        // 4663：只在「迷你态且已经放大」时跳过弹簧。
+                        //   以前只要 memW/memTid 还在（切到普通窗后内存并不清），
+                        //   普通窗的比例弹簧也会被跳过，手势直接哑掉。
+                        if (!MiniUI.isMini(t)) return@before
+                        if (!MiniUI.isBig()) return@before
                         p.result = null
                         p.returnEarly = true
                         SLog.r("r-miniup", "MiniBig: 跳过比例弹簧 " + m.name, 300L)
@@ -813,6 +817,10 @@ class Hooks private constructor() {
                         XBridge.hookMethod(m, XMH.after { p ->
                             if (!Cfg.miniBig()) return@after
                             if (MiniUI.memW == 0 || MiniUI.memTid == 0) return@after
+                            // 4663：只有窗口现在确实是迷你态才叠乘。
+                            //   普通小窗（state=1）时如果还改这些值，ROM 的手势收尾会算成
+                            //   endX < minVisualWidth 直接 end early —— 原生底部手势也一起哑。
+                            if (!MiniUI.isMini(MiniUI.memTask)) return@after
                             // openMax 已把默认值拉到最大，此时不要再叠乘
                             if (m.name == "getDefaultFlexibleScale" && Cfg.openMax()) return@after
                             val k = Cfg.miniScale() / 100f
@@ -847,6 +855,8 @@ class Hooks private constructor() {
                     XBridge.hookMethod(m, XMH.after { p ->
                         if (!Cfg.miniBig()) return@after
                         if (MiniUI.memW == 0 || MiniUI.memTid == 0) return@after
+                        // 4663：同 installMiniDisplayBounds，普通小窗时不能改默认几何
+                        if (!MiniUI.isMini(MiniUI.memTask)) return@after
                         val r = p.result as? Rect ?: return@after
                         if (r.width() <= 0 || r.width() >= MiniUI.memW - 16) return@after
                         val k = Cfg.miniScale() / 100f
@@ -1762,6 +1772,14 @@ class Hooks private constructor() {
         }
 
         private fun onCaptionRelease(p5: XMP) {
+            // 4671：caption 释放（关闭/转全屏）就忘掉这扇窗记住的迷你位置，
+            //   否则 taskId 被下次开窗复用时会把旧位置套上去（重开小窗后偏移）。
+            try {
+                val a = p5.args
+                val t = if (a != null && a.isNotEmpty()) a[0] else null
+                if (t != null) MiniUI.clearPos(t)
+            } catch (ignore: Throwable) {
+            }
             MiniUI.clearMem()
             // 3255：任务栈快照
             try {
@@ -2083,25 +2101,24 @@ class Hooks private constructor() {
                                 Rt.callNoArg(task, "getDisplayArea"), "getBounds"
                             ) as? Rect
                         }.getOrNull()
-                        // 4533/4534：横屏落点按呼出侧 —— 左侧菜单 → 左上，右侧菜单 → 系统默认右上；
-                        //   横屏**不看**「停靠位置」设置，但「记住迷你窗位置」仍然优先参与（见下方 chosen）。
+                        // 4669：优先级 —— **拖动过（有记住的位置）> 停靠位置 | 系统默认**。
+                        //   没拖动过就用「停靠位置」；停靠是关闭(0)且没拖动过 → 不干预目标，
+                        //   交给系统默认落点（cornerRect 对 0 返回 null，chosen=null）。
                         val dispW = disp?.width() ?: 0
                         val dispH = disp?.height() ?: 0
                         val land = dispW > 0 && dispH > 0 && dispW > dispH
                         val side = MiniUI.openSideOf(task)
+                        val dock = Cfg.miniCorner()
                         val cornerCode = if (land) {
                             if (side == 1) 1 else -1   // -1 = 不改目标（保持系统默认右上）
-                        } else Cfg.miniCorner()
+                        } else dock
                         if (land) {
                             SLog.r("r-minicorner", "MiniCorner: 横屏 side=" + side +
                                 (if (cornerCode == 1) " -> 左上" else " -> 系统默认右上"), 300L)
                         }
-                        val cornerRect = if (cornerCode >= 0)
+                        val cornerRect = if (cornerCode > 0)
                             applyCornerRect(tgt, bw, dispW, dispH, cornerCode) else null
-                        // 4534：横屏仍然要支持「记住迷你窗位置」——
-                        //   横屏优先级 = 记住的位置 > 呼出侧（左上/系统默认右上）；
-                        //   竖屏保持 = 停靠位置设置 > 记住的位置。
-                        val chosen: Rect? = if (land) (use ?: cornerRect) else (cornerRect ?: use)
+                        val chosen: Rect? = use ?: cornerRect
                         if (chosen != null) {
                             a0[1] = chosen
                             if (bw > 0) {

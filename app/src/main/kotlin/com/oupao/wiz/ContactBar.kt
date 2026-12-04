@@ -52,6 +52,29 @@ object ContactBar {
     private val closedAt = HashMap<Int, Long>()
     private const val CLOSE_HIDE_MS = 1500L
 
+    /**
+     * 4671：在头像上下滑 = 暂时去掉这一位，直到它下次来通知。
+     * key = pkg#user#chat；value = 抹掉时该会话的通知时间戳。
+     * 之后 rec.at 变新（新通知）→ 自动恢复。
+     */
+    private val mutedAt = HashMap<String, Long>()
+
+    private fun muteKey(r: NotifContacts.Rec): String = r.pkg + "#" + r.user + "#" + r.chat
+
+    private fun isMuted(r: NotifContacts.Rec): Boolean {
+        val at = mutedAt[muteKey(r)] ?: return false
+        if (r.at > at) {          // 有新通知 → 解除屏蔽
+            mutedAt.remove(muteKey(r))
+            return false
+        }
+        return true
+    }
+
+    private fun mute(r: NotifContacts.Rec) {
+        mutedAt[muteKey(r)] = r.at
+        if (mutedAt.size > 64) mutedAt.clear()
+    }
+
     private fun closedRecently(tid: Int): Boolean {
         if (tid <= 0) {
             return false
@@ -533,6 +556,20 @@ object ContactBar {
             }
         }
 
+        /** 4671：签名里带 at —— 新通知到达时即使列表没变也能触发重绘（解除下滑屏蔽） */
+        private fun sigOf(list: List<NotifContacts.Rec>): String {
+            val sb = StringBuilder()
+            for (r in list) {
+                val a = r.avatar
+                sb.append(r.user).append('\u0001').append(r.chat).append('\u0001').append(r.name)
+                    .append('\u0001').append(if (a == null) 0 else System.identityHashCode(a))
+                    .append('\u0001').append(if (r.placeholder) 1 else 0)
+                    .append('\u0001').append(r.at)
+                    .append('\n')
+            }
+            return sb.toString()
+        }
+
         private fun render(list: List<NotifContacts.Rec>, t: Any) {
             val rv = row ?: return
             val c = ctx ?: return
@@ -543,6 +580,45 @@ object ContactBar {
                 item.gravity = Gravity.CENTER_HORIZONTAL
                 item.isClickable = true
                 item.setOnClickListener { open(rec, t) }
+                // 4671：在头像上往下一滑 → 暂时去掉这一位（直到它下次来通知）
+                // 4673：滑到一半又滑回去（没松手）= 撤销，松手时不移除
+                var consuming = false
+                var armed = false
+                item.setOnTouchListener { v, e ->
+                    when (e.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            v.tag = e.rawY
+                            consuming = false
+                            armed = false
+                            false
+                        }
+                        android.view.MotionEvent.ACTION_MOVE -> {
+                            val y0 = (v.tag as? Float) ?: e.rawY
+                            val dy = e.rawY - y0
+                            if (!consuming && dy > dp(18)) consuming = true
+                            if (consuming) {
+                                armed = dy > dp(10)
+                                v.alpha = if (armed) 0.35f else 1f
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        android.view.MotionEvent.ACTION_UP -> {
+                            v.alpha = 1f
+                            if (armed) mute(rec)
+                            // 滑动过程中已接管事件：松手也别再触发点击
+                            consuming
+                        }
+                        android.view.MotionEvent.ACTION_CANCEL -> {
+                            v.alpha = 1f
+                            consuming = false
+                            armed = false
+                            true
+                        }
+                        else -> false
+                    }
+                }
                 val iv = ImageView(c)
                 iv.scaleType = ImageView.ScaleType.CENTER_CROP
                 val bmp: Bitmap? = rec.avatar
@@ -611,6 +687,19 @@ object ContactBar {
                 return
             }
             if (!Cfg.contactBar()) {
+                eligibleAt = 0L
+                hide()
+                return
+            }
+            // 4673：只有「按窗口顶部拖动」时才收起；拖底部小白条要照常显示。
+            //   ROM 的 caption.mActionFlag：1=顶部拖动 8=底部条（见 Hooks.onCornerFlag 注释）。
+            val ctrl = runCatching { Rt.get(caption, "mFlexibleTaskController") }.getOrNull()
+            val flag = (runCatching { Rt.get(caption, "mActionFlag") }.getOrNull() as? Number)
+                ?.toInt() ?: 0
+            if (flag == 1 && ctrl != null && runCatching {
+                    Rt.callLoose(ctrl, "isInDragingOrScaling", arrayOf<Any?>(t)) == true
+                }.getOrDefault(false)
+            ) {
                 eligibleAt = 0L
                 hide()
                 return
@@ -718,6 +807,14 @@ object ContactBar {
                 hide()
                 return
             }
+            // 4671：窗口只要有一部分在屏幕外（拖到边缘/屏幕外）就不显示 —— 卡片会悬空/压边
+            if (winLeft < 0 || winBottom - winH < 0 ||
+                winLeft + winW > sw || winBottom > sh
+            ) {
+                eligibleAt = 0L
+                hide()
+                return
+            }
             if (m11 < 0.35f || Hooks.isDockedZoom(t)) {
                 eligibleAt = 0L
                 hide()
@@ -750,13 +847,14 @@ object ContactBar {
                     return
                 }
                 val u = taskUser(t)
-                val list = NotifContacts.recent(pkg, u, 3)
+                // 4671：下滑抹掉的头像先过滤掉；有新通知（rec.at 变新）会自动回来
+                val list = NotifContacts.recent(pkg, u, 3).filter { !isMuted(it) }
                 if (list.isEmpty()) {
                     eligibleAt = 0L
                     hide()
                     return
                 }
-                val sig = NotifContacts.signature(pkg, u, 3)
+                val sig = sigOf(list)
                 if (sig != lastSig) {
                     lastSig = sig
                     render(list, t)

@@ -1155,11 +1155,23 @@ private fun zoomState(t: Any?): Int {
     /** 缓存 bounds 不代表任务仍在小窗内；只接受控制器成员、场景及真实可见状态。 */
     private fun isLiveFlexibleTask(task: Any?): Boolean {
         if (task == null) return false
-        val c = controller ?: return false
+        val c = controller
+        if (c != null) {
+            val live = runCatching {
+                Rt.callLoose(c, "containFlexibleTask", arrayOf<Any?>(task)) == true &&
+                    Rt.callLoose(c, "isTaskInFlexibleScenario", arrayOf<Any?>(task)) == true &&
+                    Rt.callLoose(task, "shouldBeVisible", arrayOf<Any?>(null)) == true
+            }.getOrDefault(false)
+            if (live) return true
+        }
+        // 4662：迷你→普通切换之后，ROM 会把任务从 mFlexibleTasks 里摘掉（整个列表变空），
+        // 但窗口、caption 都还活着。此时如果继续按"不是灵活任务"拒绝，白条上的触摸会被
+        // 直接丢掉、落到 App 里（表现为底部上滑变成滚动，getGestureMode 一次都不调用）。
+        // caption 仍挂在窗口上且任务可见，就说明窗口没关，继续转发。
         return runCatching {
-            Rt.callLoose(c, "containFlexibleTask", arrayOf<Any?>(task)) == true &&
-                Rt.callLoose(c, "isTaskInFlexibleScenario", arrayOf<Any?>(task)) == true &&
-                Rt.callLoose(task, "shouldBeVisible", arrayOf<Any?>(null)) == true
+            val tid = Win.taskId(task)
+            val cv = if (tid > 0) CapR.byTid(tid) as? View else null
+            cv != null && cv.isAttachedToWindow && Rt.callNoArg(task, "isVisible") == true
         }.getOrDefault(false)
     }
 

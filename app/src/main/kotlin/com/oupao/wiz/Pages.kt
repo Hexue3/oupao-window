@@ -664,11 +664,11 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                     RowSpec(
                         key = "oupao_mini_keep_pos",
                         title = "记住迷你窗位置",
-                        summary = "拖走迷你窗后再缩回迷你窗会回到拖到的位置；关闭窗口后复原",
+                        summary = "拖走迷你窗后缩回会回到拖到的位置（优先于停靠位置）；关闭窗口后复原",
                     ),
                     RowSpec(
                         title = "迷你窗停靠位置",
-                        summary = "转迷你窗时落在屏幕哪个角（关闭 = 跟随系统默认，不干预落点）",
+                        summary = "转迷你窗时落在屏幕哪个角（关闭 = 跟随系统默认；拖动过的位置优先）",
                         kind = RowKind.CHOICE,
                         choice = ChoiceSpec(
                             labels = listOf("关闭", "左上", "左下", "右下"),

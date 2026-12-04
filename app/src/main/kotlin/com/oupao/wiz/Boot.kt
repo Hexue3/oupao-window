@@ -23,15 +23,6 @@ object Boot {
     private const val PKG_LAUNCHER = "com.android.launcher"
 private const val PKG_NCM = "com.oplus.notificationmanager"
 
-    /**
-     * 需要 Flyme 伪装的音乐应用（同时登记在 scope.list）。
-     * 当前只剩酷狗概念版：它既没有 lyricInfo，也不把歌词写进媒体标题，只能靠 Flyme ticker。
-     * 其余音乐 App 都能在 SystemUI 侧读到歌词（ticker 或 lyricInfo / 标题），不需要注入。
-     */
-    private val MUSIC_SCOPE = setOf(
-        "com.kugou.android.lite",
-    )
-
     /** 功能钩子是否已安装（幂等标记） */
     @Volatile
     @JvmField
@@ -90,8 +81,6 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
                 PKG_LAUNCHER -> installLauncher(cl)
                 // ColorOS「通知与控制中心」设置页（com.oplus.notificationmanager，:ui 进程）
                 PKG_NCM -> installNotifCenter(cl)
-                // 音乐应用：只做 Flyme 机型伪装，让 App 放开「状态栏歌词」开关
-                in MUSIC_SCOPE -> installMusicSpoof(cl)
                 // 其它应用进程：不装任何钩子。
                 // ★ 但 SystemUI 进程要按**进程名**兜底：LSPosed 在这个进程里报的 pkg
                 //   经常是进程里第一个被加载的包（实测报过 `com.oplus.keyguard.clock.base`），
@@ -377,19 +366,6 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
         //   → 结论：ColorOS 16 上从 SystemUI 加系统层窗口抢这一小片触摸这条路走不通。
         //     先保持不建窗口（= 2705 的原始行为：纯点击正常，带位移的点击由系统侧滑区决定）。
         // runCatching { FlyZoneUi.install(cl) }.onFailure { SLog.e("oupao: FlyZoneUi.install 失败", it) }
-    }
-
-    // ---------- 音乐应用：Flyme 机型伪装 ----------
-
-    /**
-     * 音乐 App 进程：让 App 的机型检测认为运行在魅族 Flyme 上。
-     * 只在「状态栏音乐歌词」开关打开时伪装；开关关闭时不改变 App 的任何行为。
-     */
-    private fun installMusicSpoof(cl: ClassLoader?) {
-        runCatching {
-            val n = FlymeSpoof.install(cl)
-            raw("oupao: 音乐应用 Flyme 伪装 hooks=" + n)
-        }.onFailure { SLog.e("oupao: Flyme 伪装失败", it) }
     }
 
     // ---------- ColorOS 通知与控制中心（设置页入口） ----------
