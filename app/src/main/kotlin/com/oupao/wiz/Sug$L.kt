@@ -6,7 +6,12 @@ package com.oupao.wiz
  * 进程/调用方：system_server。
  * 关键点：清空会话字段后按 wordBubble 旧值选 show(7) 或 show(4)。
  */
-class `Sug$L`(private val pkg: String?, private val link: String?, private val bmp: android.graphics.Bitmap?) : Runnable {
+class `Sug$L`(
+    private val pkg: String?,
+    private val link: String?,
+    private val bmp: android.graphics.Bitmap?,
+    private val links: java.util.ArrayList<String>? = null
+) : Runnable {
     override fun run() {
         var v0 = 4
         var wasWord = false
@@ -19,6 +24,7 @@ class `Sug$L`(private val pkg: String?, private val link: String?, private val b
             Sug.kNi = null
             Sug.kPi = null
             Sug.link = link
+            Sug.linkList = links
             Sug.bmp = bmp
             Sug.txt = ""
             // sget-boolean v0, wordBubble（旧值必须先取）→ sput false → if-eqz 决定 7 还是 4

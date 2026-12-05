@@ -22,9 +22,10 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
+import kotlin.math.roundToInt
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.LinearInterpolator
 
 /**
  * 合并气泡：通知快照仍由 Sug 负责，本类只绘制和管理单个消息气泡。
@@ -66,6 +67,24 @@ object Bub {
 
     private val wins = ArrayList<Win>()
     private val main = Handler(Looper.getMainLooper())
+    /** 链接列自动收起计时（点击/新建议/超时都会清掉） */
+    private var linkHide: Runnable? = null
+
+    /** 多链接列存在时刷新 10 秒自动收起。 */
+    @JvmStatic
+    fun armLinkStackTimeout() {
+        linkHide?.let { main.removeCallbacks(it) }
+        val r = Runnable { linkHide = null; hideSuggestions() }
+        linkHide = r
+        main.postDelayed(r, 10_000L)
+    }
+
+    @JvmStatic
+    fun cancelLinkStackTimeout() {
+        linkHide?.let { main.removeCallbacks(it) }
+        linkHide = null
+    }
+
     /** 拖动中：暂缓一切"收起/销毁"请求，避免手指还按着气泡就整颗消失 */
     private var dragHold = false
 
@@ -78,7 +97,24 @@ object Bub {
     private var lastShowAt = 0L
 
     @JvmStatic
-    fun mergedShown(): Boolean = wins.isNotEmpty()
+    fun mergedShown(): Boolean = wins.any { !it.isSuggestionUi() }
+
+    /** 只收建议类气泡（圆泡/链接列），保留通知气泡。keepStack=true 时保留链接列。 */
+    @JvmStatic
+    fun hideSuggestions(keepStack: Boolean = false) {
+        val act = {
+            if (!keepStack) cancelLinkStackTimeout()
+            for (w in wins.toList()) {
+                if (w.isCompact() || (!keepStack && w.isLinkRow())) w.destroy()
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) act() else main.post { act() }
+    }
+
+    /** 当前单圆建议气泡的屏幕锚点 [circleLeft, windowTop]；没有就返回 null。 */
+    @JvmStatic
+    fun suggestionAnchor(): IntArray? = wins.lastOrNull { it.isCompact() }?.anchorScreen()
+
 
     /** 是否允许「多个气泡同时存在」（开启合并 + 常驻） */
     @JvmStatic
@@ -102,7 +138,7 @@ object Bub {
         cancelHideSoon()      // 撤销「通知被取消」触发的延时收气泡
 
         // ① 已有气泡 → **原地更新**：窗口只延长/缩短，绝不重建
-        val exist = wins.lastOrNull()
+        val exist = wins.lastOrNull { !it.isSuggestionUi() }
         if (exist != null) {
             runCatching { Sug.hideBanner() }
             if (exist.updateInPlace(Sug.bubView(), snapshot)) {
@@ -126,6 +162,158 @@ object Bub {
             Sug.cancelTimer()
             true
         }.onFailure { SLog.e("Bub: attach 异常", it); hide() }.getOrDefault(false)
+    }
+
+    /**
+     * Aicy 建议气泡：使用通知气泡的玻璃圆泡外观与手势，但不展开任何文字。
+     * 由 `Sug.show(kind != 2)` 调用；失败时返回 false，让 Sug 回落到旧文字气泡。
+     */
+    @JvmStatic
+    fun attachSuggestion(seed: android.widget.TextView, seedLp: WindowManager.LayoutParams, kind: Int): Boolean =
+        runCatching {
+            val c = Sug.ctx ?: return false
+            val w = Sug.bubWm() ?: return false
+            val icon = Sug.bmp ?: textIcon(c, Sug.txt) ?: return false
+            val snapshot = NotificationSnapshot(
+                Sug.pkg, null, icon, Sug.uid, Sug.bubbleUser,
+                Sug.kPkg, Sug.kChat, Sug.kUin, Sug.kType,
+                Sug.kNi?.let { android.content.Intent(it) }, Sug.kPi
+            )
+            // 旧建议气泡同一时刻只保留一个；通知气泡不受影响。
+            for (old in wins.toList()) if (old.isSuggestionUi()) old.destroy()
+            val win = Win(c, w, seed, seedLp, wins.size)
+            win.markSuggestion()
+            if (!win.show(snapshot)) return false
+            wins.add(win)
+            Sug.cancelTimer()
+            SLog.i("Bub: 建议气泡 kind=" + kind + " pkg=" + snapshot.pkg)
+            true
+        }.onFailure { SLog.e("Bub: 建议气泡异常", it) }.getOrDefault(false)
+
+    /** 没有应用图标时，把建议自带的短文字（如 ☀）画成圆泡图标。 */
+    private fun textIcon(ctx: Context, text: String?): Bitmap? = runCatching {
+        val t = text?.trim().orEmpty()
+        if (t.isEmpty()) return null
+        val size = Ui.dp(ctx, 46)
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = 0xFFFFFFFF.toInt()
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = size * 0.52f
+        val fm = paint.fontMetrics
+        canvas.drawText(t, size / 2f, size / 2f - (fm.ascent + fm.descent) / 2f, paint)
+        bmp
+    }.getOrNull()
+
+    /** 系统状态栏高度（px）；取不到按 0 处理。 */
+    private fun statusBarPx(ctx: Context): Int = runCatching {
+        val id = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")
+        if (id > 0) ctx.resources.getDimensionPixelSize(id) else 0
+    }.getOrDefault(0)
+
+    /**
+     * 多链接展开：从原建议圆泡位置长出 N 条玻璃条，每条显示一条链接并点击打开。
+     * 优先向下排；下面放不下改向上。列表中从上到下始终按原文顺序编号。
+     */
+    @JvmStatic
+    fun showLinkStack(anchor: IntArray?, links: List<String>, hintPkg: String?): Boolean {
+        if (anchor == null || links.size < 2) return false
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { showLinkStack(anchor, links, hintPkg) }
+            return true
+        }
+        val c = Sug.ctx ?: return false
+        val w = Sug.bubWm() ?: return false
+        val scr = runCatching { BubPos.screen(c) }.getOrNull() ?: return false
+        val sh = scr[1]
+        val pad = Ui.dp(c, 6)
+        val circle = Ui.dp(c, 46)
+        val rowH = circle + pad * 2
+        val gapMax = Ui.dp(c, 8)
+        val margin = Ui.dp(c, 8)
+        val baseLeft = anchor[0]
+        val baseTop = anchor[1]
+        // 链接列必须从状态栏下方开始，不能压到状态栏。
+        val topLimit = statusBarPx(c) + Ui.dp(c, 4)
+        val bottomLimit = sh - margin
+        // 间距按“可见气泡外沿”算：窗口高度里含 pad 的透明留白，不能算进视觉间距。
+        val circleTop = baseTop + pad
+        val anchorBottom = circleTop + circle
+        val downStart = Math.max(circleTop, topLimit)
+        val downAvail = (bottomLimit - downStart).coerceAtLeast(circle)
+        val upAvail = (anchorBottom - topLimit).coerceAtLeast(0)
+        val stepMax = circle + gapMax
+        fun need(step: Int, count: Int): Int = (count - 1) * step + circle
+
+        var items = links
+        var n = items.size
+        var step: Int
+        var down: Boolean
+        var firstTop: Int
+        if (need(stepMax, n) <= downAvail) {
+            down = true
+            step = stepMax
+            firstTop = downStart
+        } else if (upAvail >= circle && need(stepMax, n) <= upAvail) {
+            down = false
+            step = stepMax
+            firstTop = anchorBottom - need(step, n)
+        } else {
+            // 两侧都放不下：按空间较大的一侧压缩可见间距（8dp -> 0）。
+            down = downAvail >= upAvail
+            val sideAvail = if (down) downAvail else upAvail
+            step = if (n > 1) ((sideAvail - circle) / (n - 1)).coerceIn(circle, stepMax) else circle
+            if (need(step, n) <= sideAvail) {
+                firstTop = if (down) downStart else anchorBottom - need(step, n)
+            } else {
+                // 单侧贴满仍不够：用状态栏以下的整屏高度；极极端数量才截断。
+                down = true
+                val full = (bottomLimit - topLimit).coerceAtLeast(circle)
+                val maxRows = (full / circle).coerceAtLeast(1)
+                if (items.size > maxRows) items = items.take(maxRows)
+                n = items.size
+                step = if (n > 1) ((full - circle) / (n - 1)).coerceIn(0, stepMax) else circle
+                firstTop = topLimit
+            }
+        }
+        val visualGap = step - circle
+        val startTop = firstTop - pad
+        for (old in wins.toList()) if (old.isSuggestionUi()) old.destroy()
+        for ((i, url) in items.withIndex()) {
+            val pkg = Sug.resolveLinkPkg(url, hintPkg)
+            var bmp = Sug.bmp
+            runCatching {
+                if (pkg != null) {
+                    val d = c.packageManager.getApplicationIcon(pkg)
+                    val b = Sug.circleFitIcon(d, Ui.dp(c, 46))
+                    if (b != null) bmp = b
+                }
+            }
+            val seed = android.widget.TextView(c)
+            val lp = WindowManager.LayoutParams().apply {
+                type = 2003
+                flags = 40
+                format = 1
+                gravity = Gravity.TOP or Gravity.LEFT
+                x = baseLeft - pad
+                y = startTop + i * step
+                width = circle + pad * 2
+                height = rowH
+            }
+            val win = Win(c, w, seed, lp, 0)
+            win.markLinkRow(url, hintPkg)
+            val text = (i + 1).toString() + ". " + Sug.prettyLink(url)
+            val snap = NotificationSnapshot(
+                pkg, text, bmp, 0, 0, pkg, null, null, null, null, null
+            )
+            if (win.show(snap)) wins.add(win)
+        }
+        val shown = wins.any { it.isLinkRow() }
+        if (shown) armLinkStackTimeout()
+        SLog.i("Bub: 链接列 shown=" + shown + " n=" + n + " step=" + step + " vGap=" + visualGap +
+            " down=" + down + " top=" + startTop + " downAvail=" + downAvail + " upAvail=" + upAvail)
+        return shown
     }
 
     /** 由 `Sug.dismiss()` 调用：收掉全部气泡 */
@@ -205,18 +393,18 @@ object Bub {
         )
     }.getOrNull()
 
-    private fun savePosAt(x: Int, y: Int, ctx: Context) {
+    private fun savePosAt(x: Int, y: Int, ctx: Context, key: String = posKey(ctx)) {
         runCatching {
             val val_ = x.toString() + "," + y.toString()
-            val primary = SYS_CFG_DIR + "/" + posKey(ctx)
+            val primary = SYS_CFG_DIR + "/" + key
             Cfg.writeStr(primary, val_)
             // 读回校验：目录里若留着别的 uid 建的旧文件，system_server 覆盖不了且不抛异常 → 位置记不住
-            if (Cfg.getStrFresh(posKey(ctx), "") != val_) {
+            if (Cfg.getStrFresh(key, "") != val_) {
                 runCatching { java.io.File(primary).delete() }
                 Cfg.writeStr(primary, val_)
                 SLog.i("Bub: 位置写回不一致 -> 删除重写")
             }
-            SLog.i("Bub: 位置已保存 " + posKey(ctx) + "=" + val_)
+            SLog.i("Bub: 位置已保存 " + key + "=" + val_)
         }.onFailure { SLog.e("Bub: 保存位置失败", it) }
     }
 
@@ -295,13 +483,41 @@ object Bub {
     ) {
         private var lp: WindowManager.LayoutParams? = null
         private var view: BubView? = null
-        private var circleLeft = 0
+        // 屏幕坐标保留小数；只有提交窗口参数/保存位置时取整。
+        private var circleLeft = 0f
+        private var top = 0f
         private var screenW = 0
         private var screenH = 0
+        private var positionKey = posKey(ctx)
+        private var messagePending = false
+        /** Aicy 建议气泡：只画圆泡，不参与通知历史、不展开文字。 */
+        private var compact = false
+        /** 多链接展开行：一条链接一个玻璃条，点击打开自己的链接。 */
+        private var linkUrl: String? = null
+        private var linkHint: String? = null
+
+        fun markSuggestion() {
+            compact = true
+        }
+
+        fun markLinkRow(url: String, hint: String?) {
+            linkUrl = url
+            linkHint = hint
+        }
+
+        fun isLinkRow(): Boolean = linkUrl != null
+
+        /** 建议类气泡（单圆泡 / 多链接条）：不吃通知历史和展开逻辑。 */
+        fun isSuggestionUi(): Boolean = compact || linkUrl != null
+
+        /** 当前窗口里圆泡的屏幕锚点：圆左缘 x、窗口顶 y。 */
+        fun anchorScreen(): IntArray =
+            intArrayOf(circleLeft.roundToInt(), top.roundToInt())
+
+        fun isCompact(): Boolean = compact
 
         private var hideRunnable: Runnable? = null
         private var collapseRunnable: Runnable? = null
-        private var collapseStep: Runnable? = null
 
         /**
          * 「信息阶段」的计时起点（uptimeMillis）。
@@ -314,10 +530,7 @@ object Bub {
          */
         private var shownAt = 0L
 
-        private var gen = 0
         private var lastToggleAt = 0L
-        private var resizeSeq = 0
-        private var maxTextW = 0
         private var currentMessage: NotificationSnapshot? = null
         private var edgeSnapRun: Runnable? = null
         private val edgeSnapGap = Ui.dp(ctx, 28)
@@ -360,20 +573,21 @@ object Bub {
         // 2975：灭屏/锁屏不弹气泡
         if (Cfg.sleepingNow()) return false
             currentMessage = snapshot
-            gen++
-            armInfoClock()   // 没文字的分支也要有起点，否则 left 会算成负数
-            if (SystemClock.uptimeMillis() - lastShowAt > 60_000L) ring.clear()
-            lastShowAt = SystemClock.uptimeMillis()
-            ring.add(Snap(snapshot))
-            while (ring.size > 6) ring.removeAt(0)
-            cur = ring.size - 1
+            armInfoClock()
+            if (!compact) {
+                if (SystemClock.uptimeMillis() - lastShowAt > 60_000L) ring.clear()
+                lastShowAt = SystemClock.uptimeMillis()
+                ring.add(Snap(snapshot))
+                while (ring.size > 6) ring.removeAt(0)
+                cur = ring.size - 1
+            }
 
             runCatching { wm.removeView(sugView) }
             val v = BubView(ctx)
             v.owner = this
             v.pad = Ui.dp(ctx, 6)
             v.circle = Ui.dp(ctx, 46)
-            v.setItem(snapshot.bmp, snapshot.txt)
+            v.setItem(avatarOf(snapshot), snapshot.txt)
 
             val scr = runCatching { BubPos.screen(ctx) }.getOrNull()
             if (scr != null) { screenW = scr[0]; screenH = scr[1]; v.screenHpx = scr[1] }
@@ -392,39 +606,27 @@ object Bub {
             p.gravity = Gravity.TOP or Gravity.START
             p.flags = p.flags or 0x100 or 0x200      // IN_SCREEN + NO_LIMITS（后者拖动必需）
 
-            val saved = loadPos(ctx)
+            // 建议气泡沿用 Aicy 自己的位置键（设置页“气泡位置”仍可调）；通知气泡用独立键。
+            positionKey = if (compact) BubPos.key(ctx) else posKey(ctx)
+            val suggestionUi = isSuggestionUi()
+            val saved = if (suggestionUi) null else loadPos(ctx)
             p.x = saved?.get(0) ?: topX.coerceAtLeast(0)
             p.y = saved?.get(1) ?: topY.coerceAtLeast(0)
-            if (saved == null) savePosAt(p.x, p.y, ctx)
+            if (saved == null && !suggestionUi) savePosAt(p.x, p.y, ctx)
             // 多气泡时错开，避免完全重叠
-            if (index > 0) {
+            if (index > 0 && !suggestionUi) {
                 val dy = (v.minH() + Ui.dp(ctx, 10)) * index
                 p.y = (p.y - dy).coerceAtLeast(0)
             }
-            circleLeft = p.x + v.pad
-            v.baseX = p.x
-
-            val sw = if (screenW > 0) screenW else ctx.resources.displayMetrics.widthPixels
-            val leftSpace = p.x - Ui.dp(ctx, 4)
-            val rightSpace = sw - (p.x + v.circle) - Ui.dp(ctx, 4)
-            v.dir = if (rightSpace >= leftSpace) 1 else -1
-            v.limitText((if (v.dir > 0) rightSpace else leftSpace) - v.pad)
-            maxTextW = v.textW.toInt()   // 4111：窗口宽度按这个一次定死
-
+            circleLeft = (p.x + v.pad).toFloat()
+            top = p.y.toFloat()
             v.setClosedInstant()
-            // ★ 4111（参考 Free 的 BubbleSurfaceView）：窗口宽度**一次定死、永不再改**。
-            // Free 的气泡窗口就是 viewSize×viewSize 固定尺寸，x/y 与宽度完全解耦 → 天生无抽搐。
-            // 我们把「圆泡 + 最大可用文字宽」一次给足，之后 expand/收起只动画绘制宽度，
-            // 不再 updateViewLayout 改宽 —— x 从 addView 起就永远不变。
-            // 窗外透明部分不挡点击：hitVisible 只认可见泡体，范围外 ignore=true 直接放行。
-            p.width = v.minW() + (if (Sug.infoOn()) maxTextW else 0)
-            v.winW = p.width
-            // 4107：窗口定位唯一入口（gravity 锚定，x 不随宽度变 → 不抽搐）
-            applyWindowX(p, v)
-
-            wm.addView(v, p)
+            p.width = v.minW()
             lp = p
             view = v
+            // 首次显示也走同一判据和窗口提交，避免中线附近首次/更新方向不同。
+            commitGeometry(forceWide = hasText(), updateWindow = false)
+            wm.addView(v, p)
             SLog.i(
                 "Bub: 形态合并 kind=" + Sug.kind + " pkg=" + snapshot.pkg + " idx=" + index +
                     " dir=" + v.dir + " x=" + p.x + " y=" + p.y + " w=" + p.width +
@@ -432,7 +634,7 @@ object Bub {
             )
 
             runCatching { v.popFromCenter() }
-            if (Sug.infoOn() && !snapshot.txt.isNullOrEmpty()) expand(true)
+            if (hasText()) expand(true)
             else { scheduleBubbleHide(); scheduleEdgeSnap() }
             true
         }.onFailure { SLog.e("Bub: Win.show 异常", it) }.getOrDefault(false)
@@ -472,7 +674,6 @@ object Bub {
         fun updateInPlace(newSugView: android.widget.TextView?, snapshot: NotificationSnapshot): Boolean = runCatching {
             val v = view ?: return false
             currentMessage = snapshot
-            gen++
             if (SystemClock.uptimeMillis() - lastShowAt > 60_000L) ring.clear()
             lastShowAt = SystemClock.uptimeMillis()
             ring.add(Snap(snapshot))
@@ -482,36 +683,18 @@ object Bub {
             // Sug 这次又新建了一个自己的气泡窗口，收掉它（不显示），我们只留自己这一个
             runCatching { if (newSugView != null) wm.removeView(newSugView) }
 
-            val oldExtra = v.curExtra()          // ★必须在换内容之前取旧宽度
-            v.setItem(snapshot.bmp, snapshot.txt)
-            if (screenW <= 0) screenW = ctx.resources.displayMetrics.widthPixels
-            val leftSpace = circleLeft - v.pad - Ui.dp(ctx, 4)
-            val rightSpace = screenW - (circleLeft + v.circle) - Ui.dp(ctx, 4)
-            v.dir = if (rightSpace >= leftSpace) 1 else -1
-            v.limitText((if (v.dir > 0) rightSpace else leftSpace) - v.pad)
-
-            val showTxt = Sug.infoOn() && !snapshot.txt.isNullOrEmpty()
-            if (showTxt) v.setShownInstant() else v.setClosedInstant()
-            val newExtra = v.curExtra()
-            // 窗口先撑到两者较大值（窗口透明），再让**气泡本身**原地延长/缩短
-            resizeWindow(forceWide = showTxt)
-            v.animateExtra(oldExtra, newExtra, 360L)
-            if (newExtra < oldExtra) {
-                val seq = ++resizeSeq
-                main.postDelayed({
-                    if (seq == resizeSeq) resizeWindow()
-                }, 400L)
+            cancelTimers()
+            if (v.draggingNow()) {
+                // 消息/历史照常接收；本次手势的方向、锚点、宽度和展示状态不被通知抢走。
+                messagePending = true
+                return@runCatching true
             }
-            runCatching { v.popFromCenter() }   // 来信息弹一下（弹簧，无 alpha 闪烁）
-            SLog.i("Bub: 原地更新 txt=" + (snapshot.txt ?: "") + " oldW=" + oldExtra.toInt() + " newW=" + newExtra.toInt() + " winW=" + (lp?.width ?: -1))
-            armInfoClock()   // 新消息：两个计时器一起从头算
-            if (showTxt) scheduleCollapse() else scheduleBubbleHide()
+            presentMessage(pop = true)
             true
         }.onFailure { SLog.e("Bub: 原地更新异常", it) }.getOrDefault(false)
 
         /** 销毁窗口并注销，避免关闭后仍被当作可用气泡。 */
         fun destroy() {
-            gen++
             cancelTimers()
             cancelEdgeSnap()
             tuckAnim?.cancel()
@@ -520,6 +703,7 @@ object Bub {
             imeSettle = null
             val v = view
             val w = lp
+            v?.cancelTouchForConfiguration()
             view = null
             if (v != null && w != null) runCatching { wm.removeView(v) }
             lp = null
@@ -530,6 +714,7 @@ object Bub {
 
         private fun expand(open: Boolean, seedVel: Float = Float.NaN) {
             val v = view ?: return
+            if (v.draggingNow()) return
             cancelTimers()
             cancelEdgeSnap()
             if (open) untuck()
@@ -540,123 +725,191 @@ object Bub {
                 seedVel,
                 onFrame = { v.invalidate() },
                 onEnd = {
-                    resizeWindow()
-                    applyPosition()
-                    if (open) { armInfoClock(); scheduleCollapse() } else scheduleBubbleHide()
-                    if (!open) scheduleEdgeSnap()
+                    if (!v.draggingNow()) {
+                        if (open) {
+                            // 链接列常驻到点击/超时；通知气泡按信息时长收起。
+                            if (linkUrl != null) Bub.armLinkStackTimeout()
+                            else { armInfoClock(); scheduleCollapse() }
+                        } else scheduleBubbleHide()
+                        if (!open) scheduleEdgeSnap()
+                    }
                 }
             )
         }
 
         private fun collapseForDrag() {
             val v = view ?: return
-            // 4117：必须走 animateOpen(false) 接管 oTarget 展开弹簧。
-            // 原来用 setOpenFrac 逐步把 open 减到 0，但 releaseSpring 只清宽度弹簧、
-            // 清不掉 oTarget —— stepSprings 每帧看到 oTarget>=0 又把 open 往 1 推，
-            // 收起和展开互相打架 = 用户看到的"收回/展开反复横跳"。
-            // animateOpen 内部会 cancel 旧动画并自己接管 oTarget，一条弹簧收到 0。
-            v.animateOpen(
-                false,
-                onFrame = { v.invalidate() },
-                onEnd = { collapseStep = null; cancelTimers() },
-            )
+            cancelTimers()
+            cancelEdgeSnap()
+            v.dropPreviewState()
+            v.animateOpen(false, onFrame = { v.invalidate() }, onEnd = {})
         }
 
-        /** 只移动，不改窗口尺寸（拖动专用） */
-        private fun applyPosition() {
+        /** 左右两侧都从圆泡最小窗口的外沿算空间，所有显示路径只用这一判据。 */
+        private fun commitGeometry(forceWide: Boolean = false, updateWindow: Boolean = true) {
             val v = view ?: return
             val p = lp ?: return
-            if (screenW > 0) {
-                circleLeft = circleLeft.coerceIn(v.pad, (screenW - v.pad - v.circle).coerceAtLeast(v.pad))
-                p.y = p.y.coerceIn(0, (screenH - p.height).coerceAtLeast(0))
+            if (screenW <= 0 || screenH <= 0) {
+                val scr = BubPos.screen(ctx)
+                screenW = scr[0]
+                screenH = scr[1]
             }
-            // 4115：拖动中不翻 dir（换成 4116 用户口径：拖动时信息自动收起，
-            // dir 锁定为收起后的方向 —— 窗口只剩圆泡宽，怎么拖都不会出屏，
-            // 也避开了 4113 "拖动中途切 gravity 不同步" 的卡边问题）。
-            // 方向与展开都推迟到松手 savePosPublic → showFixPublic 里一次性做。
-            applyWindowX(p, v)
-            v.baseX = circleLeft - v.pad
-            runCatching { wm.updateViewLayout(v, p) }
-        }
-
-        /**
-         * 4107：窗口定位**唯一入口**——gravity 锚定，x 不随宽度变：
-         *  - 文字朝右（dir=1）：窗口从圆泡左缘向右伸展，TOP|START，x = 圆泡左缘；
-         *  - 文字朝左（dir=-1）：窗口从圆泡右缘向左伸展，TOP|RIGHT，x = 屏宽 − 圆泡右缘。
-         * 宽度增减时被锚定的那条边不动 → 永不抽搐；文字朝空侧伸展，不会超出屏幕。
-         */
-        private fun applyWindowX(p: WindowManager.LayoutParams, v: BubView) {
-            if (v.dir > 0) {
-                p.gravity = Gravity.TOP or Gravity.START
-                p.x = circleLeft - v.pad
-            } else {
-                p.gravity = Gravity.TOP or Gravity.RIGHT
-                val sw = if (screenW > 0) screenW else ctx.resources.displayMetrics.widthPixels
-                p.x = sw - (circleLeft + v.circle + v.pad)
+            // 只保留原有圆泡边界约束，窗口透明部分允许依 NO_LIMITS 越界。
+            circleLeft = circleLeft.coerceIn(v.pad.toFloat(),
+                (screenW - v.pad - v.circle).coerceAtLeast(v.pad).toFloat())
+            top = top.coerceIn(0f, (screenH - v.minH()).coerceAtLeast(0).toFloat())
+            val dragging = v.draggingNow()
+            val leftSpace = circleLeft - v.pad - Ui.dp(ctx, 4)
+            val rightSpace = screenW - (circleLeft + v.circle + v.pad) - Ui.dp(ctx, 4)
+            val dir = if (dragging) {
+                if ((p.gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT) -1 else 1
+            } else if (rightSpace >= leftSpace) 1 else -1
+            if (!dragging) {
+                v.limitText((if (dir > 0) rightSpace else leftSpace).toInt())
+                val wide = forceWide || (infoOn() && v.openFrac() > 0.5f)
+                p.width = maxOf(p.width, v.minW() + if (wide) v.reserveExtra() else 0)
             }
-        }
-
-        /**
-         * 展开时撑开窗口、收起时缩回圆泡大小。
-         * 收起后如果不缩回，预留的长条宽度会变成一大片透明区域继续吃触摸，
-         * 导致"有气泡时点其他地方失效"。
-         * 窗口用 gravity 锚定在圆泡那一侧，改宽度不会移动圆泡。
-         */
-        private fun resizeWindow(forceWide: Boolean = false) {
-            val v = view ?: return
-            val p = lp ?: return
-            val wide = forceWide || (Sug.infoOn() && v.openFrac() > 0.5f)
-            val target = v.minW() + (if (wide) v.reserveExtra() else 0)
-            if (target == p.width) { v.invalidate(); return }
-            p.width = target
-            v.winW = target
-            applyWindowX(p, v)              // 锚定边不变，圆泡不动
-            runCatching { wm.updateViewLayout(v, p) }
+            applyWindowX(p, v, dir)
+            p.y = top.roundToInt()
+            v.screenHpx = screenH
+            if (updateWindow) wm.updateViewLayout(v, p)
             v.invalidate()
         }
 
-        private fun applySize(full: Boolean) {
-            if (full) resizeWindow(forceWide = true)
-            view?.invalidate()
+        private fun applyPosition() = commitGeometry()
+
+        /** p.x 的右锚值是距屏幕右缘的偏移；不得与窗口左缘混用。 */
+        private fun applyWindowX(p: WindowManager.LayoutParams, v: BubView, dir: Int) {
+            val left = circleLeft.roundToInt()
+            if (dir > 0) {
+                p.gravity = Gravity.TOP or Gravity.LEFT
+                p.x = left - v.pad
+            } else {
+                p.gravity = Gravity.TOP or Gravity.RIGHT
+                p.x = screenW - (left + v.circle + v.pad)
+            }
         }
 
-        private fun showFix() {
+        private fun resizeWindow(forceWide: Boolean = false) = commitGeometry(forceWide)
+
+        private fun infoOn(): Boolean = currentMessage?.pkg?.let { Cfg.sugInfoAppOn(it) } == true
+
+        /** 通知与历史切换共用内容/几何提交；不保留会在以后突然改宽的延时任务。 */
+        private fun presentMessage(pop: Boolean) {
             val v = view ?: return
-            if (screenW <= 0) screenW = ctx.resources.displayMetrics.widthPixels
-            val leftSpace = circleLeft - v.pad - Ui.dp(ctx, 4)
-            val rightSpace = screenW - (circleLeft + v.circle) - Ui.dp(ctx, 4)
-            // 4116：松手后按新位置重算方向（拖动中 dir 被锁定为收起方向）
-            v.dir = if (rightSpace >= leftSpace) 1 else -1
-            v.limitText((if (v.dir > 0) rightSpace else leftSpace) - v.pad)
+            val message = currentMessage ?: return
+            cancelTimers()
+            cancelEdgeSnap()
+            untuck()
+            val oldExtra = v.curExtra()
+            v.dropPreviewState()
+            v.setItem(avatarOf(message), message.txt)
+            val showText = hasText()
+            if (showText) v.setShownInstant() else v.setClosedInstant()
+            commitGeometry(forceWide = showText)
+            v.animateExtra(oldExtra, v.curExtra(), 360L)
+            if (pop) v.popFromCenter()
+            armInfoClock()
+            if (showText) scheduleCollapse() else { scheduleBubbleHide(); scheduleEdgeSnap() }
+        }
+
+        private fun showFix(reopen: Boolean) {
+            val v = view ?: return
+            val message = currentMessage ?: return
+            cancelTimers()
+            cancelEdgeSnap()
+            v.dropPreviewState()
+            v.setItem(avatarOf(message), message.txt)
             v.setClosedInstant()
-            runCatching { v.updatePivot() }
-            // 换锚定边要立刻落一次窗口参数（可能需要换 gravity），再进展开动画
-            lp?.let { p -> applyWindowX(p, v); runCatching { wm.updateViewLayout(v, p) } }
-            val text = currentMessage?.txt
-            applySize(Sug.infoOn() && !text.isNullOrEmpty())
-            if (Sug.infoOn() && !text.isNullOrEmpty()) expand(true)
-            else { armInfoClock(); scheduleBubbleHide() }
+            val showText = reopen && hasText()
+            commitGeometry(forceWide = showText)
+            armInfoClock()
+            if (showText) expand(true)
+            else { scheduleBubbleHide(); scheduleEdgeSnap() }
+        }
+
+        private fun finishDrag(reopen: Boolean) {
+            val showText = reopen || messagePending
+            messagePending = false
+            showFix(showText)
+            savePos()
+            refreshImeState()
+        }
+
+        /** 只在实际布局可绘制时换算圆心；窗口原点要扣掉 View 自身的按压矩阵。 */
+        fun syncGeometryPublic(): Boolean {
+            val v = view ?: return true
+            val p = lp ?: return true
+            if (v.width <= 0 || v.height <= 0 || v.width != p.width) return false
+            v.dir = if ((p.gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT) -1 else 1
+            v.syncCenter(circleLeft.roundToInt() + v.circle / 2f)
+            return true
+        }
+
+        fun configurationChangedPublic() {
+            val v = view ?: return
+            // 链接列按屏幕高度排布，旋转后直接收起，避免半列留在屏外。
+            if (linkUrl != null) {
+                Bub.hideSuggestions()
+                return
+            }
+            val scr = BubPos.screen(ctx)
+            val key = if (compact) BubPos.key(ctx) else posKey(ctx)
+            if (scr[0] == screenW && scr[1] == screenH && key == positionKey) return
+            val reopen = v.wantsOpen() || v.reopenAfterDrag() || messagePending
+            v.cancelTouchForConfiguration()
+            cancelTimers()
+            cancelEdgeSnap()
+            tuckAnim?.cancel()
+            tuckAnim = null
+            tucked = false
+            v.tuckShift = 0f
+            v.alpha = 1f
+            screenW = scr[0]
+            screenH = scr[1]
+            positionKey = key
+            if (compact) {
+                BubPos.parse(BubPos.raw(ctx))?.let {
+                    circleLeft = (it[0] + v.pad).toFloat()
+                    top = it[1].toFloat()
+                }
+            } else {
+                loadPos(ctx)?.let {
+                    circleLeft = (it[0] + v.pad).toFloat()
+                    top = it[1].toFloat()
+                }
+            }
+            messagePending = false
+            showFix(reopen)
+            refreshImeState()
         }
 
         private fun scheduleCollapse() {
             cancelTimers()
+            if (view?.draggingNow() != false) return
             // 从「信息阶段起点」算，而不是「从现在再等 infoMs」：
             // 这样信息收起与气泡消失是同一个刻度（两个滑杆设成一样时同时消失）
             val left = (shownAt + infoMs() - SystemClock.uptimeMillis()).coerceAtLeast(0L)
-            val r = Runnable { SLog.i("Bub: 超时 → 收起信息"); expand(false) }
+            val r = Runnable {
+                if (view?.draggingNow() != false) return@Runnable
+                SLog.i("Bub: 超时 → 收起信息")
+                expand(false)
+            }
             collapseRunnable = r
             main.postDelayed(r, left)
         }
 
         private fun scheduleBubbleHide() {
             cancelTimers()
-            if (persistOn()) { SLog.i("Bub: 常驻 → 不自动消失"); return }
+            if (view?.draggingNow() != false) return
+            if (!compact && persistOn()) { SLog.i("Bub: 常驻 → 不自动消失"); return }
             // 气泡总寿命：与「信息显示时间」同一时刻起算。
             // 有文字 → 至少活到信息收完那一刻（取两者较大值）；
             // 没文字 → 就按「气泡停留时间」。
             val total = if (hasText()) maxOf(infoMs(), bubbleMs()) else bubbleMs()
             val left = (shownAt + total - SystemClock.uptimeMillis()).coerceAtLeast(0L)
             val r = Runnable {
+                if (view?.draggingNow() != false) return@Runnable
                 SLog.i("Bub: 超时 → 气泡消失")
                 destroy()
             }
@@ -665,8 +918,18 @@ object Bub {
             main.postDelayed(r, left)
         }
 
-        /** 有没有要显示的信息文字（决定气泡要不要活到信息结束） */
-        private fun hasText(): Boolean = Sug.infoOn() && !currentMessage?.txt.isNullOrEmpty()
+        /** 通知气泡头像：微信/QQ 叠应用小图标，分身再叠系统角标；建议类原样。 */
+        private fun avatarOf(msg: NotificationSnapshot?): Bitmap? {
+            val b = msg?.bmp ?: return null
+            if (isSuggestionUi()) return b
+            return Sug.notifAvatar(b, msg.pkg, msg.bubbleUser) ?: b
+        }
+
+        /** 有没有要显示的信息文字（建议圆泡没有；多链接行有） */
+        private fun hasText(): Boolean {
+            if (linkUrl != null) return true
+            return !compact && infoOn() && !currentMessage?.txt.isNullOrEmpty()
+        }
 
         /** 信息阶段开始：把计时起点对齐到「文字开始显示」这一刻 */
         private fun armInfoClock() {
@@ -676,16 +939,27 @@ object Bub {
         private fun cancelTimers() {
             hideRunnable?.let { main.removeCallbacks(it) }
             collapseRunnable?.let { main.removeCallbacks(it) }
-            collapseStep?.let { main.removeCallbacks(it) }
             hideRunnable = null
             collapseRunnable = null
-            collapseStep = null
         }
 
         // ---------- 手势 ----------
 
         private fun onTap() {
+            val url = linkUrl
+            if (url != null) {
+                SLog.i("Bub: 点击链接条 → " + url)
+                Sug.openPicked(url, linkHint)
+                Bub.hideSuggestions()
+                return
+            }
             SLog.i("Bub: 点击 → Sug.fire() pkg=" + Sug.pkg)
+            if (compact) {
+                // 建议气泡点完即消失；不去动通知历史。
+                runCatching { Sug.fire() }
+                destroy()
+                return
+            }
             annotateCur()
             runCatching { Sug.fire() }
             ring.clear(); cur = 0; lastShowAt = 0L
@@ -700,7 +974,7 @@ object Bub {
             if (nowMs - lastToggleAt < 150L) return
             lastToggleAt = nowMs
             haptic()                                  // 手势反馈先给，别让横滑"像死了一样"
-            if (!Sug.infoOn()) {
+            if (!infoOn()) {
                 // 信息气泡总开关关着 → 没有内容可展开，但也给一个轻微脉搏当反馈
                 view?.popFromCenter()
                 SLog.i("Bub: toggleInfo 跳过，信息气泡开关=off")
@@ -715,38 +989,11 @@ object Bub {
         }
 
         private fun switchItem(next: Boolean) {
-            if (ring.size <= 1) return
+            if (ring.size <= 1 || view?.draggingNow() == true) return
             cur = if (next) (cur + 1) % ring.size else (cur - 1 + ring.size) % ring.size
-            val s = ring[cur].message
-            SLog.i("Bub: 切换消息 cur=" + cur + "/" + ring.size + " txt=" + s.txt)
             haptic()
             annotateCur()
-            val v = view ?: return
-            val oldExtra = v.curExtra()
-            v.setItem(s.bmp, s.txt)
-            if (screenW <= 0) screenW = ctx.resources.displayMetrics.widthPixels
-            val leftSpace = circleLeft - v.pad - Ui.dp(ctx, 4)
-            val rightSpace = screenW - (circleLeft + v.circle) - Ui.dp(ctx, 4)
-            v.dir = if (rightSpace >= leftSpace) 1 else -1
-            v.limitText((if (v.dir > 0) rightSpace else leftSpace) - v.pad)
-            // ★ 4060：信息气泡关着 → 切消息也只换头像，不展开文字
-            val wasOpen = v.openFrac() > 0.5f
-            if (Sug.infoOn() && wasOpen) v.setShownInstant()
-            else if (!Sug.infoOn()) v.setClosedInstant()
-            val newExtra = v.curExtra()
-            if (Sug.infoOn() && !wasOpen) {
-                resizeWindow(forceWide = true)
-                expand(true)
-            } else {
-                resizeWindow(forceWide = Sug.infoOn() && wasOpen)
-                v.animateExtra(oldExtra, newExtra, 300L)   // 长则延长、短则缩短（原地）
-            }
-            if (newExtra < oldExtra) {
-                val seq = ++resizeSeq
-                main.postDelayed({ if (seq == resizeSeq) resizeWindow() }, 380L)
-            }
-            armInfoClock()   // 换了一条消息：重新从头计时
-            if (Sug.infoOn()) scheduleCollapse() else scheduleBubbleHide()
+            presentMessage(pop = false)
         }
 
         private fun annotateCur() {
@@ -768,8 +1015,10 @@ object Bub {
         /** 收起成圆、停在屏幕边缘附近 → 3 秒后把泡体滑进边缘，只留 1/3（窗口不动） */
         private fun scheduleEdgeSnap() {
             cancelEdgeSnap()
+            // 建议气泡/链接列只存活片刻，不做贴边收缩（否则会在消失前先滑出屏幕）。
+            if (compact || linkUrl != null) return
             val v = view ?: return
-            if (v.isOpen() || tucked) return
+            if (v.draggingNow() || v.isOpen() || tucked) return
             val sw = if (screenW > 0) screenW else ctx.resources.displayMetrics.widthPixels
             val leftGap = circleLeft - v.pad
             val rightGap = sw - (circleLeft + v.circle + v.pad)
@@ -777,7 +1026,7 @@ object Bub {
             val r = Runnable {
                 edgeSnapRun = null
                 val vv = view ?: return@Runnable
-                if (vv.isOpen()) return@Runnable
+                if (vv.draggingNow() || vv.isOpen()) return@Runnable
                 val sw2 = if (screenW > 0) screenW else ctx.resources.displayMetrics.widthPixels
                 val lg = circleLeft - vv.pad
                 val rg = sw2 - (circleLeft + vv.circle + vv.pad)
@@ -834,19 +1083,16 @@ object Bub {
         }
 
         private fun savePos() {
-            val p = lp ?: return
             val v = view ?: return
-            savePosAt(circleLeft - v.pad, p.y, ctx)
+            savePosAt((circleLeft - v.pad).roundToInt(), top.roundToInt(), ctx, positionKey)
             scheduleEdgeSnap()
         }
 
-        private fun moveBy(dx: Int, dy: Int) {
-            val p = lp ?: return
+        private fun moveBy(dx: Float, dy: Float) {
             cancelEdgeSnap()
-            view?.noteDrag(dx.toFloat(), dy.toFloat())
-            view?.invalidate()
+            view?.noteDrag(dx, dy)
             circleLeft += dx
-            p.y += dy
+            top += dy
             applyPosition()
         }
 
@@ -855,19 +1101,26 @@ object Bub {
         class BubView(ctx: Context) : View(ctx) {
 
             var owner: Win? = null
+            private fun infoOn(): Boolean = owner?.infoOnPublic() == true
             var pad = 0
             var circle = 0
             var dir = 1
-            var baseX = 0
-            /**
-             * 我们自己设置的窗口宽度。
-             * `width`（View 布局宽）在 resizeWindow 之后要等一帧布局才更新，
-             * dir=-1 时圆心 = drawW() - pad - r 会先用旧值 → popFromCenter 缩放枢轴
-             * 偏左一帧，气泡被往左拽一下再弹回（右半边气泡"抽搐"的真因）。
-             * 绘制/枢轴一律用这个值，不等 View 布局。
-             */
-            var winW = 0
-            private fun drawW(): Int = if (winW > 0) winW else width
+            // 本帧局部圆心只由实际窗口位置换算；不使用尚未落布局的目标宽。
+            private var layoutCx = Float.NaN
+            private val matrixOrigin = FloatArray(2)
+            private val preDraw = ViewTreeObserver.OnPreDrawListener {
+                owner?.syncGeometryPublic() ?: true
+            }
+
+            fun syncCenter(screenCx: Float) {
+                getLocationOnScreen(locTmp)
+                matrixOrigin[0] = 0f
+                matrixOrigin[1] = 0f
+                matrix.mapPoints(matrixOrigin)
+                val windowX = locTmp[0] - matrixOrigin[0]
+                layoutCx = screenCx - windowX
+                updatePivot()
+            }
 
             private var avatar: Bitmap? = null
             private var text: String? = null
@@ -934,7 +1187,6 @@ object Bub {
             private var curRawY = 0f
             private var arm: Runnable? = null
             private var wasOpenBeforeDrag = false
-            private var pendingCollapse = false
             private var ignore = false
 
             /** 双击关闭：单击 = 打开小窗，但要等 DOUBLE_TAP_MS 确认没有第二下才执行 */
@@ -1006,18 +1258,16 @@ object Bub {
                 runCatching {
                     txtPaint.textSize = Ui.dp(context, if ((msg?.length ?: 0) > 7) 14 else 15).toFloat()
                 }
-                textW = if (msg.isNullOrEmpty()) 0f else {
-                    val maxW = Ui.dp(context, 220).toFloat()
-                    minOf(txtPaint.measureText(msg) + Ui.dp(context, 6), maxW)
-                }
-                runCatching { updatePivot() }
+                textW = fullTextWidth()
                 invalidate()
             }
 
+            private fun fullTextWidth(): Float = text?.takeIf { it.isNotEmpty() }?.let {
+                minOf(txtPaint.measureText(it) + Ui.dp(context, 6), Ui.dp(context, 220).toFloat())
+            } ?: 0f
+
             fun limitText(maxPx: Int) {
-                if (maxPx <= 0) { textW = 0f; return }
-                val m = maxPx - Ui.dp(context, 8)
-                if (textW > m) textW = m.coerceAtLeast(0).toFloat()
+                textW = minOf(fullTextWidth(), (maxPx - Ui.dp(context, 8)).coerceAtLeast(0).toFloat())
             }
 
             fun minW(): Int = circle + pad * 2
@@ -1025,6 +1275,23 @@ object Bub {
             fun isOpen(): Boolean = open > 0.5f
             fun openFrac(): Float = open
             fun draggingNow(): Boolean = dragging
+            fun wantsOpen(): Boolean = if (oTarget >= 0f) oTarget > 0.5f else isOpen()
+            fun reopenAfterDrag(): Boolean = dragging && wasOpenBeforeDrag
+
+            fun cancelTouchForConfiguration() {
+                dragging = false
+                Bub.setDragHold(false)
+                arm?.let { removeCallbacks(it) }
+                arm = null
+                tapRunnable?.let { removeCallbacks(it) }
+                tapRunnable = null
+                lastTapAt = 0L
+                secondTap = false
+                ignore = true
+                animate().cancel()
+                scaleX = 1f
+                scaleY = 1f
+            }
 
             /** 0 = 圆，1 = 完全展开的玻璃条 */
             private fun eased(): Float {
@@ -1073,7 +1340,7 @@ object Bub {
             fun setPreview(p: Float, next: Boolean) {
                 // ★ 4060：信息气泡关着时不允许竖滑展开预览（用户实测：合并气泡开了、
                 //   信息气泡关了，上下滑仍会展开显示相邻消息文字）。
-                if (!Sug.infoOn()) { clearPreview(); return }
+                if (!infoOn()) { clearPreview(); return }
                 if (p <= 0.02f) { clearPreview(); return }
                 if (prevText == null || prevNext != next) {
                     prevNext = next
@@ -1124,7 +1391,7 @@ object Bub {
 
             /** 立即处于"已展开、文字全不透明"状态（原地更新时用，配合宽度动画） */
             fun setShownInstant() {
-                releaseSpring()
+                takeOpen()
                 open = 1f
                 textAlpha = 1f
                 iconP = 1f
@@ -1171,8 +1438,16 @@ object Bub {
                 invalidate()
             }
 
-            /** 从 from 弹到 to（单位 = 像素宽度）；给一点初速度，起手就有劲 */
-            /** 把宽度交还给 open 动画（展开/收起时用），清掉弹簧状态 */
+            /** 即时状态和新动画统一接管 open，旧目标/完成回调不得再复活。 */
+            private fun takeOpen() {
+                oTarget = -1f
+                ov = 0f
+                oFrame = null
+                oEnd = null
+                releaseSpring()
+            }
+
+            /** 把宽度交还给 open 动画，清掉独立宽度弹簧。 */
             fun releaseSpring() {
                 sx = -1f
                 sv = 0f
@@ -1259,7 +1534,7 @@ object Bub {
             }
 
             /** 当前应有的展开长度（不含原地更新的宽度弹簧） */
-            fun curExtra(): Float = targetExtra() * open.coerceIn(0f, 1f)
+            fun curExtra(): Float = drawExtra()
 
             /** 原地延长/缩短：只动画绘制宽度，窗口尺寸另外调（更省） */
             fun animateExtra(from: Float, to: Float, dur: Long) {
@@ -1267,14 +1542,14 @@ object Bub {
             }
 
             fun setOpenFrac(f: Float) {
-                releaseSpring()
+                takeOpen()
                 open = f.coerceIn(0f, 1f)
                 textAlpha = ((open - 0.35f) / 0.65f).coerceIn(0f, 1f)
                 invalidate()
             }
 
             fun setClosedInstant() {
-                releaseSpring()
+                takeOpen()
                 open = 0f; textAlpha = 0f
                 iconP = 0f; iconV = 0f
                 invalidate()
@@ -1286,13 +1561,19 @@ object Bub {
                 pivotY = height / 2f
             }
 
-            override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-                super.onSizeChanged(w, h, ow, oh)
-                updatePivot()
+            override fun onAttachedToWindow() {
+                super.onAttachedToWindow()
+                viewTreeObserver.addOnPreDrawListener(preDraw)
+            }
+
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+                super.onConfigurationChanged(newConfig)
+                owner?.configurationChangedPublic()
             }
 
             /** 气泡被销毁（或窗口被摘掉）：撤掉挂着的「单击打开」和长按拖动 */
             override fun onDetachedFromWindow() {
+                viewTreeObserver.removeOnPreDrawListener(preDraw)
                 if (dragging) {
                     dragging = false
                     Bub.setDragHold(false)
@@ -1321,7 +1602,7 @@ object Bub {
                 onFrame: () -> Unit,
                 onEnd: () -> Unit
             ) {
-                releaseSpring()          // 宽度弹簧让位：open 是宽度的唯一主人
+                takeOpen()
                 alpha = 1f
                 if (!animationsEnabled()) {
                     open = if (toOpen) 1f else 0f
@@ -1390,8 +1671,9 @@ object Bub {
                 if (active) postInvalidateOnAnimation()
             }
 
-            /** 圆心在窗口内固定，左右展开只改变绘制方向。 */
-            private fun circleCx(): Float = if (dir > 0) pad + circle / 2f else drawW() - pad - circle / 2f
+            /** 绘制、触摸、Canvas 缩放与 View pivot 使用同一帧的实际局部圆心。 */
+            private fun circleCx(): Float = if (layoutCx.isFinite()) layoutCx
+                else if (dir > 0) pad + circle / 2f else width - pad - circle / 2f
 
             /** 当前泡体长度：原地更新时走宽度弹簧，否则跟随展开进度 */
             private fun drawExtra(): Float {
@@ -1658,7 +1940,8 @@ object Bub {
                         // 双击判定：这一下和上一拍的间隔够近 → 这是第二下，
                         // 立刻撤掉「单击打开」，抬手时直接关气泡
                         // ★ 3081：开关关掉时**完全不认双击** → 单击不用等 200ms
-                        secondTap = Cfg.bubDblClose() &&
+                        // 建议气泡/链接列不认双击关闭，保持旧的“单击执行/下滑关闭”。
+                        secondTap = owner?.isSuggestionUi() != true && Cfg.bubDblClose() &&
                             (lastTapAt != 0L) && (downT - lastTapAt <= DOUBLE_TAP_MS)
                         if (secondTap) {
                             tapRunnable?.let { removeCallbacks(it) }
@@ -1667,6 +1950,12 @@ object Bub {
                             SLog.i("Bub: 第二下 → 准备关闭气泡")
                         }
                         runCatching { Bar.press(this, true) }
+                        // 建议气泡/链接列不支持长按拖动：只保留单击/下滑。
+                        if (owner?.isSuggestionUi() == true) {
+                            arm?.let { removeCallbacks(it) }
+                            arm = null
+                            return true
+                        }
                         val r = Runnable {
                             if (!dragging) {
                                 // 长按要拖动了：撤掉可能挂着的「单击打开」
@@ -1676,16 +1965,11 @@ object Bub {
                                 dragging = true
                                 Bub.setDragHold(true)
                                 lastRawX = curRawX; lastRawY = curRawY
-                                wasOpenBeforeDrag = isOpen()
+                                wasOpenBeforeDrag = wantsOpen()
                                 owner?.cancelTimersPublic()
-                                pendingCollapse = wasOpenBeforeDrag
                                 owner?.hapticPublic()
-                                // 4116（用户口径）：拖动时信息显示不参与定位 ——
-                                // 立即收起成圆泡（和主动收起一样），dir 锁定为收起方向，
-                                // 窗口只剩圆泡宽 → 拖动全程不会出屏、也不会因中途换
-                                // gravity 锚定边而卡在原地。松手由 showFix 按新位置
-                                // 重算方向并自动展开。
-                                if (wasOpenBeforeDrag) owner?.collapseForDragPublic()
+                                // 只收绘制的泡体，不缩窗口、不翻方向；新通知等松手统一提交。
+                                owner?.collapseForDragPublic()
                                 liftForDrag()
                                 SLog.i("Bub: 进入可拖动（长按 500ms）open=" + wasOpenBeforeDrag)
                             }
@@ -1736,11 +2020,10 @@ object Bub {
                             }
                         }
                         if (dragging) {
-                            if (pendingCollapse) { pendingCollapse = false; owner?.collapseForDragPublic() }
-                            val ddx = (e.rawX - lastRawX).toInt()
-                            val ddy = (e.rawY - lastRawY).toInt()
+                            val ddx = e.rawX - lastRawX
+                            val ddy = e.rawY - lastRawY
                             lastRawX = e.rawX; lastRawY = e.rawY
-                            if (ddx != 0 || ddy != 0) owner?.moveByPublic(ddx, ddy)
+                            if (ddx != 0f || ddy != 0f) owner?.moveByPublic(ddx, ddy)
                         }
                         return true
                     }
@@ -1751,17 +2034,15 @@ object Bub {
                         if (ignore) { ignore = false; return true }
                         runCatching { Bar.press(this, false) }
                         if (dragging) {
+                            // UP 也可能带最后一段位移；CANCEL 不把取消坐标算成一次拖动。
+                            if (e.actionMasked == MotionEvent.ACTION_UP) {
+                                owner?.moveByPublic(e.rawX - lastRawX, e.rawY - lastRawY)
+                            }
                             dragging = false
                             Bub.setDragHold(false)
-                            pendingCollapse = false
                             owner?.cancelTimersPublic()
                             land()
-                            owner?.savePosPublic()
-                            SLog.i("Bub: 拖动结束 → 已保存位置 open=" + wasOpenBeforeDrag)
-                            // 拖动期间旧计时可能已到期：重置起点，避免松手立刻被销毁
-                            owner?.armInfoClockPublic()
-                            if (wasOpenBeforeDrag) owner?.showFixPublic() else owner?.scheduleHidePublic()
-                            owner?.refreshImePublic()
+                            owner?.finishDragPublic(wasOpenBeforeDrag)
                             return true
                         }
                         val dx = e.rawX - downX
@@ -1770,6 +2051,12 @@ object Bub {
                         val ady = kotlin.math.abs(dy)
                         SLog.i("Bub: touch up dx=" + adx.toInt() + " dy=" + dy.toInt() + " moved=" + moved)
                         clearPreview()
+                        if (owner?.isSuggestionUi() == true && ady > thSwipe && ady >= adx) {
+                            // 建议气泡没有信息可收起：竖向滑动一律关闭（链接列整列关闭）。
+                            owner?.hapticPublic()
+                            Bub.hideSuggestions()
+                            return true
+                        }
                         when {
                             // 1=下滑关闭 2=上滑关闭 3=上下滑都关 0=切换相邻消息
                             ady > thSwipe && ady >= adx -> {
@@ -1787,7 +2074,7 @@ object Bub {
                                     owner?.switchItemPublic(dy < 0)
                                 }
                             }
-                            adx > thSwipe && adx > ady -> owner?.toggleInfoPublic(velX)
+                            adx > thSwipe && adx > ady -> if (owner?.isSuggestionUi() != true) owner?.toggleInfoPublic(velX)
                             !moved && SystemClock.uptimeMillis() - downT < 600 -> {
                                 if (secondTap) {
                                     // 双击 → 关闭气泡
@@ -1796,9 +2083,10 @@ object Bub {
                                     SLog.i("Bub: 双击 → 关闭气泡")
                                     owner?.hapticPublic()
                                     owner?.destroyPublic()
-                                } else if (!Cfg.bubDblClose()) {
+                                } else if (!Cfg.bubDblClose() || owner?.isSuggestionUi() == true) {
                                     // ★ 3081：关了「双击关闭」→ 单击**立刻**打开，不等那 200ms
-                                    SLog.i("Bub: 单击 → 立刻打开（双击关闭已关）")
+                                    // 建议气泡没有双击语义，同样立刻执行。
+                                    SLog.i("Bub: 单击 → 立刻打开（双击关闭已关/建议气泡）")
                                     owner?.onTapPublic()
                                 } else {
                                     // 单击 → 延时确认没有第二下，再打开小窗
@@ -1830,14 +2118,11 @@ object Bub {
         fun cancelTimersPublic() = cancelTimers()
         fun cancelEdgeSnapPublic() = cancelEdgeSnap()
         fun untuckPublic() = untuck()
-        fun armInfoClockPublic() = armInfoClock()
-        fun refreshImePublic() = refreshImeState()
         fun hapticPublic() = haptic()
+        fun infoOnPublic() = infoOn()
         fun collapseForDragPublic() = collapseForDrag()
-        fun moveByPublic(dx: Int, dy: Int) = moveBy(dx, dy)
-        fun savePosPublic() = savePos()
-        fun showFixPublic() = showFix()
-        fun scheduleHidePublic() = scheduleBubbleHide()
+        fun moveByPublic(dx: Float, dy: Float) = moveBy(dx, dy)
+        fun finishDragPublic(reopen: Boolean) = finishDrag(reopen)
         fun toggleInfoPublic(vx: Float) = toggleInfo(vx)
         fun switchItemPublic(next: Boolean) = switchItem(next)
         fun onTapPublic() = onTap()
@@ -1850,12 +2135,12 @@ object Bub {
             view?.restoreIfCollapsed()
             // 预览过程中 cancelTimers() 过，这里补回收起定时器，否则会一直展开不收回
             armInfoClock()
-            if (Sug.infoOn()) scheduleCollapse() else scheduleBubbleHide()
+            if (infoOn()) scheduleCollapse() else scheduleBubbleHide()
         }
 
         fun expandForPreviewPublic() {
             // ★ 4060：信息气泡关着时不展开（预览路径原先绕过了这个开关）
-            if (!Sug.infoOn()) return
+            if (!infoOn()) return
             val v = view ?: return
             cancelTimers()
             v.setShownInstant()
@@ -1866,7 +2151,7 @@ object Bub {
         fun collapseAfterPreviewPublic() {
             val v = view ?: return
             armInfoClock()
-            if (!Sug.infoOn()) { expand(false); return }
+            if (!infoOn()) { expand(false); return }
             expand(false)
         }
 

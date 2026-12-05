@@ -76,6 +76,10 @@ class Sug {
         @JvmField var kind: Int = 0
         @JvmField var lastAt: Long = 0L
         @JvmField var link: String? = null
+        /** 同一条文本里识别到的全部链接；点气泡时多于一条就弹选择框。 */
+        @JvmField var linkList: java.util.ArrayList<String>? = null
+        /** 多链接气泡列刚展开时，dismiss 不能把它一起收掉。 */
+        private var keepLinkStack = false
         @JvmField var linkGuardAt: Long = 0L
         @JvmField var linkGuardPkg: String? = null
         @JvmField var lurl: String? = null
@@ -311,6 +315,56 @@ class Sug {
                 }
             }
             return result
+        }
+
+        /**
+         * 通知气泡头像：微信/QQ 在右下角叠一个小应用图标；
+         * 分身会话再在这个小图标里贴系统原生分身角标。
+         */
+        @JvmStatic
+        fun notifAvatar(base: android.graphics.Bitmap?, pkg: String?, user: Int): android.graphics.Bitmap? {
+            if (base == null || pkg == null) return base
+            if (pkg != "com.tencent.mm" && pkg != "com.tencent.mobileqq") return base
+            return runCatching {
+                val size = base.width
+                if (size <= 0) return base
+                val out = base.copy(android.graphics.Bitmap.Config.ARGB_8888, true) ?: return base
+                val canvas = android.graphics.Canvas(out)
+                val badge = Math.max(8, size * 36 / 100)
+                val c0 = ctx ?: Cfg.sysContext()
+                // 与菜单一致：用 circleFitIcon / circle 裁成圆形，不加白边。
+                val icon =
+                    runCatching {
+                        circleFitIcon(c0?.packageManager?.getApplicationIcon(pkg), badge)
+                    }.getOrNull()
+                        ?: appIcon(pkg)?.let { circle(it, badge) }
+                        ?: (if (user > 0) appIconUser(pkg, user) else null)?.let { circle(it, badge) }
+                        ?: return base
+                // 小图标贴住头像右下沿：圆心沿 45° 放到与小圆外切的位置。
+                val r = badge / 2f
+                val off = (size / 2f - r) / 1.41421356f
+                val cx = size / 2f + off
+                val cy = size / 2f + off
+                val bx = cx - r
+                val by = cy - r
+                val fp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or
+                    android.graphics.Paint.FILTER_BITMAP_FLAG)
+                canvas.drawBitmap(icon, null,
+                    android.graphics.RectF(bx, by, bx + badge, by + badge), fp)
+                if (user > 0) {
+                    val cb = Math.max(6, badge * 40 / 100)
+                    val clone = nativeCloneBadge(user)?.let { drawableToBitmap(it, cb) }
+                    if (clone != null) {
+                        // 角标收在小图标内部右下角（不越出小圆）。
+                        val ccx = cx + badge * 0.20f
+                        val ccy = cy + badge * 0.20f
+                        canvas.drawBitmap(clone, null,
+                            android.graphics.RectF(ccx - cb / 2f, ccy - cb / 2f,
+                                ccx + cb / 2f, ccy + cb / 2f), fp)
+                    }
+                }
+                out
+            }.getOrDefault(base)
         }
 
         @JvmStatic
@@ -835,10 +889,14 @@ class Sug {
                 removeAllWinViews()
             } catch (ignore: Throwable) {
             }
+            // 建议气泡可能已经托管给 Bub；通知气泡不受影响。
+            Bub.hideSuggestions(keepLinkStack)
+            keepLinkStack = false
             cancelTimer()
             view = null
             shown = false
             kind = 0
+            linkList = null
             return
         }
 
@@ -1036,6 +1094,37 @@ class Sug {
             } else {
                 return null
             }
+        }
+
+        /** 一条长文里的全部 http(s) 链接（去重、去掉尾部标点；上限 20 条）。 */
+        @JvmStatic
+        fun extUrls(p5: String?): java.util.ArrayList<String> {
+            val out = java.util.ArrayList<String>()
+            if (p5 == null) return out
+            var i = 0
+            while (i < p5.length && out.size < 20) {
+                val s = p5.indexOf("http", i, ignoreCase = true)
+                if (s < 0) break
+                var e = s
+                while (e < p5.length) {
+                    val ch = p5[e]
+                    if (java.lang.Character.isWhitespace(ch) || ch == '"' || ch == '\'' ||
+                        ch == '，' || ch == '。' || ch == '；' || ch == '、' || ch == '！' ||
+                        ch == '？' || ch == '）' || ch == ')' || ch == '】' || ch == ']' ||
+                        ch == '}' || ch == '>'
+                    ) break
+                    e++
+                }
+                while (e > s && (p5[e - 1] == '.' || p5[e - 1] == ',' || p5[e - 1] == ';' ||
+                        p5[e - 1] == ':' || p5[e - 1] == '!' || p5[e - 1] == '?' ||
+                        p5[e - 1] == '，' || p5[e - 1] == '。' || p5[e - 1] == '；' ||
+                        p5[e - 1] == '：' || p5[e - 1] == '！' || p5[e - 1] == '？')
+                ) e--
+                val u = p5.substring(s, e)
+                if ((u.startsWith("http://") || u.startsWith("https://")) && !out.contains(u)) out.add(u)
+                i = if (e > s) e else s + 4
+            }
+            return out
         }
 
         @JvmStatic
@@ -1717,10 +1806,20 @@ class Sug {
                 } else if (k == 4) {
                     val p4 = pkg
                     if (p4 != null) {
-                        linkGuardPkg = p4
-                        linkGuardAt = System.currentTimeMillis()
-                        lurl = link
-                        launch(p4)
+                        val choices = linkList
+                        linkList = null
+                        if (choices != null && choices.size > 1) {
+                            SLog.i("Fire: 多链接 -> 展开链接列 n=" + choices.size)
+                            val anchor = Bub.suggestionAnchor()
+                            keepLinkStack = anchor != null &&
+                                Bub.showLinkStack(anchor, choices, p4)
+                            if (!keepLinkStack) LinkPick.show(p4, choices)
+                        } else {
+                            linkGuardPkg = p4
+                            linkGuardAt = System.currentTimeMillis()
+                            lurl = link
+                            launch(p4)
+                        }
                     }
                 } else if (k == 3) {
                     keepOnBy()
@@ -3062,7 +3161,8 @@ class Sug {
             if (Cfg.sugLink()) {
                 val v1_2 = ctx
                 if (v1_2 != null) {
-                    val v3_2 = extUrl(p8)
+                    val urls = extUrls(p8)
+                    val v3_2 = urls.firstOrNull()
                     if (v3_2 != null) {
                         val v4_0 = v1_2.getPackageManager()
                         var v2_7 = mapPkg(p8)
@@ -3084,7 +3184,7 @@ class Sug {
                                             val v7_8 = Ui.dp(v1_2, 96)
                                             v6_4 = iconRound(iconOf(v4_1, v7_8), v7_8)
                                         }
-                                        showLink(v2_7, v3_2, v6_4)
+                                        showLink(v2_7, v3_2, v6_4, urls)
                                     } catch (__e_io: Throwable) {
                                     }
                                 }
@@ -3100,7 +3200,7 @@ class Sug {
                                     bmAp = circleFitIcon(dAp, szAp)
                                 }
                                 SLog.i("Clip: 已匹配应用 -> 弹气泡 pkg=" + v2_7 + " url=" + v3_2)
-                                showLink(v2_7, v3_2, bmAp)
+                                showLink(v2_7, v3_2, bmAp, urls)
                             } catch (tbAp: Throwable) {
                                 SLog.e("Clip: 匹配应用弹气泡异常", tbAp)
                             }
@@ -4062,6 +4162,17 @@ class Sug {
                             applyPos(v3_17)
                             v3_17.width = v1_7
                             v3_17.height = v1_7
+                            // Aicy 建议改成通知气泡同款玻璃泡：圆形显示、不展开信息。
+                            if (p11 != 2 && Bub.attachSuggestion(v2_8!!, v3_17, p11)) {
+                                hideBanner()
+                                shown = true
+                                kind = p11
+                                view = null
+                                setBubUid(p11)
+                                startFgWatch()
+                                SLog.i("Sug: 建议气泡改用合并气泡样式 kind=" + p11)
+                                return
+                            }
                             v2_8!!.setOnTouchListener(`Sug$C1`())
                             SLog.i("Sug: bubble win type=2003")
                             wm!!.addView(v2_8, v3_17)
@@ -4395,11 +4506,62 @@ class Sug {
             return
         }
 
+        /** 每条链接单独匹配应用：文本映射 → 文本给出的包 → 浏览器。 */
+        @JvmStatic
+        fun resolveLinkPkg(url: String, hintPkg: String?): String? {
+            val c = ctx ?: Cfg.sysContext() ?: return hintPkg
+            val pm = c.packageManager
+            var pkg = mapPkg(url)
+            if (pkg != null && pm.getLaunchIntentForPackage(pkg) == null) pkg = null
+            if (pkg == null) pkg = hintPkg?.takeIf { pm.getLaunchIntentForPackage(it) != null }
+            if (pkg == null && Cfg.sugBrowser()) pkg = browserPkg(pm)
+            return pkg
+        }
+
+        /** 链接在气泡里显示的短文本：域名 + 路径。 */
+        @JvmStatic
+        fun prettyLink(url: String): String = runCatching {
+            val u = android.net.Uri.parse(url)
+            val host = u.host ?: return url
+            val path = u.encodedPath ?: ""
+            val q = if (u.query.isNullOrEmpty()) "" else "?\u2026"
+            host + path + q
+        }.getOrDefault(url)
+
+        /** 打开用户选中的链接（链接列 / 选择框共用）。 */
+        @JvmStatic
+        fun openPicked(url: String, hintPkg: String?) {
+            val c = ctx ?: Cfg.sysContext() ?: return
+            val pkg = resolveLinkPkg(url, hintPkg)
+            linkGuardPkg = pkg
+            linkGuardAt = System.currentTimeMillis()
+            if (pkg != null) {
+                lurl = url
+                launch(pkg)
+                return
+            }
+            runCatching {
+                val i = android.content.Intent(
+                    android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)
+                )
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                c.startActivity(i)
+            }.onFailure { SLog.e("Sug: 直接打开链接失败", it) }
+        }
+
         @JvmStatic
         fun showLink(p2: String?, p3: String?, p4: android.graphics.Bitmap?) {
+            showLink(p2, p3, p4, null)
+        }
+
+        @JvmStatic
+        fun showLink(
+            p2: String?, p3: String?, p4: android.graphics.Bitmap?,
+            links: java.util.ArrayList<String>?
+        ) {
             val v0 = main
             if (v0 != null) {
-                v0.post(`Sug$L`(p2, p3, p4))
+                v0.post(`Sug$L`(p2, p3, p4, links))
             }
             return
         }

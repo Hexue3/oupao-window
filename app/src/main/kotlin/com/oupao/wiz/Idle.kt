@@ -106,6 +106,7 @@ object Idle {
     fun onClip(text: String?, src: String?): Boolean {
         val url = urlOf(text) ?: return false
         val host = hostOf(url) ?: return false
+        val all = Sug.extUrls(text)
 
         if (isIdleHost(host)) {
             // 必须闲鱼自己能接住才弹它的气泡；接不住就交回原逻辑（否则点了打不开）
@@ -114,7 +115,7 @@ object Idle {
                 return false
             }
             log("Idle: 闲鱼域名 $host src=$src")
-            bubble(PKG_IDLE, url)
+            bubble(PKG_IDLE, url, all)
             return true
         }
 
@@ -209,7 +210,11 @@ object Idle {
     // ================= 弹气泡 =================
 
     /** 复用 `Sug` 现成的链接气泡（图标、圆角、点击打开都由它负责） */
-    private fun bubble(pkg: String, url: String) {
+    private fun bubble(
+        pkg: String,
+        url: String,
+        links: java.util.ArrayList<String>? = null
+    ) {
         val ctx = Cfg.sysContext() ?: Sug.ctx
         if (ctx == null) {
             log("Idle: 无 ctx，放弃弹气泡")
@@ -222,7 +227,7 @@ object Idle {
                     val d = ctx.packageManager.getApplicationIcon(pkg)
                     if (d != null) bmp = Sug.circleFitIcon(d, Ui.dp(ctx, 96))
                 }
-                Sug.showLink(pkg, url, bmp)
+                Sug.showLink(pkg, url, bmp, links)
                 // 气泡自己点开会再次经过 startActivity → onWebUrl；
                 // 标记一下，避免再建议一次同样的链接。
                 markFired(url)

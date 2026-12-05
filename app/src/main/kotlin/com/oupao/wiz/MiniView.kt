@@ -281,7 +281,7 @@ class MiniView(p7: android.content.Context) : android.view.View(p7) {
                             mv = 1
                         }
                         if (mv != 0) {
-                            MiniUI.lg2("MiniView: edge-back", 0, 0)
+                            MiniUI.lg("MiniView: edge-back")
                             MiniUI.hide()
                             return true
                         }
@@ -296,7 +296,7 @@ class MiniView(p7: android.content.Context) : android.view.View(p7) {
                 val v2_0 = press
                 press = 0
                 invalidate()
-                MiniUI.lg2("MiniView: up hit=", v1_1, v2_0)
+                MiniUI.lg("MiniView: up hit=" + v1_1 + " press=" + v2_0)
                 if (v1_1 != v2_0 || v1_1 == 0) {
                     MiniUI.hide()
                 } else {
@@ -309,7 +309,7 @@ class MiniView(p7: android.content.Context) : android.view.View(p7) {
             mv = 0
             val v3_17 = hit(v1_0, v2_1)
             press = v3_17
-            MiniUI.lg2("MiniView: dn hit=", v3_17, v3_17)
+            MiniUI.lg("MiniView: dn hit=" + v3_17)
             invalidate()
             if (v3_17 == 0) MiniUI.hide()
         }

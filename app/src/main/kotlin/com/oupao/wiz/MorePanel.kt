@@ -508,9 +508,9 @@ object MorePanel {
                 Cfg.inv()          // 切到面板：清缓存，重新读最新配置
             } catch (ignore: Throwable) {
             }
-            // 顺手刷新一次「最近应用」（系统最近任务是最新的，打开面板就强制刷）
+            // 顺手刷新一次「最近应用」；用缓存策略，避免每次打开都同步扫最近任务卡一下。
             try {
-                com.oupao.wiz.Tools.refreshRecents(ctx, true)
+                com.oupao.wiz.Tools.refreshRecents(ctx, false)
             } catch (ignore: Throwable) {
             }
             try {
@@ -602,8 +602,6 @@ object MorePanel {
             } catch (ignore: Throwable) {
                 shadeRef = null
             }
-
-            buildContent(scaleCtx(ctx, panelScale), pw)
 
             val plp = FrameLayout.LayoutParams(pw, ph)
             if (land) {
@@ -715,7 +713,19 @@ object MorePanel {
                     }
                 }
             })
-            startIconThread()
+            // 先让空面板和出场动画起来，下一帧再构内容：
+            // 避免点「更多」后主线程被上百个格子 + 最近应用扫描卡住，看起来"顿一下才弹出"。
+            panel.postDelayed(object : Runnable {
+                override fun run() {
+                    if (rootView !== layer) return
+                    try {
+                        buildContent(scaleCtx(ctx, panelScale), pw)
+                        startIconThread()
+                    } catch (t: Throwable) {
+                        SLog.e("MorePanel: 延迟构建异常", t)
+                    }
+                }
+            }, 16L)
             SLog.i(
                 "MorePanel: 已显示 " + pw + "x" + ph + " land=" + land +
                     " side=" + com.oupao.wiz.CornerGesture.lastCornerSide +

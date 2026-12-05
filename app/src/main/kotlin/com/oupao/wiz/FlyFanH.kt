@@ -1600,7 +1600,10 @@ class FlyFanH private constructor() {
                 aTapFan = v
                 aTapPkg = entryAt(v, i)
                 AH.removeCallbacks(TAP_GO)
-                AH.postDelayed(TAP_GO, TAP_MS)
+                // 「更多应用」面板不等待按下反馈延迟，点完立刻弹，避免额外的停顿感。
+                val moreTap = aTapPkg == "@more" ||
+                    aTapPkg?.startsWith("@more#") == true
+                AH.postDelayed(TAP_GO, if (moreTap) 0L else TAP_MS)
             } catch (t: Throwable) {
                 hide()
             }

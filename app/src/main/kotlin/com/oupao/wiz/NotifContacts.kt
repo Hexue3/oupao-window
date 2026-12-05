@@ -221,17 +221,21 @@ object NotifContacts {
                 postRefresh()
                 return
             }
-            val icon = iconOf(pkg, n)
+            val icons = iconsOf(pkg, n)
             val fname = name
             SLog.i("OupaoContacts: new u=" + user + " " + pkg + " " + fname +
-                    " icon=" + (icon != null) +
-                    " type=" + (icon?.type ?: -1))
+                    " icons=" + icons.size)
             val size = dp(AVATAR_DP)
             val fkey = key
             EX.execute {
-                val real = if (icon == null) null else loadRealAvatar(icon, size)
+                // 大图标可能是空的/全透明：继续试发送者头像，直到拿到有效像素。
+                var real: Bitmap? = null
+                for (ic in icons) {
+                    val b = loadRealAvatar(ic, size, user)
+                    if (b != null && Sug.opaque(b) >= 4) { real = b; break }
+                }
                 val bmp = real ?: placeholder(size)
-                if (real == null && icon != null) {
+                if (real == null && icons.isNotEmpty()) {
                     SLog.r("OupaoContacts", "头像解析失败 " + fname, 2000L)
                 }
                 synchronized(RECS) {
@@ -530,41 +534,42 @@ object NotifContacts {
         }
     }
 
-    private fun iconOf(pkg: String, n: Notification): Icon? {
+    /** 头像候选：大图标可能透明/空，后面继续尝试发送者头像。 */
+    private fun iconsOf(pkg: String, n: Notification): List<Icon> {
+        val out = ArrayList<Icon>()
+        fun add(i: Icon?) {
+            if (i != null && !out.contains(i)) out.add(i)
+        }
         try {
-            var large: Icon? = n.getLargeIcon()
+            add(n.getLargeIcon())
             val ex = n.extras
             val raw = if (ex == null) null else ex.get("android.largeIcon")
+            if (raw is Icon) add(raw)
+            if (raw is Bitmap) add(Icon.createWithBitmap(raw))
             val legacy = Rt.get(n, "largeIcon")
-            if (large == null && raw is Icon) large = raw
-            if (large == null && raw is Bitmap) large = Icon.createWithBitmap(raw)
-            if (large == null && legacy is Bitmap) large = Icon.createWithBitmap(legacy)
+            if (legacy is Bitmap) add(Icon.createWithBitmap(legacy))
             val arr = if (ex == null) null else ex.getParcelableArray("android.messages")
-            var sender: Icon? = null
             if (arr != null && arr.isNotEmpty()) {
                 val msgs = Notification.MessagingStyle.Message.getMessagesFromBundleArray(arr)
                 val last = if (msgs.isNullOrEmpty()) null else msgs[msgs.size - 1]
-                val p = last?.senderPerson
-                sender = p?.icon
+                add(last?.senderPerson?.icon)
             }
             if ("com.tencent.mm" == pkg) {
-                SLog.r("OupaoContacts", "mm large=" + (large != null) +
+                SLog.r("OupaoContacts", "mm icons=" + out.size +
                         " msgs=" + (arr?.size ?: -1) +
-                        " sender=" + (sender != null) +
                         " raw=" + (raw?.javaClass?.simpleName ?: "null") +
                         " field=" + (legacy?.javaClass?.simpleName ?: "null") +
                         " keys=" + (ex?.keySet() ?: "null"), 1000L)
             }
-            return large ?: sender
         } catch (t: Throwable) {
             if ("com.tencent.mm" == pkg) {
                 SLog.r("OupaoContacts", "iconOf mm " + t.javaClass.simpleName, 1000L)
             }
-            return null
         }
+        return out
     }
 
-    private fun loadRealAvatar(icon: Icon, size: Int): Bitmap? {
+    private fun loadRealAvatar(icon: Icon, size: Int, user: Int): Bitmap? {
         try {
             val sys = Cfg.sysContext() ?: return null
             val type = icon.type
@@ -577,7 +582,18 @@ object NotifContacts {
                 }
             }
             if (type == Icon.TYPE_URI) {
-                val stream = sys.contentResolver.openInputStream(icon.uri)
+                // 分身应用的头像 URI 属于分身用户，必须用对应用户的 resolver 打开。
+                val resolver = if (user > 0) runCatching {
+                    val m = sys.javaClass.getMethod(
+                        "createContextAsUser", android.os.UserHandle::class.java,
+                        Int::class.javaPrimitiveType
+                    )
+                    val uc = m.invoke(
+                        sys, android.os.UserHandle.getUserHandleForUid(user * 100000), 0
+                    ) as android.content.Context
+                    uc.contentResolver
+                }.getOrDefault(sys.contentResolver) else sys.contentResolver
+                val stream = runCatching { resolver.openInputStream(icon.uri) }.getOrNull()
                 if (stream != null) {
                     stream.use { input ->
                         val src = BitmapFactory.decodeStream(input)

@@ -765,15 +765,10 @@ class Hooks private constructor() {
                         m.name != "startMultiRatioScaleSpringAnimInAnimHandler"
                     ) continue
                     XBridge.hookMethod(m, XMH.before { p ->
-                        if (!Cfg.miniBig()) return@before
-                        if (MiniUI.memW == 0 || MiniUI.memTid == 0) return@before
                         val t = p.argOrNull(0) ?: return@before
-                        if (Win.taskId(t) != MiniUI.memTid) return@before
-                        // 4663：只在「迷你态且已经放大」时跳过弹簧。
-                        //   以前只要 memW/memTid 还在（切到普通窗后内存并不清），
-                        //   普通窗的比例弹簧也会被跳过，手势直接哑掉。
+                        // 4663：普通窗必须放行；保大认会话 owner，不依赖已隐藏菜单的 task。
                         if (!MiniUI.isMini(t)) return@before
-                        if (!MiniUI.isBig()) return@before
+                        if (!MiniUI.keepBig(t)) return@before
                         p.result = null
                         p.returnEarly = true
                         SLog.r("r-miniup", "MiniBig: 跳过比例弹簧 " + m.name, 300L)
@@ -815,12 +810,14 @@ class Hooks private constructor() {
                         val isFloat = m.returnType == Float::class.javaPrimitiveType
                         if (!isFloat && m.returnType != Integer.TYPE) continue
                         XBridge.hookMethod(m, XMH.after { p ->
-                            if (!Cfg.miniBig()) return@after
-                            if (MiniUI.memW == 0 || MiniUI.memTid == 0) return@after
-                            // 4663：只有窗口现在确实是迷你态才叠乘。
-                            //   普通小窗（state=1）时如果还改这些值，ROM 的手势收尾会算成
-                            //   endX < minVisualWidth 直接 end early —— 原生底部手势也一起哑。
-                            if (!MiniUI.isMini(MiniUI.memTask)) return@after
+                            // 未叠乘时记录原生迷你宽：识别旧版本遗留的放大几何用。
+                            if (m.name == "getCurrentRatioMiniVisualWidth" && !MiniUI.keepBig()) {
+                                val nw = (p.result as? Number)?.toInt() ?: 0
+                                if (nw > 0 && nw <= 4000) MiniUI.noteNativeMiniWidth(nw)
+                            }
+                            // 4663：keepBig 内仍要求会话 owner 为迷你态，普通窗不能改最小宽。
+                            // 此 getter 无 task 参数，按独立于菜单的 session.owner 校验。
+                            if (!MiniUI.keepBig()) return@after
                             // openMax 已把默认值拉到最大，此时不要再叠乘
                             if (m.name == "getDefaultFlexibleScale" && Cfg.openMax()) return@after
                             val k = Cfg.miniScale() / 100f
@@ -853,12 +850,10 @@ class Hooks private constructor() {
                     ) continue
                     if (!android.graphics.Rect::class.java.isAssignableFrom(m.returnType)) continue
                     XBridge.hookMethod(m, XMH.after { p ->
-                        if (!Cfg.miniBig()) return@after
-                        if (MiniUI.memW == 0 || MiniUI.memTid == 0) return@after
-                        // 4663：同 installMiniDisplayBounds，普通小窗时不能改默认几何
-                        if (!MiniUI.isMini(MiniUI.memTask)) return@after
+                        // 4663：默认几何同样只对迷你态的稳定 BIG 会话生效。
+                        if (!MiniUI.keepBig()) return@after
                         val r = p.result as? Rect ?: return@after
-                        if (r.width() <= 0 || r.width() >= MiniUI.memW - 16) return@after
+                        if (r.width() <= 0 || r.width() >= MiniUI.bigWidth() - 16) return@after
                         val k = Cfg.miniScale() / 100f
                         if (k <= 1.001f) return@after
                         val w = Math.round(r.width() * k)
@@ -1709,7 +1704,6 @@ class Hooks private constructor() {
                 val v1_4 = v0_0[0]
                 sTask = v1_4
                 val v2_9 = p5.thisObject
-                MiniUI.capKeep = v2_9
                 MiniUI.restore(v2_9, v1_4)
                 var v1_1: Rect? = v0_0[1] as Rect
                 if (v1_1 is Rect) {
@@ -1780,7 +1774,7 @@ class Hooks private constructor() {
                 if (t != null) MiniUI.clearPos(t)
             } catch (ignore: Throwable) {
             }
-            MiniUI.clearMem()
+            MiniUI.onCaptionGone(p5.thisObject, p5.argOrNull(0))
             // 3255：任务栈快照
             try {
                 Win.dumpTop("释放")
@@ -2084,6 +2078,7 @@ class Hooks private constructor() {
                     val tgt = a0[1] as? Rect
                     val task = a0[2]
                     if (tgt != null && task != null) {
+                        if (MiniUI.ownsSizeStart(task, tgt, (a0[3] as? Number)?.toFloat() ?: 0f)) return
                         // 4467：优先级 —— 设置了「停靠位置」就固定落那个角；
                         //   只有「关闭」（0）时才用「记住迷你窗位置」。
                         // 4530：之前是先看记住的位置，所以设了"左下"也会被上次拖到的位置覆盖
@@ -2134,20 +2129,17 @@ class Hooks private constructor() {
                         }
                     }
                 }
-                if (Cfg.miniBig() && MiniUI.memW != 0 && MiniUI.memTid != 0) {
-                    val v1_1 = p8.args
-                    if (v1_1 != null && v1_1.size >= 6) {
-                        val v2_0 = v1_1[1]
-                        if (v2_0 is Rect) {
-                            val v4 = v1_1[2]
-                            if (v4 != null) {
-                                val v2_1 = v2_0 as Rect
-                                if (v2_1.width() < MiniUI.memW - 16 && Win.taskId(v4) == MiniUI.memTid && MiniUI.fit(v2_1, v4)) {
-                                    v1_1[1] = MiniUI.trR
-                                    v1_1[3] = java.lang.Float.valueOf(MiniUI.trS)
-                                    MiniUI.lg2("MiniUI: tr anim ", v2_1.width(), MiniUI.trR!!.width())
-                                }
-                            }
+                val args = p8.args
+                if (args != null && args.size >= 6) {
+                    val target = args[1] as? Rect
+                    val owner = args[2]
+                    if (target != null && owner != null && MiniUI.keepBig(owner) &&
+                        target.width() < MiniUI.bigWidth() - 16) {
+                        val big = MiniUI.bigTarget(target, owner)
+                        val bw = (Rt.callNoArg(owner, "getBounds") as? Rect)?.width() ?: 0
+                        if (big != null && bw > 0) {
+                            args[1] = big
+                            args[3] = big.width().toFloat() / bw
                         }
                     }
                 }
@@ -2160,26 +2152,16 @@ class Hooks private constructor() {
 
         private fun onMiniInfo(p8: XMP) {
             try {
-                if (Cfg.miniBig() && MiniUI.memW != 0 && MiniUI.memTid != 0) {
-                    val v1_1 = p8.args
-                    if (v1_1 != null && v1_1.size >= 5) {
-                        val v2_0 = v1_1[0]
-                        if (v2_0 != null) {
-                            val v3_1 = v1_1[1]
-                            if (v3_1 is Integer && v3_1.toInt() == 2) {
-                                val v3_4 = v1_1[3]
-                                if (v3_4 is Rect) {
-                                    val v3_5 = v3_4 as Rect
-                                    if (v3_5.width() < MiniUI.memW - 16 && Win.taskId(v2_0) == MiniUI.memTid && MiniUI.fit(v3_5, v2_0)) {
-                                        v1_1[3] = MiniUI.trR
-                                        v1_1[4] = java.lang.Float.valueOf(MiniUI.trS)
-                                        MiniUI.lg2("MiniUI: tr info ", v3_5.width(), MiniUI.trR!!.width())
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                val args = p8.args ?: return
+                if (args.size < 5 || (args[1] as? Number)?.toInt() != 2) return
+                val owner = args[0] ?: return
+                val target = args[3] as? Rect ?: return
+                if (!MiniUI.keepBig(owner) || target.width() >= MiniUI.bigWidth() - 16) return
+                val big = MiniUI.bigTarget(target, owner) ?: return
+                val bw = (Rt.callNoArg(owner, "getBounds") as? Rect)?.width() ?: return
+                if (bw <= 0) return
+                args[3] = big
+                args[4] = big.width().toFloat() / bw
             } catch (__e_v0_3: Throwable) {
                 SLog.e("MiniAnim: onMiniInfo EX", __e_v0_3)
                 return

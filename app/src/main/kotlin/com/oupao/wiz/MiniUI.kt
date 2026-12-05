@@ -20,45 +20,65 @@ import android.view.animation.AccelerateInterpolator
  */
 class MiniUI {
     companion object {
-        /** 当前叠层绑定的 caption / 窗口；bScale 是「迷你态」的缩放比记忆值（由 size() 写入） */
-        @JvmField var bScale: Float = 0f
+        /** 当前叠层绑定的 caption / 窗口 */
         @JvmField var bigger: Boolean = false
         @JvmField var cap: Any? = null
-        @JvmField var capKeep: Any? = null
         @JvmField var hideR: MiniR? = null
         @JvmField var hold: MiniR? = null
         @JvmField var idle: Int = 0
         @JvmField var lastAct: Long = 0L
         /** 3389：转迷你窗震动去重（内外两层 hook 同一手势只震一次） */
         @JvmField var lastBuzzAt: Long = 0L
-        @JvmField var memAff: String? = null
-        @JvmField var memOrg: Rect? = null
-        /** 3998 同类：memOrg 记录时的屏幕方向；方向变了就不能拿旧矩形收回（布局宽/坐标都换代了） */
-        @JvmField var memOrient: Int = 0
-        @JvmField var memScale: Float = 0f
-        @JvmField var memTask: Any? = null
-        @JvmField var memTid: Int = 0
-        @JvmField var memW: Int = 0
-        @JvmField var miniOrg: Rect? = null
+        /** 缩放会话与菜单引用分离。主线程推进；hook 只读 volatile 快照，失效可跨线程清引用。 */
+        private enum class SizePhase { MINI, EXPANDING, BIG, SHRINKING }
+
+        private class SizeRun(val target: Rect, val scale: Float, val toBig: Boolean) {
+            var reboundSet: Any? = null
+        }
+
+        private class SizeSession(
+            val owner: Any, val id: Int, val caption: Any, val controller: Any,
+            val animator: Any, val reboundSets: Map<Any?, Any?>, val base: Rect,
+            val bigWidth: Int, val orientation: Int, val rotation: Int
+        ) {
+            @Volatile var phase = SizePhase.MINI
+            @Volatile var desiredBig = false
+            @Volatile var run: SizeRun? = null
+            var observer: Runnable? = null
+        }
+
+        /** 暂停在同一扇窗上的原始基线；换到另一扇窗操作时不把已放大的几何当成新基线。 */
+        private class SavedSize(
+            val caption: Any, val controller: Any, val animator: Any,
+            val reboundSets: Map<Any?, Any?>, val base: Rect, val bigWidth: Int,
+            val orientation: Int, val rotation: Int, val big: Boolean
+        )
+
+        private val savedSizes = java.util.HashMap<Int, SavedSize>()
+
+        /** 系统原生迷你视觉宽度（未叠乘时由 getCurrentRatioMiniVisualWidth 上报）。
+         *  只用于识别「旧版本留下的放大几何」，避免把放大尺寸当成新的迷你基线。 */
+        @Volatile private var nativeMiniW = 0
+
+        @JvmStatic
+        fun noteNativeMiniWidth(w: Int) {
+            if (w in 1..4000) nativeMiniW = w
+        }
+
+        private val sessionRef = java.util.concurrent.atomic.AtomicReference<SizeSession?>(null)
+        private var sizeSession: SizeSession?
+            get() = sessionRef.get()
+            set(value) { sessionRef.set(value) }
         @JvmField var muted: Boolean = false
         @JvmField var on: Boolean = false
-        @JvmField var pendCtrl: Any? = null
-        @JvmField var pendR: Rect? = null
-        @JvmField var pendS: Float = 0f
-        @JvmField var pendTask: Any? = null
-        @JvmField var pnd: MiniR? = null
-        @JvmField var poll: Boolean = false
         /** 4467：pin() 的节流时刻 */
         @JvmField var pinAt: Long = 0L
-        @JvmField var pollR: MiniR? = null
         @JvmField var prev: Rect? = null
         @JvmField var rmR: MiniR? = null
         @JvmField var task: Any? = null
         @JvmField var tick: MiniR? = null
         @JvmField var tid: Int = 0
         @JvmField var tmp: Rect? = null
-        @JvmField var trR: Rect? = null
-        @JvmField var trS: Float = 0f
         @JvmField var v: MiniView? = null
         @JvmField var wm: WindowManager? = null
 
@@ -254,41 +274,234 @@ class MiniUI {
             }
         }
 
-        /** 清空「大号记忆」与轮询状态（下次 [size] 会重新记录基线） */
-        @JvmStatic
-        fun clearMem() {
-            poll = false
-            memTid = 0
-            memTask = null
-            memAff = null
-            memOrg = null
-            memOrient = 0
-            memW = 0
-            lg("MiniUI: 记忆已清")
+        /** 按期望会话撤销模块状态；不取消 ROM 已启动的 spring。 */
+        private fun clearSession(expected: SizeSession) {
+            if (!sessionRef.compareAndSet(expected, null)) return
+            expected.observer?.let { Hooks.main()?.removeCallbacks(it) }
+            lg("MiniUI: 缩放会话失效")
         }
 
-        /**
-         * 把 [size] 算好的目标矩形真正应用到窗口上。
-         * 由 450ms 的延时任务调用 —— 等系统的弹簧动画先跑起来再落位，否则会被它覆盖回去。
-         */
         @JvmStatic
-        fun commit() {
-            var v0_0: Any? = null
+        fun onCaptionGone(caption: Any?, owner: Any?) {
+            synchronized(savedSizes) {
+                if (owner != null) savedSizes.remove(Win.taskId(owner))
+                else if (caption != null) savedSizes.entries.removeAll { it.value.caption === caption }
+            }
+            val s = sizeSession ?: return
+            if (s.caption === caption || (caption == null && s.owner === owner)) clearSession(s)
+        }
+
+        /** 取回同一扇窗暂停的基线；Task 实例/方向/旋转任一变化就作废。 */
+        private fun savedFor(owner: Any): SavedSize? {
+            val id = Win.taskId(owner)
+            if (id <= 0) return null
+            synchronized(savedSizes) {
+                val rec = savedSizes[id] ?: return null
+                if (Win.capTask(rec.caption) !== owner || rec.orientation != orientNow() ||
+                    rec.rotation != rotationNow(owner)
+                ) {
+                    savedSizes.remove(id)
+                    return null
+                }
+                savedSizes.remove(id)
+                return rec
+            }
+        }
+
+        private fun rotationNow(t: Any): Int =
+            (Rt.callNoArg(Rt.callNoArg(t, "getDisplayContent"), "getRotation") as? Number)?.toInt() ?: -1
+
+        @Volatile private var bigOnAt = 0L
+        @Volatile private var bigOnVal = false
+
+        /** 保留触摸热路径的一秒配置缓存，避免 pin/display getter 反复访问 prefs/文件。 */
+        private fun miniBigOn(): Boolean {
+            val now = SystemClock.uptimeMillis()
+            if (now - bigOnAt < 1000L) return bigOnVal
+            val enabled = Cfg.miniBig()
+            bigOnVal = enabled
+            bigOnAt = now
+            return enabled
+        }
+
+        private fun validSession(s: SizeSession): Boolean =
+            sizeSession === s && miniBigOn() && Win.taskId(s.owner) == s.id &&
+                Win.capTask(s.caption) === s.owner &&
+                s.orientation == orientNow() && s.rotation == rotationNow(s.owner) &&
+                Rt.callNoArg(s.controller, "getInOrientationChanging") != true
+
+        /** 所有保大消费者共用此门槛。expanding/shrinking 均交给原生动画独占几何。
+         *  普通小窗期间暂停叠乘，但会话/基线保留：转回迷你后还能按原基线缩小。 */
+        @JvmStatic
+        fun keepBig(owner: Any? = null): Boolean {
+            val s = sizeSession ?: return false
+            return (owner == null || s.owner === owner) && s.phase == SizePhase.BIG &&
+                isMini(s.owner) && validSession(s)
+        }
+
+        @JvmStatic
+        fun bigWidth(): Int = if (keepBig()) sizeSession?.bigWidth ?: 0 else 0
+
+        /** 仅匹配本次模块调用，避免停靠/记位置 hook 改写它的原生 spring 目标。 */
+        @JvmStatic
+        fun ownsSizeStart(owner: Any?, target: Rect?, scale: Float): Boolean {
+            val s = sizeSession ?: return false
+            val r = s.run ?: return false
+            return s.owner === owner && r.target == target && Math.abs(r.scale - scale) < 0.0001f &&
+                validSession(s)
+        }
+
+        @JvmStatic
+        fun bigTarget(current: Rect, owner: Any?): Rect? {
+            val s = sizeSession ?: return null
+            if (!keepBig(owner)) return null
+            return anchor(Hooks.clampRect(Hooks.miniRect(s.base) ?: return null), current)
+        }
+
+        private fun observeSession(s: SizeSession, delay: Long) {
+            if (sizeSession !== s) return
+            val h = Hooks.main() ?: return
+            var observer = s.observer
+            if (observer == null) {
+                observer = Runnable { checkSession(s) }
+                s.observer = observer
+            }
+            h.removeCallbacks(observer)
+            h.postDelayed(observer, delay)
+        }
+
+        private fun atTarget(s: SizeSession, r: SizeRun): Boolean {
+            val actual = Rect()
+            if (!rectOf(s.owner, actual)) return false
+            return Math.abs(actual.left - r.target.left) <= 4 &&
+                Math.abs(actual.top - r.target.top) <= 4 &&
+                Math.abs(actual.width() - r.target.width()) <= 4 &&
+                Math.abs(actual.height() - r.target.height()) <= 4 &&
+                Math.abs(Hooks.scaleOf(s.owner) - r.scale) <= 0.005f
+        }
+
+        /** 单一完成观察路径：ROM end 在 resize/refresh/relayout 后 remove(tid, 本次 set)。
+         * 仅停止运行不算成功；set 身份被替换、取消后几何不符都不能清掉基线或补 resize。
+         */
+        private fun checkSession(s: SizeSession) {
+            if (sizeSession !== s) return
             try {
-                v0_0 = pendTask
-            } catch (__e_v0_3: Throwable) {
-                ex(__e_v0_3)
+                if (!validSession(s)) {
+                    clearSession(s)
+                    return
+                }
+                val r = s.run
+                if (r != null) {
+                    if (!isMini(s.owner)) {
+                        // 动画途中转成普通小窗：本次 spring 不再可信，但基线要保留。
+                        s.run = null
+                        s.phase = SizePhase.MINI
+                        s.desiredBig = r.toBig
+                        lg("MiniUI: 转出迷你态，保留基线")
+                        observeSession(s, 300L)
+                        return
+                    }
+                    val active = s.reboundSets[s.id]
+                    if (active === r.reboundSet) {
+                        observeSession(s, 32L)
+                        return
+                    }
+                    if (active != null || !atTarget(s, r)) {
+                        s.run = null
+                        s.phase = SizePhase.MINI
+                        // 保留基线供下次重试；不在不确定几何上开启保大或追发反向动画。
+                        s.desiredBig = !r.toBig
+                        lg("MiniUI: 原生缩放未到目标，保留基线")
+                        observeSession(s, 150L)
+                        return
+                    }
+                    if (!validSession(s)) {
+                        clearSession(s)
+                        return
+                    }
+                    // 原生已经落位。只同步 mini 状态/位置元数据，不再执行第二次 resize。
+                    Rt.callLoose(s.controller, "updateTaskExtraInfo",
+                        arrayOf(s.owner, 2, Rect(r.target), Rect(r.target), r.scale))
+                    val info = Rt.callLoose(s.controller, "getFlexibleInfoManager", arrayOf(s.owner))
+                    Rt.callLoose(info, "markVisibleBoundsManuallyChanged", arrayOf(true))
+                    if (!validSession(s)) {
+                        clearSession(s)
+                        return
+                    }
+                    s.run = null
+                    s.phase = if (r.toBig) SizePhase.BIG else SizePhase.MINI
+                    lg("MiniUI: 原生缩放完成 big=" + r.toBig)
+                    if (s.desiredBig != r.toBig) {
+                        startSize(s, s.desiredBig)
+                        return
+                    }
+                    if (!r.toBig) {
+                        clearSession(s)
+                        return
+                    }
+                } else if (s.phase == SizePhase.BIG) {
+                    restore(s.caption, s.owner)
+                }
+                observeSession(s, 150L)
+            } catch (e: Throwable) {
+                // 不把观察异常解释成成功，不清基线、不强行落位。
+                ex(e)
+                if (sizeSession === s) {
+                    s.run = null
+                    s.phase = SizePhase.MINI
+                }
+            }
+        }
+
+        private fun startSize(s: SizeSession, toBig: Boolean) {
+            if (s.run != null) return
+            if (!validSession(s)) {
+                clearSession(s)
                 return
             }
-            if (v0_0 != null) {
-                val v1 = pendR
-                if (v1 != null) {
-                    Hooks.applyMiniRect(v1, v0_0, pendCtrl, pendS)
-                    pendTask = null
-                    val v0_1 = StringBuilder()
-                    v0_1.append("MiniUI: commit ")
-                    v0_1.append(v1)
-                    lg(v0_1.toString())
+            val previous = s.phase
+            try {
+                val current = Rect()
+                val bounds = Rt.callNoArg(s.owner, "getBounds") as? Rect
+                val scaled = if (toBig) Hooks.miniRect(s.base) else Rect(s.base)
+                if (bounds == null || bounds.width() <= 0 || scaled == null || !rectOf(s.owner, current)) {
+                    s.desiredBig = !toBig
+                    observeSession(s, 150L)
+                    return
+                }
+                val target = if (toBig) anchor(Hooks.clampRect(scaled), current) else Hooks.clampRect(scaled)
+                if (target == null) {
+                    s.desiredBig = !toBig
+                    observeSession(s, 150L)
+                    return
+                }
+                val r = SizeRun(Rect(target), target.width().toFloat() / bounds.width(), toBig)
+                s.run = r
+                s.phase = if (toBig) SizePhase.EXPANDING else SizePhase.SHRINKING
+                s.desiredBig = toBig
+                val accepted = Rt.callLoose(s.animator, "startBottomHandleReboundTaskSpringAnim",
+                    arrayOf(Rect(current), Rect(r.target), s.owner, r.scale, 0, 0)) == true
+                if (sizeSession !== s) return
+                val set = if (accepted) s.reboundSets[s.id] else null
+                if (!accepted || set == null) {
+                    s.run = null
+                    s.phase = if (accepted) SizePhase.MINI else previous
+                    s.desiredBig = !toBig
+                    lg("MiniUI: 原生缩放未受理，保留基线")
+                    observeSession(s, 150L)
+                    return
+                }
+                r.reboundSet = set
+                lastAct = SystemClock.uptimeMillis()
+                lg("MiniUI: 原生缩放开始 big=" + toBig + " target=" + r.target)
+                observeSession(s, 32L)
+            } catch (e: Throwable) {
+                ex(e)
+                if (sizeSession === s) {
+                    s.run = null
+                    s.phase = previous
+                    s.desiredBig = !toBig
+                    observeSession(s, 150L)
                 }
             }
         }
@@ -305,41 +518,6 @@ class MiniUI {
             } catch (__e_v0: Throwable) {
                 return
             }
-        }
-
-        /**
-         * 按当前可见矩形 p6 推算迷你目标矩形与缩放比，结果写进 trR / trS（供后续过渡动画使用）。
-         * @return 是否算出了有效结果（宽为 0 或参数为空都算失败）
-         */
-        @JvmStatic
-        fun fit(p6: Rect?, p7: Any?): Boolean {
-            var v0_0 = 0
-            try {
-                if (p6 != null && p7 != null) {
-                    val v1_1 = Hooks.miniRect(p6)
-                    if (v1_1 != null) {
-                        val v1_2 = Hooks.clampRect(v1_1)
-                        if (v1_2 != null) {
-                            val v1_0 = anchor(v1_2, p6)
-                            if (v1_0 != null) {
-                                val v2_1 = Rt.callNoArg(p7, "getBounds")
-                                if (v2_1 is Rect) {
-                                    val v2_3 = v2_1.width()
-                                    if (v2_3 > 0) {
-                                        val v3_3 = v1_0.width().toFloat() / v2_3.toFloat()
-                                        trR = v1_0
-                                        trS = v3_3
-                                        v0_0 = 1
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (__e_v1: Throwable) {
-                return false
-            }
-            return v0_0 != 0
         }
 
         /** 淡出并移除叠层，同时清掉当前 caption / 窗口引用；非主线程调用会转投主线程 */
@@ -416,28 +594,12 @@ class MiniUI {
             }
         }
 
-        /**
-         * 是否已处于「放大」态：用缩放比判断（放大态 ≈ bScale × 百分比），
-         * 不能比绝对宽度——旋转后布局宽/可见宽都换代了。
-         * 记忆被清掉（已收回迷你）或不属于当前小窗时一律算否。
-         */
+        /** 菜单只显示当前菜单 Task 自己会话的最新期望，不借用其它窗口的会话。 */
         @JvmStatic
         fun isBig(): Boolean {
-            try {
-                val t = task ?: return false
-                if (miniOrg == null || memTid == 0) return false
-                if (Win.taskId(t) != memTid) return false
-                val s = Hooks.scaleOf(t)
-                if (bScale > 0f && s > 0f) return s > bScale * 1.05f
-                // 比例取不到时才退回旧的宽度判据（同一方向下才成立）
-                val v1_1 = tmp ?: return false
-                if (!rectOf(t, v1_1)) return false
-                val v0_1 = Hooks.miniRect(miniOrg!!) ?: return false
-                return Math.abs(v1_1.width() - v0_1.width()) <= 4
-            } catch (__e_v0_2: Throwable) {
-                ex(__e_v0_2)
-                return false
-            }
+            val owner = task ?: return false
+            val s = sizeSession ?: return false
+            return owner === s.owner && validSession(s) && s.desiredBig
         }
 
         /** 当前屏幕方向（Configuration.orientation）；拿不到时按竖屏处理 */
@@ -467,21 +629,6 @@ class MiniUI {
                 return
             } catch (__e_v0_1: Throwable) {
                 ex(__e_v0_1)
-                return
-            }
-        }
-
-        @JvmStatic
-        fun lg2(p2: String?, p3: Int, p4: Int) {
-            try {
-                val v0_1 = StringBuilder()
-                v0_1.append(p2)
-                v0_1.append(p3)
-                v0_1.append("/")
-                v0_1.append(p4)
-                SLog.v(v0_1.toString())
-                return
-            } catch (__e_v0: Throwable) {
                 return
             }
         }
@@ -681,49 +828,21 @@ class MiniUI {
          * 绕过 restore 的 1500ms 冷却，25ms 节流。
          */
         @JvmStatic
-        /** `oupao_mini_big` 的 1 秒缓存：pin() 在**每一个触摸事件**上都会被调用
-         *  （CornerInput.observe），原来每次都现读配置（prefs + 文件 stat）。 */
-        @Volatile
-        private var bigOnAt = 0L
-        @Volatile
-        private var bigOnVal = false
-
-        private fun miniBigOn(): Boolean {
-            val now = SystemClock.uptimeMillis()
-            if ((now - bigOnAt) < 1000L) {
-                return bigOnVal
-            }
-            val v = try {
-                Cfg.miniBig()
-            } catch (t: Throwable) {
-                false
-            }
-            bigOnVal = v
-            bigOnAt = now
-            return v
-        }
-
         fun pin() {
             try {
-                // 先看有没有迷你窗会话（纯字段判断）；没有就立刻返回，不读配置。
-                val t = memTask ?: return
-                val w = memW
-                val tid = memTid
-                if (w == 0 || tid == 0) return
-                if (!miniBigOn()) return
-                if (Win.taskId(t) != tid) return
-                if (!isMini(t)) return
+                val s = sizeSession ?: return
+                val t = s.owner
+                val w = s.bigWidth
+                if (!keepBig(t)) return
                 val now = SystemClock.uptimeMillis()
                 if (now - pinAt < 25L) return
                 val cur = Rect()
                 if (!rectOf(t, cur)) return
                 if (cur.width() >= w - 16) return
-                val c = capKeep ?: CapR.byTid(tid) ?: Tap.cap() ?: return
-                val ctrl = Rt.get(c, "mFlexibleTaskController") ?: return
+                val ctrl = s.controller
                 val bw = (Rt.callNoArg(t, "getBounds") as? Rect)?.width() ?: return
                 if (bw <= 0) return
-                val mr = Hooks.miniRect(cur) ?: return
-                val big = anchor(Hooks.clampRect(mr), cur) ?: return
+                val big = bigTarget(cur, t) ?: return
                 pinAt = now
                 Hooks.applyMiniRect(big, t, ctrl, big.width().toFloat() / bw.toFloat())
                 lg("MiniUI: pin " + big)
@@ -846,108 +965,27 @@ class MiniUI {
             }
         }
 
-        /** 从「大号记忆」恢复窗口尺寸。
-         *
-         * 只在以下条件全满足时才动手：迷你态、包名与记忆一致、距上次动作 ≥1500ms（冷却）、
-         * 当前可见宽明显小于记忆宽（`memW - 16`，容忍 16px 误差）。
-         * 恢复时把记忆矩形重新按当前锚点/边界夹一次，缩放比按记忆宽与布局宽现算。
-         */
+        /** 稳定 BIG 态才恢复 ROM 后续收拢；操作期由原生 spring 独占。 */
         @JvmStatic
-        fun restore(p14: Any?, p15: Any?) {
+        fun restore(caption: Any?, owner: Any?) {
             try {
-                if (p14 != null) {
-                    if (p15 != null) {
-                        if (Win.zoomState(p15) == 0) {
-                            val v0_7 = memTid
-                            if (v0_7 != 0 && Win.taskId(p15) == v0_7) clearMem()
-                        }
-                        if (memTask === p15) {
-                            val v12_9 = memAff
-                            if (v12_9 != null) {
-                                val v13_0 = pkgOf(p15)
-                                if (v13_0 != null) {
-                                    if (v12_9 != v13_0) {
-                                        lg("rst: 包名不匹配")
-                                        return
-                                    }
-                                    if (SystemClock.uptimeMillis().toInt() - lastAct.toInt() >= 1500) {
-                                        if (isMini(p15)) {
-                                            val v4_1 = Rect()
-                                            if (rectOf(p15, v4_1)) {
-                                                if (v4_1.width() < memW - 16) {
-                                                    val v5_0 = Rt.callNoArg(p15, "getBounds")
-                                                    if (v5_0 is Rect) {
-                                                        val v3 = v5_0.width()
-                                                        if (v3 > 0) {
-                                                            val v6 = Rt.get(p14, "mFlexibleTaskController")
-                                                            if (v6 != null) {
-                                                                val v5_2 = Hooks.miniRect(v4_1)
-                                                                if (v5_2 != null) {
-                                                                    val v5_4 = anchor(Hooks.clampRect(v5_2), v4_1) ?: return
-                                                                    Hooks.applyMiniRect(
-                                                                        v5_4, p15, v6,
-                                                                        v5_4.width().toFloat() / v3.toFloat()
-                                                                    )
-                                                                    lastAct = SystemClock.uptimeMillis()
-                                                                    val v12_13 = StringBuilder()
-                                                                    v12_13.append("MiniUI: rst big ✔ ")
-                                                                    v12_13.append(v5_4)
-                                                                    lg(v12_13.toString())
-                                                                    return
-                                                                } else {
-                                                                    lg("rst: 目标矩形为空")
-                                                                    return
-                                                                }
-                                                            } else {
-                                                                lg("rst: 无 ctrl")
-                                                                return
-                                                            }
-                                                        } else {
-                                                            lg("rst: 布局宽为0")
-                                                            return
-                                                        }
-                                                    } else {
-                                                        lg("rst: 布局矩形异常")
-                                                        return
-                                                    }
-                                                } else {
-                                                    lg("rst: 已是大号")
-                                                    return
-                                                }
-                                            } else {
-                                                lg("rst: 取不到可见矩形")
-                                                return
-                                            }
-                                        } else {
-                                            lg("rst: 非迷你态")
-                                            return
-                                        }
-                                    } else {
-                                        lg("rst: 冷却中")
-                                        return
-                                    }
-                                }
-                            }
-                            val v0_1 = memTid
-                            if (v0_1 == 0) {
-                                lg("rst: 无记忆")
-                                return
-                            } else if (Win.taskId(p15) == v0_1) {
-                                lg("rst: tid 不匹配")
-                                return
-                            }
-                        }
-                    } else {
-                        lg("rst: task=null")
-                        return
-                    }
-                } else {
-                    lg("rst: cap=null")
+                val s = sizeSession ?: return
+                if (owner !== s.owner) return
+                if (!validSession(s)) {
+                    clearSession(s)
                     return
                 }
-            } catch (__e_v0_0: Throwable) {
-                ex(__e_v0_0)
-                return
+                if (caption !== s.caption || !keepBig(owner)) return
+                if (SystemClock.uptimeMillis() - lastAct < 1500L) return
+                val current = Rect()
+                if (!rectOf(owner, current) || current.width() >= s.bigWidth - 16) return
+                val bounds = Rt.callNoArg(owner, "getBounds") as? Rect ?: return
+                if (bounds.width() <= 0) return
+                val target = bigTarget(current, owner) ?: return
+                Hooks.applyMiniRect(target, owner, s.controller, target.width().toFloat() / bounds.width())
+                lastAct = SystemClock.uptimeMillis()
+            } catch (e: Throwable) {
+                ex(e)
             }
         }
 
@@ -966,46 +1004,6 @@ class MiniUI {
                     v1_1.removeView(v0_0)
                     lg("MiniUI: rm")
                 }
-            }
-        }
-
-        /** 每 150ms 轮询一次：系统把窗口缩回迷你态是异步的，等它真的变小了再 [restore] */
-        @JvmStatic
-        fun rstPoll() {
-            try {
-                if (poll && memAff != null) {
-                    val v0_2 = memTid
-                    if (v0_2 != 0) {
-                        var v1 = CapR.byTid(v0_2)
-                        if (v1 == null) {
-                            v1 = Tap.cap()
-                            if (v1 == null) v1 = capKeep
-                        }
-                        if (v1 != null) {
-                            var v2 = CapR.task(v1)
-                            if (v2 == null) v2 = Hooks.task()
-                            if (v2 != null && isMini(v2)) {
-                                val v3_1 = tmp
-                                if (v3_1 != null && rectOf(v2, v3_1) && v3_1.width() < memW - 16) {
-                                    lg("MiniUI: poll rst")
-                                    restore(v1, v2)
-                                }
-                            }
-                        }
-                        val v3_4 = Hooks.main()
-                        if (v3_4 != null) {
-                            var v4_3 = pollR
-                            if (v4_3 == null) {
-                                v4_3 = MiniR(6)
-                                pollR = v4_3
-                            }
-                            v3_4.postDelayed(v4_3, 150)
-                        }
-                    }
-                }
-            } catch (__e_v0_4: Throwable) {
-                ex(__e_v0_4)
-                return
             }
         }
 
@@ -1124,125 +1122,90 @@ class MiniUI {
             }
         }
 
-        /**
-         * 点「大小」按钮：把当前迷你几何记为基线（memOrg / memW / memScale / memTid / memOrient），
-         * 然后把窗口弹回「大号」矩形（走系统自带的弹簧动画，450ms 后由 [commit] 落位）。
-         * 已经是大号时则改用记忆矩形，并清掉记忆。
-         * 放大态用缩放比判断；记忆只认同一扇小窗，旋转后不再直接复用旧坐标。
-         */
+        /** 同一 Task 的反向点击只更新期望，当前 set 结束后才启动下一次。 */
         @JvmStatic
         fun size() {
-            var v0_0: Any? = null
+            val owner = task ?: return
+            val caption = cap ?: return
+            if (Looper.myLooper() != Looper.getMainLooper()) {
+                Hooks.main()?.post { toggleSize(owner, caption) }
+            } else toggleSize(owner, caption)
+        }
+
+        private fun toggleSize(owner: Any, caption: Any) {
             try {
-                v0_0 = task
-            } catch (__e_v0_1: Throwable) {
-                ex(__e_v0_1)
-                return
-            }
-            if (v0_0 != null) {
-                val v1_0 = cap
-                if (v1_0 != null) {
-                    val v1_1 = Rt.get(v1_0, "mFlexibleTaskController")
-                    if (v1_1 != null) {
-                        val v2_0 = Rt.callNoArg(v0_0, "getBounds")
-                        if (v2_0 is Rect) {
-                            val v3_1 = v2_0.width()
-                            if (v3_1 > 0) {
-                                val v4_1 = Rect()
-                                if (rectOf(v0_0, v4_1)) {
-                                    var v5_4 = 0f
-                                    var v6_1: Rect? = null
-                                    val curTid = Win.taskId(v0_0)
-                                    // 记忆只对同一扇小窗有效：换了窗口就当没有记忆，按当前窗口重记基线
-                                    if (memOrg != null && memTid != 0 && curTid != memTid) clearMem()
-                                    val curScale = Hooks.scaleOf(v0_0)
-                                    val mem0 = memOrg
-                                    // 放大态用比例判定：旋转后布局宽会变，绝对宽度 memW 不再可靠
-                                    val bigNow = mem0 != null && memTid != 0 && curTid == memTid &&
-                                        (if (bScale > 0f && curScale > 0f) curScale > bScale * 1.05f
-                                         else v4_1.width() >= memW - 16)
-                                    if (!bigNow) {
-                                        miniOrg = Rect(v4_1)
-                                        memOrg = Rect(v4_1)
-                                        bScale = curScale
-                                        val v6_2 = Hooks.miniRect(v4_1)
-                                        if (v6_2 == null) {
-                                            return
-                                        } else {
-                                            v6_1 = anchor(Hooks.clampRect(v6_2), v4_1) ?: return
-                                            v5_4 = v6_1.width().toFloat() / v3_1.toFloat()
-                                            memTid = curTid
-                                            memTask = v0_0
-                                            memAff = pkgOf(v0_0)
-                                            memScale = v5_4
-                                            memW = v6_1.width()
-                                            memOrient = orientNow()
-                                            lastAct = SystemClock.uptimeMillis()
-                                            poll = true
-                                            lg("MiniUI: poll on")
-                                            val v7_26 = Hooks.main()
-                                            if (v7_26 != null) {
-                                                var v8_9 = pollR
-                                                if (v8_9 == null) {
-                                                    v8_9 = MiniR(6)
-                                                    pollR = v8_9
-                                                }
-                                                v7_26.postDelayed(v8_9, 150)
-                                            }
-                                        }
-                                    } else {
-                                        // 收回迷你：方向没变用记住的位置；方向变了按当前大窗中心反推
-                                        val memR = mem0 ?: return
-                                        val kNow = Cfg.miniScale() / 100f
-                                        val mr = if (memOrient == orientNow() || kNow <= 1.001f) {
-                                            Rect(memR)
-                                        } else {
-                                            val mw = Math.round(v4_1.width() / kNow)
-                                            val mh = Math.round(v4_1.height() / kNow)
-                                            val cx0 = v4_1.centerX()
-                                            val cy0 = v4_1.centerY()
-                                            Rect(cx0 - mw / 2, cy0 - mh / 2, cx0 + mw / 2, cy0 + mh / 2)
-                                        }
-                                        v6_1 = Hooks.clampRect(mr)
-                                        v5_4 = v6_1.width().toFloat() / v3_1.toFloat()
-                                        clearMem()
-                                        lastAct = SystemClock.uptimeMillis()
-                                    }
-                                    if (v6_1 != null) {
-                                        val v7_1 = StringBuilder()
-                                        v7_1.append("MiniUI: size cur=")
-                                        v7_1.append(v4_1)
-                                        v7_1.append(" tgt=")
-                                        v7_1.append(v6_1)
-                                        v7_1.append(" sc=")
-                                        v7_1.append(v5_4)
-                                        lg(v7_1.toString())
-                                        val v7_4 = Rt.callNoArg(v1_1, "getAnimator")
-                                        if (v7_4 != null) {
-                                            val v8_4 = arrayOf<Any?>(
-                                                v4_1, v6_1, v0_0, v5_4, 0, 0
-                                            )
-                                            Rt.callLoose(v7_4, "startBottomHandleReboundTaskSpringAnim", v8_4)
-                                        }
-                                        pendR = v6_1
-                                        pendS = v5_4
-                                        pendTask = v0_0
-                                        pendCtrl = v1_1
-                                        val v7_5 = Hooks.main()
-                                        if (v7_5 != null) {
-                                            var v8_5 = pnd
-                                            if (v8_5 == null) {
-                                                v8_5 = MiniR(4)
-                                                pnd = v8_5
-                                            }
-                                            v7_5.removeCallbacks(v8_5)
-                                            v7_5.postDelayed(v8_5, 450)
-                                        }
-                                    }
-                                }
-                            }
+                if (!Cfg.miniBig() || !isMini(owner) || Win.capTask(caption) !== owner) return
+                bigOnVal = true
+                bigOnAt = SystemClock.uptimeMillis()
+                var s = sizeSession
+                if (s != null && !validSession(s)) {
+                    clearSession(s)
+                    s = null
+                }
+                if (s != null && s.owner !== owner) {
+                    // 全局保大只管理一个 owner；旧原生动画未结束时不并发另一个会话。
+                    if (s.run != null) return
+                    // 换窗前暂存旧窗的原始基线：回来再点大小仍应缩回它自己的迷你尺寸。
+                    synchronized(savedSizes) {
+                        savedSizes[s.id] = SavedSize(s.caption, s.controller, s.animator,
+                            s.reboundSets, Rect(s.base), s.bigWidth, s.orientation, s.rotation,
+                            s.phase == SizePhase.BIG)
+                    }
+                    clearSession(s)
+                    s = null
+                }
+                if (s == null) {
+                    val saved = savedFor(owner)
+                    val controller = saved?.controller
+                        ?: Rt.get(caption, "mFlexibleTaskController") ?: return
+                    if (Rt.callNoArg(controller, "getInOrientationChanging") == true) return
+                    val animator = saved?.animator ?: Rt.callNoArg(controller, "getAnimator") ?: return
+                    val sets = saved?.reboundSets
+                        ?: (Rt.get(animator, "mTaskIdToReboundSet") as? Map<Any?, Any?>) ?: return
+                    val id = Win.taskId(owner)
+                    if (id <= 0 || sets[id] != null) return
+                    val base: Rect
+                    var migratedBig = false
+                    if (saved != null) {
+                        base = Rect(saved.base)
+                    } else {
+                        base = Rect()
+                        if (!rectOf(owner, base)) return
+                        // 旧版本可能把放大后的几何留成新基线：按当前倍数同中心反推回默认迷你尺寸。
+                        val k = Cfg.miniScale() / 100f
+                        val hint = nativeMiniW
+                        if (hint > 0 && k > 1.001f && base.width() > (hint * 1.08f).toInt()) {
+                            val mw = Math.round(base.width() / k)
+                            val mh = Math.round(base.height() / k)
+                            val cx = base.centerX()
+                            val cy = base.centerY()
+                            base.set(cx - mw / 2, cy - mh / 2, cx + mw / 2, cy + mh / 2)
+                            migratedBig = true
                         }
                     }
+                    val big = saved?.bigWidth ?: Hooks.miniRect(base)?.width() ?: return
+                    val rotation = saved?.rotation ?: rotationNow(owner)
+                    if (rotation < 0) return
+                    s = SizeSession(owner, id, caption, controller, animator, sets, Rect(base),
+                        big, orientNow(), rotation)
+                    if (saved != null) {
+                        s.phase = if (saved.big) SizePhase.BIG else SizePhase.MINI
+                        s.desiredBig = saved.big
+                    } else if (migratedBig) {
+                        s.phase = SizePhase.BIG
+                        s.desiredBig = true
+                    }
+                    sizeSession = s
+                }
+                s.desiredBig = !s.desiredBig
+                if (s.run == null) startSize(s, s.desiredBig)
+            } catch (e: Throwable) {
+                ex(e)
+                val s = sizeSession
+                if (s != null && s.owner === owner) {
+                    // 异常不能留下 in-flight；基线仍可重试，保大先关闭。
+                    s.run = null
+                    s.phase = SizePhase.MINI
                 }
             }
         }
