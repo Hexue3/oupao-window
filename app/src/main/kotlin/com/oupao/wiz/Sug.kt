@@ -31,7 +31,6 @@ class Sug {
         )
 
         @JvmField var activeSnapshot: NotificationSnapshot? = null
-        @JvmField var pendingSnapshot: NotificationSnapshot? = null
         @JvmField var badgeIcons: java.util.HashMap<Any?, Any?>? = null
         /** 通知所属 uid 的快照（show2 时记录；绘制是延迟到主线程的，直接读 Sug.uid 会被别的通知覆盖） */
         @JvmField var kUid: Int = 0
@@ -90,8 +89,6 @@ class Sug {
         @JvmField var main: android.os.Handler? = null
         @JvmField var ni: android.content.Intent? = null
         @JvmField var pendGame: Boolean = false
-        @JvmField var pendKind: Int = 0
-        @JvmField var pendOn: Boolean = false
         @JvmField var pendPkg: String? = null
         @JvmField var pg: Any? = null
         @JvmField var pi: android.app.PendingIntent? = null
@@ -2307,14 +2304,8 @@ class Sug {
                     SLog.i("Sug: 键盘弹出（合并通知气泡 → 不动气泡）")
                     return
                 }
-                if (shown) {
-                    pendKind = kind
-                    pendingSnapshot = if (kind == 2) activeSnapshot else null
-                    pendOn = true
-                    shown = false
-                    postMain(`Sug$C3`())
-                    SLog.i("Sug: 输入法弹出 → 气泡先收起(收起后重显示)")
-                }
+                // 4729：气泡不再因键盘弹起而收起/挂起；Bub.Win 会把它压到键盘上方
+                if (shown) SLog.i("Sug: 键盘弹出 → 气泡上移到键盘上方")
             } catch (__e_v0: Throwable) {
                 return
             }
@@ -2334,29 +2325,8 @@ class Sug {
                         })
                     }
                 }
-                if (!pendOn) {
-                    if (shown) {
-                        val v0_6 = main
-                        if (v0_6 != null) {
-                            cancelTimer()
-                            if (kind != 1) {
-                                val v1_3 = `Sug$C3`()
-                                timer = v1_3
-                                v0_6.postDelayed(v1_3, 5000)
-                            }
-                            SLog.k("Sug: 输入法收起 -> 气泡重新计时显示")
-                        }
-                    }
-                    return
-                } else {
-                    val pendingKind = pendKind
-                    val pending = pendingSnapshot
-                    pendOn = false
-                    pendingSnapshot = null
-                    postMain(`Sug$C4`(pendingKind, pending))
-                    SLog.k("Sug: 输入法收起 -> 主线程补显示挂起的气泡")
-                    return
-                }
+                // 4729：键盘收起不再重排气泡；保持被推上去的位置，等它按原计时自然结束
+                if (shown) SLog.k("Sug: 键盘收起 -> 气泡保持原位")
             } catch (__e_v0: Throwable) {
                 return
             }
@@ -4157,7 +4127,8 @@ class Sug {
             if (p11 == 2) {
                 applyNotificationSnapshot(currentNotificationSnapshot())
             }
-            if (Bub.ignoreImeFor(p11) || !imeUp()) {
+            // 4729：输入法弹着也照常显示（由 Bub.Win 把气泡压到键盘上方）
+            run {
                 fgLog("SugT")
                 if (p11 != 1) {
                     val v0_17 = pkg
@@ -4337,12 +4308,6 @@ class Sug {
                     SLog.k("Sug: 游戏模式生效(" + gameFgPkg + "), 屏蔽建议")
                     return
                 }
-            } else {
-                pendOn = true
-                pendKind = p11
-                pendingSnapshot = if (p11 == 2) activeSnapshot else null
-                SLog.k("Sug: 输入法在 → 气泡先挂起, 收起后显示")
-                return
             }
         }
 

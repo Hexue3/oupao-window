@@ -759,28 +759,23 @@ object Bub {
         private val edgeSnapGap = Ui.dp(ctx, 28)
         private var tucked = false
         private var tuckAnim: ValueAnimator? = null
-        private val imeLoc = IntArray(2)
         private var imeSettle: Runnable? = null
 
-        /** 键盘显示/隐藏或落定后刷新：裁切由 onDraw 读 imeHeight 完成，这里只更新触摸标志 */
+        /**
+         * 4729：键盘弹起时不再把气泡藏起来，而是交给 [commitGeometry] 把圆泡压到键盘上方；
+         * 键盘收起后保持被推上去的位置，下一次新气泡仍按设置里的位置弹。
+         */
         private fun refreshImeState() {
             val v = view ?: return
             val p = lp ?: return
             val ime = imeHeight(ctx, true)
-            var covered = false
-            if (ime > 0 && !v.draggingNow()) {
-                v.getLocationOnScreen(imeLoc)
-                val sh = if (screenH > 0) screenH else ctx.resources.displayMetrics.heightPixels
-                covered = imeLoc[1] >= sh - ime
+            if (!v.draggingNow()) {
+                // 旧版本「完全盖住」时会挂 NOT_TOUCHABLE，这里顺手清掉
+                val flag = 0x10 // FLAG_NOT_TOUCHABLE
+                if ((p.flags and flag) != 0) p.flags = p.flags and flag.inv()
+                commitGeometry()
             }
-            SLog.i("Bub: 键盘高度=" + ime + " 完全盖住=" + covered)
-            val flag = 0x10 // FLAG_NOT_TOUCHABLE
-            val has = (p.flags and flag) != 0
-            if (covered != has) {
-                p.flags = if (covered) p.flags or flag else p.flags and flag.inv()
-                runCatching { wm.updateViewLayout(v, p) }
-                SLog.i("Bub: 键盘完全盖住=" + covered)
-            }
+            SLog.i("Bub: 键盘高度=" + ime + " top=" + top.roundToInt())
             v.invalidate()
         }
 
@@ -1012,6 +1007,15 @@ object Bub {
                 (screenW - v.pad - v.circle).coerceAtLeast(v.pad).toFloat())
             top = top.coerceIn(0f, (screenH - v.minH()).coerceAtLeast(0).toFloat())
             val dragging = v.draggingNow()
+            // 4729：键盘弹着时把圆泡压到键盘上方；只上移，键盘收起后不回落。
+            if (!dragging) {
+                val ime = imeHeight(ctx)
+                if (ime > 0) {
+                    val limit = (screenH - ime - v.minH() - Ui.dp(ctx, 8))
+                        .coerceAtLeast(0).toFloat()
+                    if (top > limit) top = limit
+                }
+            }
             val leftSpace = circleLeft - v.pad - Ui.dp(ctx, 4)
             val rightSpace = screenW - (circleLeft + v.circle + v.pad) - Ui.dp(ctx, 4)
             val dir = if (dragging) {
