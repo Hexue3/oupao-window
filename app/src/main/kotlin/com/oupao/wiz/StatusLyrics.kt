@@ -55,8 +55,9 @@ object StatusLyrics {
 
     private var clockHiddenFor: View? = null
     private var clockOriginalVisibility = View.VISIBLE
-    /** 锁屏期间歌词被清掉，但时钟/图标是我们压住的：解锁后要恢复 */
-    private var hiddenByLock = false
+
+    /** 屏幕灭/亮广播：锁屏时立刻撤歌词并恢复时钟（不等下一次状态栏重绘） */
+    private var screenReceiver: android.content.BroadcastReceiver? = null
 
     private var lastBoundsKey = ""
     private var textSizePx = 0f
@@ -177,7 +178,40 @@ object StatusLyrics {
         runCatching {
             LyricSource.start(app, { Cfg.statusLyrics() }, lyricListener)
         }.onFailure { SLog.e("$TAG: LyricSource.start 失败", it) }
+        runCatching {
+            if (screenReceiver == null) {
+                val r = object : android.content.BroadcastReceiver() {
+                    override fun onReceive(rc: Context?, i: android.content.Intent?) {
+                        when (i?.action) {
+                            // 灭屏/锁屏：状态栏可能不再重绘，必须事件驱动立刻清掉歌词并恢复时钟
+                            android.content.Intent.ACTION_SCREEN_OFF -> clearForSleep()
+                            // 解锁：音乐还在播就立刻把歌词接回来
+                            android.content.Intent.ACTION_USER_PRESENT -> handler.post {
+                                if (!Cfg.sleepingNow()) LyricSource.refresh()
+                            }
+                        }
+                    }
+                }
+                app.registerReceiver(r, android.content.IntentFilter().apply {
+                    addAction(android.content.Intent.ACTION_SCREEN_OFF)
+                    addAction(android.content.Intent.ACTION_USER_PRESENT)
+                })
+                screenReceiver = r
+            }
+        }.onFailure { SLog.e("$TAG: 屏幕状态监听失败", it) }
         scheduleScan()
+    }
+
+    /** 灭屏/锁屏：立刻清歌词 + 恢复默认时钟/图标（不再等下一次状态栏重绘） */
+    private fun clearForSleep() {
+        handler.post {
+            showing = false
+            currentText = null
+            pendingText = null
+            runCatching { view?.clearNow() }
+            restoreClock()
+            restoreNotificationIcons()
+        }
     }
 
     private fun scheduleScan() {
@@ -278,21 +312,17 @@ object StatusLyrics {
         pendingText = text
         // 锁屏/灭屏：清掉歌词但**继续压住时钟**——锁屏界面有自己的大时钟，
         // 状态栏那个位置本该留空；恢复时钟要等解锁后（复用模块统一判据）。
+        // 锁屏/灭屏：清掉歌词并**恢复默认时钟/图标**（用户口径：锁屏就回系统默认）。
+        // 事件（SCREEN_OFF）会先做一遍，这里兜底覆盖没收到广播/状态变化的情况。
         if (Cfg.sleepingNow()) {
             if (showing || currentText != null) {
                 showing = false
                 currentText = null
                 view?.clearNow()
-                hiddenByLock = true
-                // 不恢复时钟/图标：锁屏期间保持隐藏
             }
-            return
-        }
-        // 从锁屏回来：先把之前压住的时钟/图标恢复，再走正常逻辑
-        if (hiddenByLock) {
-            hiddenByLock = false
             restoreClock()
             restoreNotificationIcons()
+            return
         }
         // 迟注入时宿主 hook 赶不上状态栏创建；一有歌词就先扫一次窗口再继续
         if (host == null) scanRoots()
@@ -514,19 +544,14 @@ object StatusLyrics {
     /** 只在显示期间、布局键变化时重排；不做逐帧绘制 */
     private val preDraw = ViewTreeObserver.OnPreDrawListener {
         if (showing && host != null) {
-            // 锁屏瞬间不一定有新句子触发 render：这里复用统一判据立刻收起
+            // 锁屏瞬间不一定有新句子触发 render：这里复用统一判据立刻收起并恢复默认时钟
             if (Cfg.sleepingNow()) {
                 showing = false
                 currentText = null
                 view?.clearNow()
-                hiddenByLock = true
-                // 锁屏期间保持时钟/图标隐藏，不调用 restore
-                return@OnPreDrawListener true
-            }
-            if (hiddenByLock) {
-                hiddenByLock = false
                 restoreClock()
                 restoreNotificationIcons()
+                return@OnPreDrawListener true
             }
             val h = host!!
             ensureRefs(h)

@@ -726,10 +726,18 @@ object LyricSource {
                     callbacks.remove(token)?.let { runCatching { c.unregisterCallback(it) } }
                     controllers.remove(token)
                     state.remove(token)
-                    if (lyricController?.sessionToken == token) clearLyricInfo()
-                    if (titlePkg != null && runCatching { c.packageName }.getOrNull() == titlePkg) {
+                    val pk = runCatching { c.packageName }.getOrNull()
+                    val wasLyric = lyricController?.sessionToken == token
+                    if (wasLyric) clearLyricInfo()
+                    if (titlePkg != null && pk == titlePkg) {
                         titlePkg = null
                         titleLine = null
+                    }
+                    // 会话销毁 = App 被关闭/停止播放：立刻收歌词（不能等轮询，也避免
+                    // state 清空后被当成"在播"继续显示）。其他会话还在播时不影响。
+                    if (wasLyric || (tickerPkg != null && pk == tickerPkg)) {
+                        lyricIdx = -1
+                        hide()
                     }
                     updatePlaying()
                 }
