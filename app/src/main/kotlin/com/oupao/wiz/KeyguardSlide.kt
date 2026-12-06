@@ -259,9 +259,16 @@ object KeyguardSlide {
                 }
                 val hit = keyAtScreen(v, ev.rawX, ev.rawY)
                 if (hit == null) {
-                    // 滑到两个键之间的死区 / 下一个键的外圈：**保持当前键的按压动画**。
-                    // 这里绝不能 CANCEL 再 DOWN：慢慢滑出数字时手指会在中心圈边界反复进出，
-                    // 一收一发就会看到按键疯狂抽搐；输入去重则交给 c17Last。
+                    // 出了中心圈：还在当前键的外圈内就保持按压（避免边界抖动）；
+                    // 已经滑出该键的外框 → 取消选中，这样再次滑进同一数字可以连续输入（111/1122）。
+                    val cur = c17Visual ?: c17Last
+                    if (cur != null && insideKeyBounds(cur, ev.rawX, ev.rawY)) {
+                        eatC17(param)
+                        return
+                    }
+                    releaseC17(c17Visual)
+                    c17Visual = null
+                    c17Last = null
                     eatC17(param)
                     return
                 }
@@ -494,6 +501,18 @@ object KeyguardSlide {
             level++
         }
         return best
+    }
+
+    /**
+     * 屏幕坐标是否还在该键的**外框**内（不做中心圈判定）。
+     * 用于「滑出该数字」时取消选中：出了外框才算真的离开，外圈内保持按压避免边界抖动。
+     */
+    private fun insideKeyBounds(v: android.view.View?, rx: Float, ry: Float): Boolean {
+        if (v == null) return false
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        return rx >= loc[0] && rx <= loc[0] + v.width &&
+            ry >= loc[1] && ry <= loc[1] + v.height
     }
 
     /** 在子树里找命中的 key（返回 view + 面积） */
