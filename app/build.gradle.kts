@@ -15,7 +15,7 @@ android {
         // COUI 组件运行门槛是 API 31；模块本身的目标机型是 ColorOS 16/17。
         minSdk = 31
         targetSdk = 29
-        versionCode = 4714
+        versionCode = 4715
         versionName = "4.0-" + versionCode
         // 3317：只保留手机架构。依赖（androidx.graphics.path）自带 x86/x86_64 也要剔掉。
         // 目标设备全是 arm64（ColorOS 手机），其余架构纯属占体积。

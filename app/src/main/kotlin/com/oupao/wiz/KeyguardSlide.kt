@@ -178,6 +178,11 @@ object KeyguardSlide {
      */
     private var c17Aborted = false
 
+    /** 数字键盘根容器 + DOWN 时的屏幕 Y：解锁后键盘上移消失，余下手势只吃事件不再输入 */
+    private var c17Root: android.view.ViewGroup? = null
+    private var c17RootY = 0
+    private var c17Dismiss = false
+
     /**
      * 上一次已经**输入过**的 key（C17）。
      *
@@ -231,6 +236,8 @@ object KeyguardSlide {
                 if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
                     c17Owned = false
                     c17Aborted = false
+                    c17Dismiss = false
+                    c17Root = null
                 }
                 eatC17(param)
             }
@@ -243,6 +250,9 @@ object KeyguardSlide {
                 releaseC17(c17Visual)
                 c17Owned = true
                 c17Aborted = false
+                c17Dismiss = false
+                c17Root = keypadRootOf(v)
+                c17RootY = screenYOf(c17Root)
                 c17DownRawX = ev.rawX
                 c17DownRawY = ev.rawY
                 c17Last = v
@@ -266,6 +276,27 @@ object KeyguardSlide {
                 if (c17Last === v && rawDx * rawDx + rawDy * rawDy < slop * slop) {
                     eatC17(param)
                     return
+                }
+                if (c17Dismiss) {
+                    eatC17(param)
+                    return
+                }
+                // ★ 解锁成功后数字键盘会整体上移消失。这期间键位在屏幕上是移动的，
+                //   再按 raw 坐标做命中的话，手指底下会"滑过"一堆数字 → 误触+震动。
+                //   键盘根容器上移超过 touchSlop（或已经不可见/脱离）后，余下手势只吃事件、不再输入。
+                val root = c17Root
+                if (root != null) {
+                    if (!root.isAttachedToWindow || root.visibility != android.view.View.VISIBLE ||
+                        screenYOf(root) < c17RootY - slop
+                    ) {
+                        SLog.i("KGS: 键盘上移消失，停止输入")
+                        c17Dismiss = true
+                        releaseC17(c17Visual)
+                        c17Visual = null
+                        c17Last = null
+                        eatC17(param)
+                        return
+                    }
                 }
                 val hit = keyAtScreen(v, ev.rawX, ev.rawY)
                 if (hit == null) {
@@ -316,6 +347,8 @@ object KeyguardSlide {
                 if (!c17Owned) return
                 c17Owned = false
                 c17Aborted = false
+                c17Dismiss = false
+                c17Root = null
                 releaseC17(c17Visual)
                 c17Visual = null
                 c17Last = null
@@ -524,15 +557,7 @@ object KeyguardSlide {
      * 手势链路断掉（4712 实测"没法滑动"）。只有滑到键盘外的屏幕空白处才算真正离开。
      */
     private fun inKeypadArea(from: android.view.View, rx: Float, ry: Float): Boolean {
-        var node: android.view.View? = from
-        var top: android.view.ViewGroup? = null
-        var level = 0
-        while (node != null && level < 6) {
-            if (node is android.view.ViewGroup) top = node
-            node = node.parent as? android.view.View
-            level++
-        }
-        val g = top ?: return false
+        val g = keypadRootOf(from) ?: return false
         val union = android.graphics.Rect()
         var any = false
         val loc = IntArray(2)
@@ -560,6 +585,27 @@ object KeyguardSlide {
         }.getOrDefault(24)
         union.inset(-pad, -pad)
         return union.contains(rx.toInt(), ry.toInt())
+    }
+
+    /** 数字键盘的根容器（沿祖先取 6 层内最高的 ViewGroup） */
+    private fun keypadRootOf(from: android.view.View): android.view.ViewGroup? {
+        var node: android.view.View? = from
+        var top: android.view.ViewGroup? = null
+        var level = 0
+        while (node != null && level < 6) {
+            if (node is android.view.ViewGroup) top = node
+            node = node.parent as? android.view.View
+            level++
+        }
+        return top
+    }
+
+    /** view 在屏幕上的 Y（拿不到返回 0） */
+    private fun screenYOf(v: android.view.View?): Int {
+        if (v == null) return 0
+        val l = IntArray(2)
+        v.getLocationOnScreen(l)
+        return l[1]
     }
 
     /** 在子树里找命中的 key（返回 view + 面积） */
