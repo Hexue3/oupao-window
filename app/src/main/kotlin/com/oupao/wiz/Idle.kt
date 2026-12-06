@@ -184,6 +184,9 @@ object Idle {
         }
     }
 
+    /** 供多链接分组用：把淘宝短链解析成真实地址（失败返回 null，自带缓存/超时）。 */
+    fun resolveShort(url: String): String? = resolve(url)
+
     /** 抓跳转页里的 `var url = '...'` */
     private fun resolve(shortUrl: String): String? {
         cache[shortUrl]?.let { return it.ifEmpty { null } }

@@ -213,6 +213,115 @@ object Bub {
         if (id > 0) ctx.resources.getDimensionPixelSize(id) else 0
     }.getOrDefault(0)
 
+    /** 一条"App + 它自己的链接"分组。 */
+    class AppLinks(val pkg: String, val links: java.util.ArrayList<String>)
+
+    /**
+     * 多应用链接：同一个 App 的链接合成一颗圆泡，按原文里 App 首次出现的顺序竖直排列。
+     * 点某颗圆泡才展开它自己的链接列（>1 条）或直接打开（1 条）。
+     * 布局算法与 [showLinkStack] 完全一致（优先向下、不够向上、可见外沿间距）。
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun showAppStack(
+        anchor: IntArray?,
+        groups: List<AppLinks>,
+        icons: List<Bitmap?>? = null
+    ): Boolean {
+        if (anchor == null || groups.size < 2) return false
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { showAppStack(anchor, groups, icons) }
+            return true
+        }
+        val c = Sug.ctx ?: return false
+        val w = Sug.bubWm() ?: return false
+        val scr = runCatching { BubPos.screen(c) }.getOrNull() ?: return false
+        val sh = scr[1]
+        val pad = Ui.dp(c, 6)
+        val circle = Ui.dp(c, 46)
+        val rowH = circle + pad * 2
+        val gapMax = Ui.dp(c, 8)
+        val margin = Ui.dp(c, 8)
+        val baseLeft = anchor[0]
+        val baseTop = anchor[1]
+        val topLimit = statusBarPx(c) + Ui.dp(c, 4)
+        val bottomLimit = sh - margin
+        val circleTop = baseTop + pad
+        val anchorBottom = circleTop + circle
+        val downStart = Math.max(circleTop, topLimit)
+        val downAvail = (bottomLimit - downStart).coerceAtLeast(circle)
+        val upAvail = (anchorBottom - topLimit).coerceAtLeast(0)
+        val stepMax = circle + gapMax
+        fun need(step: Int, count: Int): Int = (count - 1) * step + circle
+
+        var items = groups
+        var n = items.size
+        var step: Int
+        var down: Boolean
+        var firstTop: Int
+        if (need(stepMax, n) <= downAvail) {
+            down = true
+            step = stepMax
+            firstTop = downStart
+        } else if (upAvail >= circle && need(stepMax, n) <= upAvail) {
+            down = false
+            step = stepMax
+            firstTop = anchorBottom - need(step, n)
+        } else {
+            down = downAvail >= upAvail
+            val sideAvail = if (down) downAvail else upAvail
+            step = if (n > 1) ((sideAvail - circle) / (n - 1)).coerceIn(circle, stepMax) else circle
+            if (need(step, n) <= sideAvail) {
+                firstTop = if (down) downStart else anchorBottom - need(step, n)
+            } else {
+                down = true
+                val full = (bottomLimit - topLimit).coerceAtLeast(circle)
+                val maxRows = (full / circle).coerceAtLeast(1)
+                if (items.size > maxRows) items = items.take(maxRows)
+                n = items.size
+                step = if (n > 1) ((full - circle) / (n - 1)).coerceIn(0, stepMax) else circle
+                firstTop = topLimit
+            }
+        }
+        val startTop = firstTop - pad
+        for (old in wins.toList()) if (old.isSuggestionUi()) old.destroy(animate = false)
+        for ((i, g) in items.withIndex()) {
+            val bmp = icons?.getOrNull(i) ?: run {
+                var b: Bitmap? = null
+                runCatching {
+                    b = Sug.circleFitIcon(c.packageManager.getApplicationIcon(g.pkg), circle)
+                }
+                b
+            }
+            val seed = android.widget.TextView(c)
+            val lp = WindowManager.LayoutParams().apply {
+                type = 2003
+                flags = 40
+                format = 1
+                gravity = Gravity.TOP or Gravity.LEFT
+                x = baseLeft - pad
+                y = startTop + i * step
+                width = circle + pad * 2
+                height = rowH
+            }
+            val act = Runnable {
+                val win = Win(c, w, seed, lp, 0)
+                win.markSuggestionGroup(g.pkg, g.links)
+                val snap = NotificationSnapshot(
+                    g.pkg, null, bmp, 0, 0, g.pkg, null, null, null, null, null
+                )
+                if (win.show(snap)) wins.add(win)
+            }
+            // ★ 一帧加一扇窗：N 扇 addView 挤在同一帧里，每扇都要 relayout/首绘 → 明显卡一下。
+            //   24ms 一档，观感上就是"依次弹出来"，WMS/绘制压力摊到多帧。
+            if (i == 0) act.run() else main.postDelayed(act, i * 24L)
+        }
+        armLinkStackTimeout()
+        SLog.i("Bub: 多应用气泡 n=" + n + " step=" + step + " top=" + startTop +
+            " pkgs=" + items.joinToString(",") { it.pkg + ":" + it.links.size })
+        return true
+    }
+
     /**
      * 多链接展开：从原建议圆泡位置长出 N 条玻璃条，每条显示一条链接并点击打开。
      * 优先向下排；下面放不下改向上。列表中从上到下始终按原文顺序编号。
@@ -496,9 +605,19 @@ object Bub {
         /** 多链接展开行：一条链接一个玻璃条，点击打开自己的链接。 */
         private var linkUrl: String? = null
         private var linkHint: String? = null
+        /** 多应用分组的圆泡：点它以后按这个 App 的链接集合展开/打开。 */
+        private var sugPkg: String? = null
+        private var sugLinks: java.util.ArrayList<String>? = null
 
         fun markSuggestion() {
             compact = true
+        }
+
+        /** 多应用分组气泡：一颗圆泡 = 一个 App + 它的全部链接。 */
+        fun markSuggestionGroup(pkg: String, links: java.util.ArrayList<String>) {
+            compact = true
+            sugPkg = pkg
+            sugLinks = links
         }
 
         fun markLinkRow(url: String, hint: String?) {
@@ -988,6 +1107,8 @@ object Bub {
             }
             SLog.i("Bub: 点击 → Sug.fire() pkg=" + Sug.pkg)
             if (compact) {
+                // 多应用分组圆泡：只处理这个 App 自己的链接。
+                if (tapSuggestionGroup()) return
                 // 建议气泡点完即消失；不去动通知历史。
                 runCatching { Sug.fire() }
                 destroy()
@@ -996,6 +1117,41 @@ object Bub {
             annotateCur()
             runCatching { Sug.fire() }
             ring.clear(); cur = 0; lastShowAt = 0L
+        }
+
+        /**
+         * 多应用分组气泡的点击：把 Sug 的单例状态临时切到"这个 App + 它的链接"，
+         * 单条直接打开；多条用本泡位置展开链接列。
+         * @return true = 已按分组逻辑处理
+         */
+        private fun tapSuggestionGroup(): Boolean {
+            val gp = sugPkg ?: return false
+            val gl = sugLinks
+            if (gl.isNullOrEmpty()) return false
+            Sug.pkg = gp
+            Sug.kPkg = gp
+            Sug.kChat = null
+            Sug.kUin = null
+            Sug.kType = null
+            Sug.kNi = null
+            Sug.kPi = null
+            Sug.kind = 4
+            val anchor = anchorScreen()
+            destroy(animate = false)
+            if (gl.size > 1) {
+                Sug.linkList = gl
+                Sug.link = gl[0]
+                SLog.i("Bub: 分组圆泡展开链接列 pkg=" + gp + " n=" + gl.size)
+                if (!showLinkStack(anchor, gl, gp)) {
+                    // 展开失败也别让点击没反应：直接开第一条
+                    Sug.openPicked(gl[0], gp)
+                }
+                return true
+            }
+            Sug.linkList = null
+            Sug.link = gl[0]
+            runCatching { Sug.fire() }
+            return true
         }
 
         private fun toggleInfo(vxPx: Float = 0f) {

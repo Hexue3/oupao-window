@@ -78,6 +78,8 @@ class Sug {
         @JvmField var link: String? = null
         /** 同一条文本里识别到的全部链接；点气泡时多于一条就弹选择框。 */
         @JvmField var linkList: java.util.ArrayList<String>? = null
+        /** 多应用链接气泡因为输入法弹着而挂起，收起输入法后补显示。 */
+        @JvmField var pendingGroups: java.util.ArrayList<Bub.AppLinks>? = null
         /** 多链接气泡列刚展开时，dismiss 不能把它一起收掉。 */
         private var keepLinkStack = false
         @JvmField var linkGuardAt: Long = 0L
@@ -900,6 +902,7 @@ class Sug {
             shown = false
             kind = 0
             linkList = null
+            pendingGroups = null
             return
         }
 
@@ -2321,6 +2324,16 @@ class Sug {
         @JvmStatic
         fun imeGone() {
             try {
+                // 多应用链接气泡：输入法收起后补显示（和原来的单气泡挂起逻辑互不影响）
+                pendingGroups?.let { g ->
+                    pendingGroups = null
+                    if (g.isNotEmpty()) {
+                        postMain(Runnable {
+                            val anchor = suggestionBaseAnchor()
+                            if (!Bub.showAppStack(anchor, g)) showOneClipGroup(g[0])
+                        })
+                    }
+                }
                 if (!pendOn) {
                     if (shown) {
                         val v0_6 = main
@@ -3155,67 +3168,35 @@ class Sug {
                 return
             }
             if (Cfg.sugLink()) {
-                val v1_2 = ctx
-                if (v1_2 != null) {
-                    val urls = extUrls(p8)
-                    val v3_2 = urls.firstOrNull()
-                    if (v3_2 != null) {
-                        val v4_0 = v1_2.getPackageManager()
-                        var v2_7 = mapPkg(p8)
-                        var v5 = 0
-                        if ((v2_7 == null) || (v4_0.getLaunchIntentForPackage(v2_7) == null)) {
-                            v5 = 1
-                            if (Cfg.sugBrowser()) {
-                                v2_7 = browserPkg(v4_0)
-                                if (v2_7 != null) {
-                                    var v6_2 = "Link: 检测到链接 -> "
-                                    if (v5 != 0) {
-                                        v6_2 = "Link: 无匹配 App -> 浏览器 "
-                                    }
-                                    SLog.i(v6_2 + v2_7 + " " + v3_2)
-                                    try {
-                                        val v4_1 = v4_0.getApplicationIcon(v2_7!!)
-                                        var v6_4: android.graphics.Bitmap? = null
-                                        if (v4_1 != null) {
-                                            val v7_8 = Ui.dp(v1_2, 96)
-                                            v6_4 = iconRound(iconOf(v4_1, v7_8), v7_8)
-                                        }
-                                        showLink(v2_7, v3_2, v6_4, urls)
-                                    } catch (__e_io: Throwable) {
-                                    }
-                                }
-                            }
-                        } else {
-                        }
-                        if (v5 == 0) {
-                            try {
-                                val dAp = v4_0.getApplicationIcon(v2_7!!)
-                                var bmAp: android.graphics.Bitmap? = null
-                                if (dAp != null) {
-                                    val szAp = Ui.dp(v1_2, 96)
-                                    bmAp = circleFitIcon(dAp, szAp)
-                                }
-                                SLog.i("Clip: 已匹配应用 -> 弹气泡 pkg=" + v2_7 + " url=" + v3_2)
-                                showLink(v2_7, v3_2, bmAp, urls)
-                            } catch (tbAp: Throwable) {
-                                SLog.e("Clip: 匹配应用弹气泡异常", tbAp)
-                            }
-                        }
-                        return
-                    } else {
-                        val v0_12 = StringBuilder()
-                        v0_12.append("Clip: 没识别出链接, 放弃 len=")
-                        v0_12.append(p8.length)
-                        SLog.i(v0_12.toString())
-                        return
-                    }
-                } else {
-                    val v0_2 = StringBuilder()
-                    v0_2.append("Clip: ctx 为空, 放弃 len=")
-                    v0_2.append(p8.length)
-                    SLog.i(v0_2.toString())
+                val c = ctx
+                if (c == null) {
+                    SLog.i("Clip: ctx 为空, 放弃 len=" + p8.length)
                     return
                 }
+                val urls = extUrls(p8)
+                if (urls.isEmpty()) {
+                    SLog.i("Clip: 没识别出链接, 放弃 len=" + p8.length)
+                    return
+                }
+                // 含 m.tb.cn / tb.cn 短链：先解析真实落地（可能落在闲鱼）再分组，
+                // 否则短链一律按淘宝分组，闲鱼链接就"识别不出来"。
+                val shorts = urls.filter { Idle.isTbShortHost(LinkMap.hostOf(it)) }
+                if (shorts.isEmpty()) {
+                    emitClipGroups(c, urls, java.util.HashMap())
+                    return
+                }
+                SLog.i("Clip: 含 " + shorts.size + " 条淘宝短链，解析后分组")
+                val t = Thread {
+                    val resolved = java.util.HashMap<String, String>()
+                    for (u in shorts) {
+                        val real = runCatching { Idle.resolveShort(u) }.getOrNull()
+                        if (!real.isNullOrEmpty()) resolved[u] = real
+                    }
+                    postMain(Runnable { emitClipGroups(c, urls, resolved) })
+                }
+                t.isDaemon = true
+                t.start()
+                return
             } else {
                 val v0_5 = StringBuilder()
                 v0_5.append("Clip: 链接气泡开关=关, 放弃 len=")
@@ -3224,6 +3205,111 @@ class Sug {
                 return
             }
         }
+
+        /**
+         * 复制链接：把同一段文本里的链接按目标 App 分组。
+         * 单个 App → 沿用原来的单气泡；多个 App → 每个 App 一颗圆泡（Bub.showAppStack），
+         * 点某颗再展开它自己的链接列/直接打开。淘宝短链的真实落地由 [resolved] 提供（可能落在闲鱼）。
+         */
+        private fun emitClipGroups(
+            c: android.content.Context,
+            urls: java.util.ArrayList<String>,
+            resolved: java.util.HashMap<String, String>
+        ) {
+            if (Cfg.sleepingNow()) return
+            if (!testBypass && Cfg.gameBlockSug() && isGameFg()) return
+            val pm = c.packageManager
+            val byPkg = java.util.LinkedHashMap<String, java.util.ArrayList<String>>()
+            for (u in urls) {
+                val real = resolved[u]
+                val idleReal = !real.isNullOrEmpty() && Idle.isIdleHost(LinkMap.hostOf(real))
+                var p = if (idleReal) "com.taobao.idlefish" else mapPkg(u)
+                if (p != null && pm.getLaunchIntentForPackage(p) == null) p = null
+                if (p == null && Cfg.sugBrowser()) p = browserPkg(pm)
+                val pkg = p ?: continue
+                byPkg.getOrPut(pkg) { java.util.ArrayList() }.add(if (idleReal) real!! else u)
+            }
+            if (byPkg.isEmpty()) {
+                SLog.i("Clip: 没有可打开的目标 App, 放弃")
+                return
+            }
+            val groups = java.util.ArrayList<Bub.AppLinks>()
+            for ((p, l) in byPkg) groups.add(Bub.AppLinks(p, l))
+            SLog.i("Clip: 链接分组 n=" + groups.size + " -> " +
+                groups.joinToString(",") { it.pkg + ":" + it.links.size })
+            if (groups.size == 1) {
+                showOneClipGroup(groups[0])
+                return
+            }
+            // 多 App：当前前台那个 App 的分组去掉（4295「同应用不弹」的口径）
+            val fg = fgPkg()
+            val shown = groups.filter { it.pkg != fg }
+            if (shown.isEmpty()) return
+            if (shown.size == 1) {
+                showOneClipGroup(shown[0])
+                return
+            }
+            if (imeUp()) {
+                pendingGroups = java.util.ArrayList(shown)
+                SLog.k("Sug: 输入法在 → 多应用链接气泡挂起 n=" + shown.size)
+                return
+            }
+            val anchor = suggestionBaseAnchor()
+            // 图标（getApplicationIcon + circleFitIcon 的像素扫描）挪到后台线程算，
+            // 否则 3~4 个 App 的图标计算全压在 system_server 主线程上，弹出那一下会卡。
+            val iconSize = Ui.dp(c, 46)
+            Thread {
+                val icons = java.util.ArrayList<android.graphics.Bitmap?>()
+                for (g in shown) {
+                    icons.add(runCatching {
+                        circleFitIcon(pm.getApplicationIcon(g.pkg), iconSize)
+                    }.getOrNull())
+                }
+                postMain(Runnable {
+                    if (!Bub.showAppStack(anchor, shown, icons)) {
+                        SLog.i("Clip: 分组气泡展开失败，退回单气泡")
+                        showOneClipGroup(shown[0])
+                    }
+                })
+            }.apply { isDaemon = true }.start()
+        }
+
+        private fun showOneClipGroup(g: Bub.AppLinks) {
+            val c = ctx ?: return
+            var bmp: android.graphics.Bitmap? = null
+            runCatching {
+                val d = c.packageManager.getApplicationIcon(g.pkg)
+                if (d != null) bmp = circleFitIcon(d, Ui.dp(c, 96))
+            }
+            SLog.i("Clip: 单 App 气泡 pkg=" + g.pkg + " n=" + g.links.size)
+            showLink(g.pkg, g.links.first(), bmp, g.links)
+        }
+
+        /** 建议气泡（还没有气泡时）的屏幕锚点：圆左缘 x、窗口顶 y。 */
+        @JvmStatic
+        fun suggestionBaseAnchor(): IntArray? = runCatching {
+            val c = ctx ?: return null
+            val size = Ui.dp(c, 46)
+            val pad = Ui.dp(c, 6)
+            val lp = android.view.WindowManager.LayoutParams()
+            lp.width = size + pad * 2
+            lp.height = size + pad * 2
+            applyPos(lp)
+            val dm = c.resources.displayMetrics
+            var x = lp.x
+            var y = lp.y
+            when (lp.gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK) {
+                android.view.Gravity.RIGHT -> x = dm.widthPixels - lp.width - lp.x
+                android.view.Gravity.CENTER_HORIZONTAL ->
+                    x = (dm.widthPixels - lp.width) / 2 + lp.x
+            }
+            when (lp.gravity and android.view.Gravity.VERTICAL_GRAVITY_MASK) {
+                android.view.Gravity.BOTTOM -> y = dm.heightPixels - lp.height - lp.y
+                android.view.Gravity.CENTER_VERTICAL ->
+                    y = (dm.heightPixels - lp.height) / 2 + lp.y
+            }
+            intArrayOf(x + pad, y)
+        }.getOrNull()
 
         @JvmStatic
         fun onHookPkg(p5: Array<Any?>?) {
