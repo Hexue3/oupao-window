@@ -108,6 +108,13 @@ object Idle {
         val host = hostOf(url) ?: return false
         val all = Sug.extUrls(text)
 
+        // 多条链接：交给 Sug 的链接列（上面统一识别、按原文顺序编号）。
+        // 以前 m.tb.cn 会在这里被接管，只弹第一条并直接打开，多链接全丢（京东正常、淘宝短链不正常）。
+        if (all.size > 1) {
+            log("Idle: 多链接 " + all.size + " 条，交给 Sug 链接列")
+            return false
+        }
+
         if (isIdleHost(host)) {
             // 必须闲鱼自己能接住才弹它的气泡；接不住就交回原逻辑（否则点了打不开）
             if (probe(host, url) != Intent.ACTION_VIEW) {
