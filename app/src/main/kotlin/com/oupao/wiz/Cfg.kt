@@ -2145,6 +2145,12 @@ object Cfg {
     @JvmStatic
     fun inv() = invalidate()
 
+    /** 灭屏/解锁事件后清掉 sleepingNow 的 1s 缓存，别让锁屏状态延迟一整秒才翻转 */
+    @JvmStatic
+    fun resetSleepCache() {
+        sleepAt = 0L
+    }
+
     // ================= 4517：配置备份 / 恢复 =================
     /**
      * 备份时不带走的键：运行时数据（由系统重新扫描生成），

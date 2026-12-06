@@ -189,15 +189,14 @@ object StatusLyrics {
                     override fun onReceive(rc: Context?, i: android.content.Intent?) {
                         when (i?.action) {
                             // 灭屏/锁屏：状态栏可能不再重绘，事件驱动立刻撤歌词；时钟保持隐藏
-                            android.content.Intent.ACTION_SCREEN_OFF -> clearForSleep()
-                            // 解锁：先把锁屏期间压住的默认时钟恢复，再让音乐歌词（如果还在播）接回来
-                            android.content.Intent.ACTION_USER_PRESENT -> handler.post {
-                                if (hiddenByLock) {
-                                    hiddenByLock = false
-                                    restoreClock()
-                                    restoreNotificationIcons()
-                                }
-                                if (!Cfg.sleepingNow()) LyricSource.refresh()
+                            android.content.Intent.ACTION_SCREEN_OFF -> {
+                                Cfg.resetSleepCache()
+                                clearForSleep()
+                            }
+                            // 解锁：先恢复锁屏期间压住的默认时钟，再尽快把歌词接回来
+                            android.content.Intent.ACTION_USER_PRESENT -> {
+                                Cfg.resetSleepCache()
+                                onUnlocked()
                             }
                         }
                     }
@@ -222,6 +221,28 @@ object StatusLyrics {
             // 只有我们确实压过时钟/图标时才需要解锁恢复
             if (clockHiddenFor != null || iconsHiddenFor != null) hiddenByLock = true
         }
+    }
+
+    /**
+     * 解锁：恢复默认时钟，并尽快把歌词接回来。
+     * 解锁瞬间 KeyguardManager 可能还报 locked（转场），sleepingNow 又带 1s 缓存，
+     * 所以补几次短延迟重试，避免"解锁后要等下一句歌词才出现"。
+     */
+    private fun onUnlocked() {
+        handler.post {
+            if (hiddenByLock) {
+                hiddenByLock = false
+                restoreClock()
+                restoreNotificationIcons()
+            }
+            if (!Cfg.sleepingNow()) LyricSource.refresh()
+        }
+        handler.postDelayed({
+            if (!Cfg.sleepingNow()) LyricSource.refresh()
+        }, 350L)
+        handler.postDelayed({
+            if (!Cfg.sleepingNow()) LyricSource.refresh()
+        }, 900L)
     }
 
     private fun scheduleScan() {

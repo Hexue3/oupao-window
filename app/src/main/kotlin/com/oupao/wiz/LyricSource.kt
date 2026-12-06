@@ -232,14 +232,13 @@ object LyricSource {
         val t = tickerText
         if (t != null && mediaPlaying) {
             if (t != lastEmitted) emit(t) else listener?.onLine(t)
+        } else if (lyricController != null && lyricLines.isNotEmpty() && mediaPlaying) {
+            // lyricInfo/在线歌词：直接按进度补一句，不再先 hide（避免闪一下）
+            lyricIdx = -1
+            startPoll()
+            emitCurrentNow()
         } else {
             hide()
-            // 没有 ticker 时可能是 lyricInfo/在线歌词在显示：立刻按进度补一句，不等轮询
-            if (lyricController != null && lyricLines.isNotEmpty()) {
-                lyricIdx = -1
-                startPoll()
-                emitCurrentNow()
-            }
         }
     }
 
