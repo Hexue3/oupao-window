@@ -415,7 +415,9 @@ object Bub {
         val rowW = circle + pad * 2
         val lp = WindowManager.LayoutParams().apply {
             type = 2003
-            flags = 40
+            // 和单气泡 Win.show 完全同口径：必须 LAYOUT_IN_SCREEN + NO_LIMITS，
+            // 否则 y 会被当成状态栏以下内容区坐标，整列下移一个状态栏高度（用户实测偏移）。
+            flags = 40 or 0x100 or 0x200
             format = 1
             gravity = Gravity.TOP or Gravity.LEFT
             x = baseLeft - pad
