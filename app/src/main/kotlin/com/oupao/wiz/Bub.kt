@@ -66,6 +66,8 @@ object Bub {
     // ================= 窗口集合 =================
 
     private val wins = ArrayList<Win>()
+    /** 多应用分组：一列圆泡共用**一扇窗口**（子视图各画一颗，点击按落点分发）。 */
+    private var groupWin: GroupWin? = null
     private val main = Handler(Looper.getMainLooper())
     /** 链接列自动收起计时（点击/新建议/超时都会清掉） */
     private var linkHide: Runnable? = null
@@ -99,11 +101,13 @@ object Bub {
     @JvmStatic
     fun mergedShown(): Boolean = wins.any { !it.isSuggestionUi() }
 
-    /** 只收建议类气泡（圆泡/链接列），保留通知气泡。keepStack=true 时保留链接列。 */
+    /** 只收建议类气泡（圆泡/链接列/多应用分组），保留通知气泡。keepStack=true 时保留链接列。 */
     @JvmStatic
     fun hideSuggestions(keepStack: Boolean = false) {
         val act = {
             if (!keepStack) cancelLinkStackTimeout()
+            groupWin?.destroy()
+            groupWin = null
             for (w in wins.toList()) {
                 if (w.isCompact() || (!keepStack && w.isLinkRow())) w.destroy()
             }
@@ -217,6 +221,122 @@ object Bub {
     class AppLinks(val pkg: String, val links: java.util.ArrayList<String>)
 
     /**
+     * 单窗口多泡：一列 App 圆泡全部画在**同一扇窗口**里。
+     *
+     * 原来一颗泡一扇窗口，N 颗就要 N 次 addView/relayout/遍历，弹出那一下明显卡；
+     * 现在一扇窗口 + N 个 [Win.BubView] 子视图（各自画一颗、只认单击），
+     * 窗口只有 1 个，点击按落点分发到对应的 App 链接列。
+     * 窗口宽 = 一颗泡（rowW），高 = 整列；子视图按 step 重叠排（可见间距 8dp~0）。
+     */
+    private class GroupWin(
+        private val ctx: Context,
+        private val wm: WindowManager,
+        private val groups: List<AppLinks>,
+        private val icons: List<Bitmap?>,
+        private val lp: WindowManager.LayoutParams,
+        private val step: Int,
+        private val rowH: Int,
+        private val rowW: Int,
+        private val pad: Int,
+        private val circle: Int,
+        private val screenH: Int
+    ) {
+        private var root: android.widget.FrameLayout? = null
+        private val kids = ArrayList<Win.BubView>()
+        private var hideRun: Runnable? = null
+        private var anim: android.animation.ValueAnimator? = null
+
+        fun show(): Boolean = runCatching {
+            val fl = android.widget.FrameLayout(ctx)
+            for ((i, _) in groups.withIndex()) {
+                val v = Win.BubView(ctx)
+                v.manageTouchRegion = false
+                v.pad = pad
+                v.circle = circle
+                v.dir = 1
+                v.screenHpx = screenH
+                v.setItem(icons.getOrNull(i), null)
+                v.setClosedInstant()
+                v.tapOnly = { tap(i) }
+                val clp = android.widget.FrameLayout.LayoutParams(rowW, rowH)
+                clp.topMargin = i * step
+                fl.addView(v, clp)
+                kids.add(v)
+            }
+            root = fl
+            wm.addView(fl, lp)
+            kids.forEachIndexed { i, v ->
+                if (i == 0) runCatching { v.popFromCenter() }
+                else main.postDelayed({ runCatching { v.popFromCenter() } }, i * 26L)
+            }
+            armHide()
+            true
+        }.onFailure {
+            SLog.e("Bub: 分组窗口异常", it)
+            destroy(false)
+        }.getOrDefault(false)
+
+        private fun tap(i: Int) {
+            val g = groups.getOrNull(i) ?: return
+            Sug.pkg = g.pkg
+            Sug.kPkg = g.pkg
+            Sug.kChat = null
+            Sug.kUin = null
+            Sug.kType = null
+            Sug.kNi = null
+            Sug.kPi = null
+            Sug.kind = 4
+            val anchor = intArrayOf(lp.x + pad, lp.y + i * step)
+            destroy(false)
+            if (g.links.size > 1) {
+                Sug.linkList = g.links
+                Sug.link = g.links[0]
+                SLog.i("Bub: 分组窗口点击 -> 链接列 pkg=" + g.pkg + " n=" + g.links.size)
+                if (showLinkStack(anchor, g.links, g.pkg)) Sug.markKeepLinkStack()
+                else Sug.openPicked(g.links[0], g.pkg)
+            } else {
+                Sug.linkList = null
+                Sug.link = g.links[0]
+                SLog.i("Bub: 分组窗口点击 -> 打开 pkg=" + g.pkg)
+                runCatching { Sug.fire() }
+            }
+        }
+
+        private fun armHide() {
+            hideRun?.let { main.removeCallbacks(it) }
+            val r = Runnable { hideRun = null; destroy(true) }
+            hideRun = r
+            main.postDelayed(r, bubbleMs())
+        }
+
+        fun destroy(animate: Boolean = true) {
+            hideRun?.let { main.removeCallbacks(it) }
+            hideRun = null
+            anim?.cancel()
+            anim = null
+            val v = root ?: return
+            root = null
+            if (groupWin === this) groupWin = null
+            if (!animate) {
+                runCatching { wm.removeViewImmediate(v) }
+                return
+            }
+            runCatching {
+                anim = android.animation.ValueAnimator.ofFloat(1f, 0f).apply {
+                    duration = 140L
+                    addUpdateListener { v.alpha = it.animatedValue as Float }
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(a: android.animation.Animator) {
+                            runCatching { wm.removeViewImmediate(v) }
+                        }
+                    })
+                    start()
+                }
+            }.onFailure { runCatching { wm.removeViewImmediate(v) } }
+        }
+    }
+
+    /**
      * 多应用链接：同一个 App 的链接合成一颗圆泡，按原文里 App 首次出现的顺序竖直排列。
      * 点某颗圆泡才展开它自己的链接列（>1 条）或直接打开（1 条）。
      * 布局算法与 [showLinkStack] 完全一致（优先向下、不够向上、可见外沿间距）。
@@ -284,40 +404,29 @@ object Bub {
             }
         }
         val startTop = firstTop - pad
+        groupWin?.destroy(false)
         for (old in wins.toList()) if (old.isSuggestionUi()) old.destroy(animate = false)
-        for ((i, g) in items.withIndex()) {
-            val bmp = icons?.getOrNull(i) ?: run {
-                var b: Bitmap? = null
-                runCatching {
-                    b = Sug.circleFitIcon(c.packageManager.getApplicationIcon(g.pkg), circle)
-                }
-                b
+        // 图标没预传就在主线程补算（异步路径通常已经算好）
+        val ic = if (icons != null && icons.size >= items.size) icons else
+            items.map { g ->
+                runCatching { Sug.circleFitIcon(c.packageManager.getApplicationIcon(g.pkg), circle) }
+                    .getOrNull()
             }
-            val seed = android.widget.TextView(c)
-            val lp = WindowManager.LayoutParams().apply {
-                type = 2003
-                flags = 40
-                format = 1
-                gravity = Gravity.TOP or Gravity.LEFT
-                x = baseLeft - pad
-                y = startTop + i * step
-                width = circle + pad * 2
-                height = rowH
-            }
-            val act = Runnable {
-                val win = Win(c, w, seed, lp, 0)
-                win.markSuggestionGroup(g.pkg, g.links)
-                val snap = NotificationSnapshot(
-                    g.pkg, null, bmp, 0, 0, g.pkg, null, null, null, null, null
-                )
-                if (win.show(snap)) wins.add(win)
-            }
-            // ★ 一帧加一扇窗：N 扇 addView 挤在同一帧里，每扇都要 relayout/首绘 → 明显卡一下。
-            //   24ms 一档，观感上就是"依次弹出来"，WMS/绘制压力摊到多帧。
-            if (i == 0) act.run() else main.postDelayed(act, i * 24L)
+        val rowW = circle + pad * 2
+        val lp = WindowManager.LayoutParams().apply {
+            type = 2003
+            flags = 40
+            format = 1
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = baseLeft - pad
+            y = startTop
+            width = rowW
+            height = (n - 1) * step + rowH
         }
-        armLinkStackTimeout()
-        SLog.i("Bub: 多应用气泡 n=" + n + " step=" + step + " top=" + startTop +
+        val gw = GroupWin(c, w, items, ic, lp, step, rowH, rowW, pad, circle, sh)
+        if (!gw.show()) return false
+        groupWin = gw
+        SLog.i("Bub: 多应用单窗口 n=" + n + " step=" + step + " top=" + startTop +
             " pkgs=" + items.joinToString(",") { it.pkg + ":" + it.links.size })
         return true
     }
@@ -481,6 +590,8 @@ object Bub {
 
     private fun hideAll(animate: Boolean = true) {
         pendingHide = null
+        groupWin?.destroy(animate)
+        groupWin = null
         for (w in wins.toList()) w.destroy(animate)
         wins.clear()
     }
@@ -605,19 +716,9 @@ object Bub {
         /** 多链接展开行：一条链接一个玻璃条，点击打开自己的链接。 */
         private var linkUrl: String? = null
         private var linkHint: String? = null
-        /** 多应用分组的圆泡：点它以后按这个 App 的链接集合展开/打开。 */
-        private var sugPkg: String? = null
-        private var sugLinks: java.util.ArrayList<String>? = null
 
         fun markSuggestion() {
             compact = true
-        }
-
-        /** 多应用分组气泡：一颗圆泡 = 一个 App + 它的全部链接。 */
-        fun markSuggestionGroup(pkg: String, links: java.util.ArrayList<String>) {
-            compact = true
-            sugPkg = pkg
-            sugLinks = links
         }
 
         fun markLinkRow(url: String, hint: String?) {
@@ -1107,8 +1208,6 @@ object Bub {
             }
             SLog.i("Bub: 点击 → Sug.fire() pkg=" + Sug.pkg)
             if (compact) {
-                // 多应用分组圆泡：只处理这个 App 自己的链接。
-                if (tapSuggestionGroup()) return
                 // 建议气泡点完即消失；不去动通知历史。
                 runCatching { Sug.fire() }
                 destroy()
@@ -1117,41 +1216,6 @@ object Bub {
             annotateCur()
             runCatching { Sug.fire() }
             ring.clear(); cur = 0; lastShowAt = 0L
-        }
-
-        /**
-         * 多应用分组气泡的点击：把 Sug 的单例状态临时切到"这个 App + 它的链接"，
-         * 单条直接打开；多条用本泡位置展开链接列。
-         * @return true = 已按分组逻辑处理
-         */
-        private fun tapSuggestionGroup(): Boolean {
-            val gp = sugPkg ?: return false
-            val gl = sugLinks
-            if (gl.isNullOrEmpty()) return false
-            Sug.pkg = gp
-            Sug.kPkg = gp
-            Sug.kChat = null
-            Sug.kUin = null
-            Sug.kType = null
-            Sug.kNi = null
-            Sug.kPi = null
-            Sug.kind = 4
-            val anchor = anchorScreen()
-            destroy(animate = false)
-            if (gl.size > 1) {
-                Sug.linkList = gl
-                Sug.link = gl[0]
-                SLog.i("Bub: 分组圆泡展开链接列 pkg=" + gp + " n=" + gl.size)
-                if (!showLinkStack(anchor, gl, gp)) {
-                    // 展开失败也别让点击没反应：直接开第一条
-                    Sug.openPicked(gl[0], gp)
-                }
-                return true
-            }
-            Sug.linkList = null
-            Sug.link = gl[0]
-            runCatching { Sug.fire() }
-            return true
         }
 
         private fun toggleInfo(vxPx: Float = 0f) {
@@ -1356,6 +1420,7 @@ object Bub {
             private var fTouchableRegion: java.lang.reflect.Field? = null
 
             private fun installTouchRegion() {
+                if (!manageTouchRegion) return
                 runCatching {
                     val cls = Class.forName("android.view.ViewTreeObserver\$OnComputeInternalInsetsListener")
                     val infoCls = Class.forName("android.view.ViewTreeObserver\$InternalInsetsInfo")
@@ -1501,6 +1566,17 @@ object Bub {
              * 局部坐标恰好不变（不会被裁），屏幕位置跟着窗口走。
              */
             var tuckShift = 0f
+
+            /**
+             * 作为「单窗口多泡」的子视图时：
+             * - [manageTouchRegion] = false：不给自己装 insets 触摸区（宿主窗口只由一扇窗口负责）；
+             * - [tapOnly] 非空：只认单击（不拖、不展开、不双击），抬手时执行回调。
+             */
+            var manageTouchRegion = true
+            var tapOnly: (() -> Unit)? = null
+            private var tapX = 0f
+            private var tapY = 0f
+            private var tapMoved = false
 
             private var downX = 0f
             private var downY = 0f
@@ -2244,6 +2320,31 @@ object Bub {
             }
 
             override fun onTouchEvent(e: MotionEvent): Boolean {
+                val tapCb = tapOnly
+                if (tapCb != null) {
+                    // 单窗口多泡里的子视图：只认单击，不做拖动/双击/展开
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            tapX = e.rawX; tapY = e.rawY; tapMoved = false
+                            return true
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            if (!tapMoved) {
+                                val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                                if (kotlin.math.abs(e.rawX - tapX) > slop ||
+                                    kotlin.math.abs(e.rawY - tapY) > slop
+                                ) tapMoved = true
+                            }
+                            return true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            if (!tapMoved) runCatching { tapCb() }
+                            return true
+                        }
+                        MotionEvent.ACTION_CANCEL -> return true
+                    }
+                    return true
+                }
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         if (!hitVisible(e.x, e.y)) { ignore = true; return true }

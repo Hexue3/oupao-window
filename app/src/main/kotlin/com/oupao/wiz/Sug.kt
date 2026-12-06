@@ -2545,6 +2545,13 @@ class Sug {
             return
         }
 
+        /** 分组窗口点开链接列后，Sug.dismiss 不能把链接列一起收掉。 */
+        @JvmStatic
+        fun markKeepLinkStack() {
+            keepLinkStack = true
+        }
+
+        /** 分组窗口点开链接列后，Sug.dismiss 不能把链接列一起收掉。 */
         @JvmStatic
         fun keepOld(p2: Int, p3: Int): Boolean {
             // 通知(2) 总是替换；链接(4) 也总是替换 —— 新复制/点击的链接应覆盖旧链接气泡，
