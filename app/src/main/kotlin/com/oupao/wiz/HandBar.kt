@@ -1636,6 +1636,8 @@ private fun zoomState(t: Any?): Int {
         private var h = 0
         private var cLen = 0
         private var thick = 0
+        /** 上一次因"被上层小窗压住"而收起（避免每帧重复提交隐藏事务） */
+        private var coveredHide = false
         /** 原生手柄 drawable（复制一份固定用，别每次上色都反射重取） */
         private var nativeDw: Drawable? = null
         /** 轻便白条用：实色圆角底 + 原生 drawable 叠层（见 buildWhiteBmp） */
@@ -2442,6 +2444,21 @@ private fun zoomState(t: Any?): Int {
             // 联系人卡片显示时，整条小白条（含 46dp 触摸区）排到卡片下面
             if (!land && contactOff > 0) y += contactOff
 
+            // ★ 上层小窗压到白条区域 → 收起，别让下层白条漏在上层窗口上面。
+            //   白条层挂在 displayArea 最上面（2147483645），没法插到别的 task 下面；
+            //   联系人卡片 4052 就是同一套处理（coveredAbove）。
+            val bx = Math.round(x)
+            val by = Math.round(y)
+            val barRect = Rect(bx, by, bx + w, by + h)
+            if (coveredAbove(t, barRect)) {
+                if (!coveredHide) {
+                    coveredHide = true
+                    hideNow()
+                }
+                return
+            }
+            coveredHide = false
+
             // 键盘弹出（窗口被压矮）时把控制权交回原生：恢复原生小白条、隐藏我们的。
             // 原生小白条的位置/拖动由系统自己维护，不需要我们猜缩放，也就不会错位。
             if (inner) {
@@ -2890,6 +2907,38 @@ private fun zoomState(t: Any?): Int {
             if (sw <= 0f) return true
             val inter = minOf(v.right.toFloat(), sw) - maxOf(v.left.toFloat(), 0f)
             return inter >= v.width() * 0.45f
+        }
+
+        /**
+         * 本窗之上是否还有可见窗口压住 [rect]（屏幕坐标）。
+         *
+         * 柔性小窗都在同一个 root task 里，子节点按 z 序排列（索引越大越靠上）；
+         * 只比较本窗之后的子节点。拿不到结构时返回 false（宁可显示，也不误收）。
+         * 与 ContactBar 的 coveredAbove 同一套判据。
+         */
+        private fun coveredAbove(t: Any, rect: Rect): Boolean {
+            val parent = runCatching { Rt.callNoArg(t, "getParent") }.getOrNull() ?: return false
+            val n = (runCatching { Rt.callNoArg(parent, "getChildCount") }.getOrNull() as? Number)
+                ?.toInt() ?: return false
+            if (n <= 1) return false
+            var idx = -1
+            val kids = arrayOfNulls<Any>(n)
+            for (i in 0 until n) {
+                val c = runCatching { Rt.callLoose(parent, "getChildAt", arrayOf<Any?>(i)) }.getOrNull()
+                kids[i] = c
+                if (c === t) idx = i
+            }
+            if (idx < 0) return false
+            for (i in idx + 1 until n) {
+                val c = kids[i] ?: continue
+                val vis = runCatching { Rt.callNoArgQ(c, "isVisibleRequested") }.getOrNull()
+                if (vis is Boolean && !vis) continue
+                val vb = HandBar.visibleRect(c)
+                    ?: (runCatching { Rt.callNoArg(c, "getBounds") as? Rect }.getOrNull())
+                    ?: continue
+                if (!vb.isEmpty && Rect.intersects(vb, rect)) return true
+            }
+            return false
         }
 
         private fun isLandscape(): Boolean {
