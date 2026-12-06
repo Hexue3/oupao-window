@@ -129,12 +129,34 @@ object Glyphs {
         p.close()
     }
 
+    /** 4.0-4726 乘车码：圆角车票 + 二维码定位块/码线 */
+    fun ridecode(c: Int = color()): Drawable = Painter(c, stroke = true) { r, k, p ->
+        // 车票外框
+        p.addRoundRect(
+            RectF(r.left + 3.4f * k, r.top + 5.4f * k, r.left + 20.6f * k, r.top + 18.6f * k),
+            2.8f * k, 2.8f * k, Path.Direction.CW
+        )
+        // 左上定位块
+        p.addRoundRect(
+            RectF(r.left + 6.6f * k, r.top + 8.4f * k, r.left + 9.6f * k, r.top + 11.4f * k),
+            1.0f * k, 1.0f * k, Path.Direction.CW
+        )
+        // 码线
+        p.moveTo(r.left + 12.2f * k, r.top + 9.2f * k)
+        p.lineTo(r.left + 17.4f * k, r.top + 9.2f * k)
+        p.moveTo(r.left + 12.2f * k, r.top + 12.4f * k)
+        p.lineTo(r.left + 15.0f * k, r.top + 12.4f * k)
+        p.moveTo(r.left + 7.0f * k, r.top + 14.8f * k)
+        p.lineTo(r.left + 17.0f * k, r.top + 14.8f * k)
+    }
+
     /** 工具 tag → 自绘图标 */
     fun tool(tag: String, c: Int = color()): Drawable? = when (tag) {
         "flashlight" -> flashlight(c)
         "timer" -> timer(c)
         "media_prev" -> mediaPrev(c)
         "media_next" -> mediaNext(c)
+        "alipay_ridecode" -> ridecode(c)
         else -> null
     }
 

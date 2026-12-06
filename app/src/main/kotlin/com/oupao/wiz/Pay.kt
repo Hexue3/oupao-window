@@ -393,6 +393,15 @@ object Pay {
                 android.net.Uri.parse("alipays://platformapi/startapp?appId=10000007&chInfo=ch_oppoSide")
             ).setPackage("com.eg.android.AlipayGphone")
         }
+        // 4.0-4726：乘车码。appId=200011235 就是支付宝「乘车码」小程序（扫码入口同款）。
+        // 不走 ShortcutsLauncherActivity：那个 Activity 未导出，shell/第三方都起不来；
+        // 走 scheme 与 alipay_paycode/alipay_scan 完全同一条路径，实测直接落到乘车码页。
+        if ("alipay_ridecode" == b) {
+            return android.content.Intent(
+                android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("alipays://platformapi/startapp?appId=200011235&chInfo=ch_oppoSide")
+            ).setPackage("com.eg.android.AlipayGphone")
+        }
         return null
     }
 

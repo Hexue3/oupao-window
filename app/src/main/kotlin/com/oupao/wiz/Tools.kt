@@ -271,6 +271,11 @@ object Tools {
             FlyH.go(Pay.intentFor(p5)!!, "com.eg.android.AlipayGphone")
             return true
         }
+        // 4.0-4726：支付宝乘车码（scheme 直达，跟付款码/扫一扫同一条启动路径）
+        if ("alipay_ridecode" == p5) {
+            FlyH.go(Pay.intentFor(p5)!!, "com.eg.android.AlipayGphone")
+            return true
+        }
         if (runViaSidebar(p4, p5)) return true
         if ("transfer_dock" == p5) return dock(p4)
         if ("screen_shot" != p5) {
@@ -435,7 +440,9 @@ object Tools {
         "\ud83d\udcc1", "\ud83e\uddf9", "\ud83d\udcac", "\ud83d\udcb0", "\ud83d\udd0d",
         "\ud83d\udcb3", "\ud83c\udfb5", "\ud83d\ude00", "\ud83c\udfa7",
         // 4.0-4300：手电筒 / 计时器 / 上一首 / 下一首
-        "\ud83d\udd26", "\u23f1", "\u23ee", "\u23ed"
+        "\ud83d\udd26", "\u23f1", "\u23ee", "\u23ed",
+        // 4.0-4726：支付宝乘车码
+        "\ud83c\udfab"
     )
 
     /** 工具 tag 在 tags() 里的下标，找不到返回 -1 */
@@ -506,7 +513,9 @@ object Tools {
         "\u5fae\u4fe1\u652f\u4ed8", "\u652f\u4ed8\u5b9d\u626b\u4e00\u626b", "\u652f\u4ed8\u5b9d\u4ed8\u6b3e",
         "\u58f0\u97f3\u5206\u8f68", "Omoji \u7279\u6548", "AI \u5999\u542c",
         // 4.0-4300：手电筒 / 计时器 / 上一首 / 下一首
-        "\u624b\u7535\u7b52", "\u8ba1\u65f6\u5668", "\u4e0a\u4e00\u9996", "\u4e0b\u4e00\u9996"
+        "\u624b\u7535\u7b52", "\u8ba1\u65f6\u5668", "\u4e0a\u4e00\u9996", "\u4e0b\u4e00\u9996",
+        // 4.0-4726：支付宝乘车码
+        "\u652f\u4ed8\u5b9d\u4e58\u8f66\u7801"
     )
 
     /** 聚合支付工具图标 */
@@ -736,7 +745,9 @@ object Tools {
         "tool#alipay_scan", "tool#alipay_paycode", "tool#music_mss_panel",
         "tool#omoji_effect", "tool#read_article",
         // 4.0-4300：只保留 手电筒 / 计时器 / 上一首 / 下一首
-        "tool#flashlight", "tool#timer", "tool#media_prev", "tool#media_next"
+        "tool#flashlight", "tool#timer", "tool#media_prev", "tool#media_next",
+        // 4.0-4726：支付宝乘车码
+        "tool#alipay_ridecode"
     )
 
     /** 「翻译」 */
