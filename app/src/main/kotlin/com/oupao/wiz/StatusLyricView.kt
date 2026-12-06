@@ -92,11 +92,19 @@ internal class StatusLyricView(context: Context) : FrameLayout(context) {
         runDone = false
         stopScroll()
         tv.animate().cancel()
-        if (!animate || !had) {
+        if (!had) {
+            // 第一次出现：立刻显示，不做 180ms 淡入/位移（用户反馈歌词出现偏慢）
+            tv.text = next
+            tv.alpha = 1f
+            tv.translationY = 0f
+            startScroll(force = true)
+            return
+        }
+        if (!animate) {
             tv.text = next
             tv.alpha = 0f
             tv.translationY = dp(3).toFloat()
-            tv.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+            tv.animate().alpha(1f).translationY(0f).setDuration(90L).start()
             startScroll(force = true)
             return
         }

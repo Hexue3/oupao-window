@@ -60,6 +60,12 @@ object LyricSource {
     private val state = HashMap<MediaSession.Token, PlaybackState?>()
     private val callbacks = HashMap<MediaSession.Token, MediaController.Callback>()
     private val controllers = HashMap<MediaSession.Token, MediaController>()
+    /** 曾经拿到过媒体会话：之后会话全部消失 = 音乐 App 被关闭，按“已停止”处理（不再当 ticker 未知场景） */
+    private var sawController = false
+    /** 各包（会话）上次看到的播放进度：STATE_PLAYING 但进度长时间不动 = 会话已死/被关闭 */
+    private val posMark = HashMap<String, Long>()
+    private val posMarkAt = HashMap<String, Long>()
+    private var lastPollLogAt = 0L
 
     // ---- 标题歌词源（免作用域）：部分 App（魅族版 QQ）把当前歌词写进 MediaMetadata 标题 ----
     private val TITLE_LYRIC_PKGS = setOf("com.meizu.media.music")
@@ -203,6 +209,9 @@ object LyricSource {
         callbacks.clear()
         controllers.clear()
         state.clear()
+        sawController = false
+        posMark.clear()
+        posMarkAt.clear()
         started = false
         tickerKey = null
         tickerText = null
@@ -225,10 +234,11 @@ object LyricSource {
             if (t != lastEmitted) emit(t) else listener?.onLine(t)
         } else {
             hide()
-            // 没有 ticker 时可能是 lyricInfo/在线歌词在显示：让轮询重新出一句
+            // 没有 ticker 时可能是 lyricInfo/在线歌词在显示：立刻按进度补一句，不等轮询
             if (lyricController != null && lyricLines.isNotEmpty()) {
                 lyricIdx = -1
                 startPoll()
+                emitCurrentNow()
             }
         }
     }
@@ -283,6 +293,7 @@ object LyricSource {
         lyricIdx = -1
         lyricFromOnline = false
         startPoll()
+        emitCurrentNow()
     }
 
     /**
@@ -566,6 +577,30 @@ object LyricSource {
         lyricIdx = -1
         lyricFromOnline = true
         startPoll()
+        emitCurrentNow()
+    }
+
+    /**
+     * 立刻按当前播放进度出一句（不等 300ms 轮询）。
+     * 新歌/新歌词集到达时用，用户体感就是"一点播放歌词马上出现"。
+     */
+    private fun emitCurrentNow() {
+        if (!gate()) return
+        val t = tickerText
+        if (t != null && mediaPlaying) {
+            if (t != lastEmitted) emit(t)
+            return
+        }
+        val c = lyricController ?: return
+        if (!mediaPlaying || lyricLines.isEmpty()) return
+        val pos = runCatching { c.playbackState?.position ?: -1L }.getOrDefault(-1L)
+        if (pos < 0) return
+        var idx = -1
+        for (i in lyricLines.indices) {
+            if (lyricLines[i].first <= pos) idx = i else break
+        }
+        lyricIdx = idx
+        if (idx >= 0) emit(lyricLines[idx].second) else if (lastEmitted != null) emit(null)
     }
 
     private fun httpGet(url: String, referer: String = "https://music.163.com"): String {
@@ -634,12 +669,44 @@ object LyricSource {
     private val pollRunnable = object : Runnable {
         override fun run() {
             if (!polling) return
+            val nowMs = android.os.SystemClock.uptimeMillis()
             // 看门狗：直接查会话真实状态。暂停/停止后回调有延迟时，也能在 300ms 内收起歌词。
-            val actuallyPlaying = controllers.values.any { ctl ->
-                runCatching { ctl.playbackState?.state == PlaybackState.STATE_PLAYING }
-                    .getOrDefault(false)
+            // 另外：STATE_PLAYING 但播放进度长时间不动 = 会话已死（App 被上滑关闭后残留），按已停止处理。
+            var playing = false
+            var alive = false
+            for (ctl in controllers.values) {
+                val pkg = runCatching { ctl.packageName }.getOrNull() ?: continue
+                alive = true
+                val st = runCatching { ctl.playbackState }.getOrNull()
+                if (st == null || st.state != PlaybackState.STATE_PLAYING) {
+                    posMark.remove(pkg)
+                    posMarkAt.remove(pkg)
+                    continue
+                }
+                val pos = st.position
+                val prev = posMark[pkg]
+                val prevAt = posMarkAt[pkg] ?: 0L
+                if (prev != null && pos == prev && nowMs - prevAt > 2500L) {
+                    // 口头上还在播、进度却 2.5s 不动：会话残留，不再当作在播
+                    continue
+                }
+                if (prev == null || pos != prev) {
+                    posMark[pkg] = pos
+                    posMarkAt[pkg] = nowMs
+                }
+                playing = true
             }
-            if (!actuallyPlaying) {
+            // 没有任何会话：从没拿到过会话（Flyme ticker 场景）按未知/在播；拿到过又全没了 = App 被关闭
+            if (!alive && !sawController) playing = true
+            if (nowMs - lastPollLogAt > 3000L) {
+                lastPollLogAt = nowMs
+                XBridge.log(
+                    "OupaoLyrics: poll n=" + controllers.size + " playing=" + playing +
+                        " saw=" + sawController + " ctl=" +
+                        runCatching { lyricController?.packageName }.getOrNull()
+                )
+            }
+            if (!playing) {
                 if (gate() && lastEmitted != null) emit(null)
                 handler.postDelayed(this, 500L)
                 return
@@ -747,6 +814,7 @@ object LyricSource {
                 callbacks[token] = cb
                 controllers[token] = c
                 state[token] = c.playbackState
+                sawController = true
                 onMetadata(c, c.metadata)
             }
         }
@@ -772,10 +840,16 @@ object LyricSource {
     }
 
     private fun updatePlaying() {
-        // 没有任何会话信息时按“在播”处理：ticker 的 Flyme 标志本身已经足够判定场景，
-        // 避免 MediaSessionManager 权限/时序问题把歌词误伤成永不显示。
+        // 没有任何会话信息时：从没拿到过会话 → 按"在播"处理（Flyme ticker 场景）；
+        // 曾经有会话、现在全没了 → App 已被关闭，按已停止处理并立刻收起。
         if (state.isEmpty()) {
-            mediaPlaying = true
+            val nowPlaying = !sawController
+            if (mediaPlaying == nowPlaying) return
+            mediaPlaying = nowPlaying
+            if (!nowPlaying) {
+                if (lastEmitted != null) emit(null)
+                lyricIdx = -1
+            }
             return
         }
         val playing = state.values.any { it?.state == PlaybackState.STATE_PLAYING }
