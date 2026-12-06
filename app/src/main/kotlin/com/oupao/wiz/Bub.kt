@@ -270,11 +270,37 @@ object Bub {
                 else main.postDelayed({ runCatching { v.popFromCenter() } }, i * 26L)
             }
             armHide()
+            onImeChanged()
             true
         }.onFailure {
             SLog.e("Bub: 分组窗口异常", it)
             destroy(false)
         }.getOrDefault(false)
+
+        /**
+         * 4729：键盘弹起 → 整列圆泡上移到键盘上方；键盘收起后保持原位。
+         * 子视图的 onDraw 会按屏幕位置裁掉键盘区域，整列掉进键盘里就什么都不画（看着像“消失”），
+         * 所以这里必须搬窗口本身。
+         */
+        fun onImeChanged() {
+            val v = root ?: return
+            val ime = imeHeight(ctx, true)
+            if (ime <= 0) {
+                v.invalidate()
+                return
+            }
+            val sh = if (screenH > 0) screenH else ctx.resources.displayMetrics.heightPixels
+            val imeTop = sh - ime
+            val bottom = lp.y + (groups.size - 1) * step + rowH
+            val margin = imeLiftGap(ctx)
+            if (bottom > imeTop - margin) {
+                lp.y -= (bottom - imeTop + margin)
+                if (lp.y < 0) lp.y = 0
+                runCatching { wm.updateViewLayout(v, lp) }
+                SLog.i("Bub: 分组气泡上移 y=" + lp.y + " ime=" + ime)
+            }
+            v.invalidate()
+        }
 
         private fun tap(i: Int) {
             val g = groups.getOrNull(i) ?: return
@@ -676,12 +702,20 @@ object Bub {
         return imeH
     }
 
+    /** 键盘上沿额外留出的高度：聊天类 App（QQ 等）键盘上方还有一行工具栏，气泡要越过它 */
+    private fun imeLiftGap(ctx: Context): Int = Ui.dp(ctx, 64)
+
     /** 输入法显示/隐藏：让所有气泡刷新裁切与触摸状态（事件驱动，不轮询） */
     @JvmStatic
     fun onImeChanged() {
         main.post {
             for (w in wins.toList()) {
                 runCatching { w.onImeChangedPublic() }
+            }
+            // 4729：多 App 合并链接列也要上移（子视图掉进键盘区会整列不画）
+            groupWin?.let { g ->
+                runCatching { g.onImeChanged() }
+                main.postDelayed({ runCatching { g.onImeChanged() } }, 400L)
             }
         }
     }
@@ -1011,7 +1045,7 @@ object Bub {
             if (!dragging) {
                 val ime = imeHeight(ctx)
                 if (ime > 0) {
-                    val limit = (screenH - ime - v.minH() - Ui.dp(ctx, 8))
+                    val limit = (screenH - ime - v.minH() - imeLiftGap(ctx))
                         .coerceAtLeast(0).toFloat()
                     if (top > limit) top = limit
                 }

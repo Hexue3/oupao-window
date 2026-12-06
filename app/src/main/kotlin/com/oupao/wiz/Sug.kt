@@ -77,8 +77,6 @@ class Sug {
         @JvmField var link: String? = null
         /** 同一条文本里识别到的全部链接；点气泡时多于一条就弹选择框。 */
         @JvmField var linkList: java.util.ArrayList<String>? = null
-        /** 多应用链接气泡因为输入法弹着而挂起，收起输入法后补显示。 */
-        @JvmField var pendingGroups: java.util.ArrayList<Bub.AppLinks>? = null
         /** 多链接气泡列刚展开时，dismiss 不能把它一起收掉。 */
         private var keepLinkStack = false
         @JvmField var linkGuardAt: Long = 0L
@@ -899,7 +897,6 @@ class Sug {
             shown = false
             kind = 0
             linkList = null
-            pendingGroups = null
             return
         }
 
@@ -2315,34 +2312,11 @@ class Sug {
         @JvmStatic
         fun imeGone() {
             try {
-                // 多应用链接气泡：输入法收起后补显示（和原来的单气泡挂起逻辑互不影响）
-                pendingGroups?.let { g ->
-                    pendingGroups = null
-                    if (g.isNotEmpty()) {
-                        postMain(Runnable {
-                            val anchor = suggestionBaseAnchor()
-                            if (!Bub.showAppStack(anchor, g)) showOneClipGroup(g[0])
-                        })
-                    }
-                }
                 // 4729：键盘收起不再重排气泡；保持被推上去的位置，等它按原计时自然结束
                 if (shown) SLog.k("Sug: 键盘收起 -> 气泡保持原位")
             } catch (__e_v0: Throwable) {
                 return
             }
-        }
-
-        @JvmStatic
-        fun imeUp(): Boolean {
-            var v0_0 = 0
-            try {
-                if (imeVis > 0) {
-                    v0_0 = 1
-                }
-            } catch (__e_v1: Throwable) {
-                return false
-            }
-            return v0_0 != 0
         }
 
         @JvmStatic
@@ -3224,11 +3198,6 @@ class Sug {
             if (shown.isEmpty()) return
             if (shown.size == 1) {
                 showOneClipGroup(shown[0])
-                return
-            }
-            if (imeUp()) {
-                pendingGroups = java.util.ArrayList(shown)
-                SLog.k("Sug: 输入法在 → 多应用链接气泡挂起 n=" + shown.size)
                 return
             }
             val anchor = suggestionBaseAnchor()
