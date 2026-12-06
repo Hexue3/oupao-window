@@ -730,8 +730,12 @@ object Bub {
                             // 链接列常驻到点击/超时；通知气泡按信息时长收起。
                             if (linkUrl != null) Bub.armLinkStackTimeout()
                             else { armInfoClock(); scheduleCollapse() }
-                        } else scheduleBubbleHide()
-                        if (!open) scheduleEdgeSnap()
+                        } else {
+                            // 收起动画结束再把窗口缩回圆泡宽；动画中缩会把文字硬裁掉。
+                            commitGeometry()
+                            scheduleBubbleHide()
+                            scheduleEdgeSnap()
+                        }
                     }
                 }
             )
@@ -767,6 +771,8 @@ object Bub {
             if (!dragging) {
                 v.limitText((if (dir > 0) rightSpace else leftSpace).toInt())
                 val wide = forceWide || (infoOn() && v.openFrac() > 0.5f)
+                // 窗口宽度只增不减：收起时缩宽那一帧圆泡的局部坐标会跳变（右侧会被拽到条那边），
+                // 透明区域的点击交给 BubView 的触摸区限制（touchable region）处理。
                 p.width = maxOf(p.width, v.minW() + if (wide) v.reserveExtra() else 0)
             }
             applyWindowX(p, v, dir)
@@ -1012,7 +1018,7 @@ object Bub {
             }
         }
 
-        /** 收起成圆、停在屏幕边缘附近 → 3 秒后把泡体滑进边缘，只留 1/3（窗口不动） */
+        /** 收起成圆、停在屏幕边缘附近 → 3 秒后把窗口滑进边缘，只留 1/3 圆泡可见 */
         private fun scheduleEdgeSnap() {
             cancelEdgeSnap()
             // 建议气泡/链接列只存活片刻，不做贴边收缩（否则会在消失前先滑出屏幕）。
@@ -1033,13 +1039,9 @@ object Bub {
                 val left = lg <= edgeSnapGap && lg <= rg
                 val right = !left && rg <= edgeSnapGap
                 if (!left && !right) return@Runnable
-                val sb = IntArray(2)
-                vv.screenBounds(sb)
-                val shift = if (left) (-vv.circle * 2f / 3f) - sb[0]
-                else (sw2 + vv.circle * 2f / 3f) - sb[1]
                 tucked = true
                 SLog.i("Bub: 边缘停留 3s → 藏进屏幕 " + (if (left) "左" else "右"))
-                animateTuck(shift, 0.55f)
+                animateTuck(left)
             }
             edgeSnapRun = r
             main.postDelayed(r, 3000L)
@@ -1050,31 +1052,75 @@ object Bub {
             edgeSnapRun = null
         }
 
+        /**
+         * 从贴边状态恢复：窗口直接放回锚点、画布补偿清零（不做动画）。
+         * 收起/展开、来新消息都会立刻提交几何，动画和这些提交会互相打架（先跳回再滑走）。
+         */
         private fun untuck() {
             if (!tucked) return
             tucked = false
-            animateTuck(0f, 1f)
+            tuckAnim?.cancel()
+            tuckAnim = null
+            val v = view ?: return
+            val p = lp ?: return
+            if (screenW <= 0) screenW = ctx.resources.displayMetrics.widthPixels
+            val target = anchoredWindowLeft()
+            p.x = if ((p.gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT)
+                screenW - (target + p.width) else target
+            v.tuckShift = 0f
+            v.alpha = 1f
+            runCatching { wm.updateViewLayout(v, p) }
+            v.invalidate()
         }
 
-        private fun animateTuck(toShift: Float, toAlpha: Float) {
+        /** 未贴边时窗口左缘应在的位置（circleLeft 是权威锚点，窗口左缘 = 圆泡左缘 - pad） */
+        private fun anchoredWindowLeft(): Int {
+            val v = view ?: return 0
+            return circleLeft.roundToInt() - v.pad
+        }
+
+        /**
+         * 贴边藏起：窗口和画布**同步**移动同样的屏幕距离。
+         *
+         * 窗口内容画不出自己的边界外；BubView 又每帧把泡体钉在 `circleLeft` 的屏幕锚点上。
+         * 只移动窗口 → 泡体被算到窗口外裁掉（以前就是「看着消失了、窗口还在吃点击」）。
+         * 窗口移 dx + 画布补偿 dx → 局部坐标不变，泡体完整可见，屏幕位置跟窗口走到屏幕外，
+         * 最终只剩 1/3 圆泡 + pad 留在屏幕内。位移按圆泡算，与窗口宽度无关。
+         */
+        private fun animateTuck(leftSide: Boolean) {
             val v = view ?: return
-            val fromShift = v.tuckShift
-            val fromAlpha = v.alpha
+            val p = lp ?: return
+            if (screenW <= 0) screenW = ctx.resources.displayMetrics.widthPixels
             tuckAnim?.cancel()
+            val rightG = (p.gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT
+            // 圆泡要往外走多少（屏幕坐标）：让 1/3 留在屏幕内
+            val dxScreen = (if (leftSide) (-v.circle * 2f / 3f) - circleLeft
+            else (screenW + v.circle * 2f / 3f) - (circleLeft + v.circle)).roundToInt()
+            // RIGHT 重力的 p.x 是右缘偏移，窗口往右走时 p.x 要变小
+            val dxP = if (rightG) -dxScreen else dxScreen
+            val fromX = p.x
+            val toX = fromX + dxP
+            val fromShift = v.tuckShift
+            val toShift = fromShift + dxScreen
+            val fromAlpha = v.alpha
             val a = ValueAnimator.ofFloat(0f, 1f)
             a.duration = 240L
             a.interpolator = DecelerateInterpolator()
             a.addUpdateListener {
                 val f = it.animatedValue as Float
-                v.tuckShift = fromShift + (toShift - fromShift) * f
-                v.alpha = fromAlpha + (toAlpha - fromAlpha) * f
+                p.x = (fromX + dxP * f).roundToInt()
+                v.tuckShift = fromShift + dxScreen * f
+                v.alpha = fromAlpha + (0.55f - fromAlpha) * f
+                runCatching { wm.updateViewLayout(v, p) }
                 v.invalidate()
             }
             a.addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     tuckAnim = null
+                    p.x = toX
                     v.tuckShift = toShift
-                    v.alpha = toAlpha
+                    v.alpha = 0.55f
+                    runCatching { wm.updateViewLayout(v, p) }
                     v.invalidate()
                 }
             })
@@ -1110,6 +1156,97 @@ object Bub {
             private val matrixOrigin = FloatArray(2)
             private val preDraw = ViewTreeObserver.OnPreDrawListener {
                 owner?.syncGeometryPublic() ?: true
+            }
+
+            /**
+             * 只把泡体本身作为可触摸区。
+             *
+             * 窗口宽度保持"只增不减"（缩宽那一帧圆泡局部坐标会跳变，右侧像被拽一下）；
+             * 收起后窗口里剩下的透明部分若跟着收点击，那块区域就点不动。
+             * 这里把 touchable region 限制成「圆泡 + 当前露出的文字条」，透明部分直接透传。
+             *
+             * OnComputeInternalInsetsListener 是 @hide：编译期不能引用，运行时反射挂载。
+             */
+            private var insetsProxy: Any? = null
+            private var insetsListenerCls: Class<*>? = null
+            private var mSetTouchableInsets: java.lang.reflect.Method? = null
+            private var fTouchableRegion: java.lang.reflect.Field? = null
+
+            private fun installTouchRegion() {
+                runCatching {
+                    val cls = Class.forName("android.view.ViewTreeObserver\$OnComputeInternalInsetsListener")
+                    val infoCls = Class.forName("android.view.ViewTreeObserver\$InternalInsetsInfo")
+                    // 这版 ROM 里 touchableInsets 不是公开字段，只有 setTouchableInsets(int)
+                    mSetTouchableInsets = infoCls.getMethod("setTouchableInsets", Integer.TYPE)
+                    fTouchableRegion = runCatching { infoCls.getField("touchableRegion") }
+                        .getOrElse {
+                            infoCls.getDeclaredField("touchableRegion").apply { isAccessible = true }
+                        }
+                    val proxy = java.lang.reflect.Proxy.newProxyInstance(
+                        cls.classLoader, arrayOf<Class<*>>(cls)
+                    ) { p, method, args ->
+                        when (method.name) {
+                            "onComputeInternalInsets" -> {
+                                applyTouchRegion(args?.firstOrNull())
+                                null
+                            }
+                            "equals" -> p === args?.firstOrNull()
+                            "hashCode" -> System.identityHashCode(p)
+                            "toString" -> "BubTouchInsets"
+                            else -> null
+                        }
+                    }
+                    ViewTreeObserver::class.java
+                        .getMethod("addOnComputeInternalInsetsListener", cls)
+                        .invoke(viewTreeObserver, proxy)
+                    insetsProxy = proxy
+                    insetsListenerCls = cls
+                    SLog.i("Bub: 触摸区挂载成功")
+                }.onFailure { SLog.e("Bub: 触摸区挂载失败", it) }
+            }
+
+            private fun removeTouchRegion() {
+                val cls = insetsListenerCls ?: return
+                val proxy = insetsProxy ?: return
+                runCatching {
+                    ViewTreeObserver::class.java
+                        .getMethod("removeOnComputeInternalInsetsListener", cls)
+                        .invoke(viewTreeObserver, proxy)
+                }
+                insetsProxy = null
+            }
+
+            /** TOUCHABLE_INSETS_REGION = 3；区域用窗口坐标，按当前形态算圆泡/条的范围。 */
+            private var touchLogDone = false
+
+            private fun applyTouchRegion(info: Any?) {
+                if (info == null || circle <= 0 || height <= 0) return
+                runCatching {
+                    mSetTouchableInsets?.invoke(info, 3)
+                    val region = fTouchableRegion?.get(info) as? android.graphics.Region
+                        ?: throw IllegalStateException("touchableRegion 取不到")
+                    val r = circle / 2f + pad * 0.5f
+                    val cxv = circleCx() + tuckShift
+                    val cy = height / 2f
+                    val extra = drawExtra()
+                    val l = if (dir > 0) cxv - r else cxv - r - extra
+                    val rt = if (dir > 0) cxv + r + extra else cxv + r
+                    region.set(
+                        kotlin.math.floor(l).toInt(),
+                        kotlin.math.floor(cy - r).toInt(),
+                        kotlin.math.ceil(rt).toInt() + 1,
+                        kotlin.math.ceil(cy + r).toInt() + 1
+                    )
+                    if (!touchLogDone) {
+                        touchLogDone = true
+                        SLog.i("Bub: 触摸区已下发 " + region.bounds.toShortString())
+                    }
+                }.onFailure {
+                    if (!touchLogDone) {
+                        touchLogDone = true
+                        SLog.e("Bub: 触摸区下发失败", it)
+                    }
+                }
             }
 
             fun syncCenter(screenCx: Float) {
@@ -1173,7 +1310,13 @@ object Bub {
             private var landV = 0f
             private var dragVX = 0f
             private var dragVY = 0f
-            /** 贴边时泡体在画布里的横向位移（窗口本身不动） */
+            /**
+             * 贴边藏起时画布的额外横移量，数值等于窗口移动的 dx。
+             *
+             * 为什么要它：BubView 每帧用 syncCenter 把泡体钉在 `circleLeft` 对应的屏幕锚点上，
+             * 只移动窗口时泡体会被算到窗口边界外裁掉。窗口移 dx、画布再偏 dx，
+             * 局部坐标恰好不变（不会被裁），屏幕位置跟着窗口走。
+             */
             var tuckShift = 0f
 
             private var downX = 0f
@@ -1317,14 +1460,6 @@ object Bub {
             fun reserveExtra(): Int =
                 if (textW <= 0f) 0 else (targetExtra() * 1.14f).toInt() + Ui.dp(context, 8)
 
-            /** 当前泡体在屏幕上的左右边缘（未贴边时的真实位置） */
-            fun screenBounds(out: IntArray) {
-                getLocationOnScreen(locTmp)
-                val r = circle / 2f
-                val cx = circleCx()
-                out[0] = (locTmp[0] + cx - r).toInt()
-                out[1] = (locTmp[0] + cx + r).toInt()
-            }
 
             /** 长按拿起：轻轻一提 */
             fun liftForDrag() { landP = 0.045f; landV = 0f; invalidate() }
@@ -1564,6 +1699,7 @@ object Bub {
             override fun onAttachedToWindow() {
                 super.onAttachedToWindow()
                 viewTreeObserver.addOnPreDrawListener(preDraw)
+                installTouchRegion()
             }
 
             override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -1574,6 +1710,7 @@ object Bub {
             /** 气泡被销毁（或窗口被摘掉）：撤掉挂着的「单击打开」和长按拖动 */
             override fun onDetachedFromWindow() {
                 viewTreeObserver.removeOnPreDrawListener(preDraw)
+                removeTouchRegion()
                 if (dragging) {
                     dragging = false
                     Bub.setDragHold(false)
@@ -1903,7 +2040,7 @@ object Bub {
             private fun hitVisible(x: Float, y: Float): Boolean {
                 val cy = height / 2f
                 val cx = circleCx()
-                // 贴边时泡体在画布上整体平移了 tuckShift，命中要反向补偿
+                // 贴边时画布整体平移了 tuckShift，命中要反向补偿
                 val tx = x - tuckShift
                 val dx = tx - cx
                 val dy = y - cy
