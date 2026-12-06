@@ -3296,6 +3296,10 @@ class Sug {
         @JvmStatic
         fun suggestionBaseAnchor(): IntArray? = runCatching {
             val c = ctx ?: return null
+            // ★ 这里是建议/链接气泡（kind=4）。applyPos 会先看 posForSug()，
+            //   它按 Sug.showKind==2 取"通知气泡位置"；不改这个值的话，
+            //   上一条通知气泡刚显示过就会把分组气泡摆到通知气泡的位置（用户实测）。
+            showKind = 4
             val size = Ui.dp(c, 46)
             val pad = Ui.dp(c, 6)
             val lp = android.view.WindowManager.LayoutParams()
