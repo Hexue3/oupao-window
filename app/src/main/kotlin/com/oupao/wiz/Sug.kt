@@ -82,6 +82,8 @@ class Sug {
         private var keepLinkStack = false
         @JvmField var linkGuardAt: Long = 0L
         @JvmField var linkGuardPkg: String? = null
+        /** 最近一次发起打开的**具体 URL**：同 App 的不同链接不该被 8s 去重吃掉 */
+        @JvmField var linkGuardUrl: String? = null
         @JvmField var lurl: String? = null
         @JvmField var main: android.os.Handler? = null
         @JvmField var ni: android.content.Intent? = null
@@ -676,6 +678,7 @@ class Sug {
                         wordBubble = true
                         link = scheme(p5)
                         linkGuardPkg = p5
+                        linkGuardUrl = link
                         linkGuardAt = System.currentTimeMillis()
                         SLog.i("Clip: 口令气泡已请求")
                         showLink(p5, p6, v3_1)
@@ -1101,27 +1104,24 @@ class Sug {
         fun extUrls(p5: String?): java.util.ArrayList<String> {
             val out = java.util.ArrayList<String>()
             if (p5 == null) return out
+            // 只认 URL 安全字符：中文、空白、引号和各种标点都会在这里截断。
+            // 分享文案常见 "...https://a.cn/xx复制打开" / "链接：https://b.cn/y。" 紧贴中文，
+            // 以前按空格/标点切会把中文算进 URL（或被吞掉），多链接就识别不全。
+            val safe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~:/?#[]@!$&'()*+,;=%"
             var i = 0
             while (i < p5.length && out.size < 20) {
                 val s = p5.indexOf("http", i, ignoreCase = true)
                 if (s < 0) break
                 var e = s
-                while (e < p5.length) {
-                    val ch = p5[e]
-                    if (java.lang.Character.isWhitespace(ch) || ch == '"' || ch == '\'' ||
-                        ch == '，' || ch == '。' || ch == '；' || ch == '、' || ch == '！' ||
-                        ch == '？' || ch == '）' || ch == ')' || ch == '】' || ch == ']' ||
-                        ch == '}' || ch == '>'
-                    ) break
-                    e++
-                }
+                while (e < p5.length && safe.indexOf(p5[e]) >= 0) e++
                 while (e > s && (p5[e - 1] == '.' || p5[e - 1] == ',' || p5[e - 1] == ';' ||
-                        p5[e - 1] == ':' || p5[e - 1] == '!' || p5[e - 1] == '?' ||
-                        p5[e - 1] == '，' || p5[e - 1] == '。' || p5[e - 1] == '；' ||
-                        p5[e - 1] == '：' || p5[e - 1] == '！' || p5[e - 1] == '？')
+                        p5[e - 1] == ':' || p5[e - 1] == '!' || p5[e - 1] == '?')
                 ) e--
                 val u = p5.substring(s, e)
-                if ((u.startsWith("http://") || u.startsWith("https://")) && !out.contains(u)) out.add(u)
+                val low = u.lowercase(java.util.Locale.ROOT)
+                if ((low.startsWith("http://") || low.startsWith("https://")) && !out.contains(u)) {
+                    out.add(u)
+                }
                 i = if (e > s) e else s + 4
             }
             return out
@@ -1816,6 +1816,7 @@ class Sug {
                             if (!keepLinkStack) LinkPick.show(p4, choices)
                         } else {
                             linkGuardPkg = p4
+                            linkGuardUrl = link
                             linkGuardAt = System.currentTimeMillis()
                             lurl = link
                             launch(p4)
@@ -2533,15 +2534,10 @@ class Sug {
 
         @JvmStatic
         fun keepOld(p2: Int, p3: Int): Boolean {
-            var v0_0 = 1
-            if (p2 != 2) {
-                if (p2 != p3) {
-                    v0_0 = 0
-                }
-                return v0_0 != 0
-            } else {
-                return false
-            }
+            // 通知(2) 总是替换；链接(4) 也总是替换 —— 新复制/点击的链接应覆盖旧链接气泡，
+            // 否则旧链接气泡还没消失时，第二个链接不会弹（用户反馈"有时候复制链接没气泡"）。
+            if (p2 == 2 || p2 == 4 || p3 == 4) return false
+            return p2 == p3
         }
 
         @JvmStatic
@@ -2815,19 +2811,19 @@ class Sug {
             }
         }
 
+        /**
+         * 刚由我们发起打开的链接：短时间内只抑制**同一个 URL** 的重复气泡。
+         * 同 App 的另一个链接（或同一 URL 过了 8s）都应该正常弹，否则会出现
+         * "点/复制了链接却没气泡"。
+         */
         @JvmStatic
-        fun linkDup(p6: String?): Boolean {
-            var v0_0: String? = null
-            try {
-                v0_0 = linkGuardPkg
-            } catch (__e_v0: Throwable) {
-                return false
-            }
-            if ((v0_0 == null) || ((v0_0 != p6) || ((System.currentTimeMillis() - linkGuardAt) >= 8000))) {
-                return false
-            } else {
-                return true
-            }
+        @JvmOverloads
+        fun linkDup(p6: String?, p7: String? = null): Boolean {
+            val g = runCatching { linkGuardPkg }.getOrNull() ?: return false
+            if (g != p6) return false
+            if (System.currentTimeMillis() - linkGuardAt >= 8000) return false
+            if (p7 == null) return true
+            return linkGuardUrl == p7
         }
 
         @JvmStatic
@@ -3540,7 +3536,7 @@ class Sug {
                     }
                     val v0_1 = mapPkg(p7)
                     if (v0_1 != null) {
-                        if (!linkDup(v0_1)) {
+                        if (!linkDup(v0_1, p7)) {
                             val v1_2 = ctx
                             if (v1_2 != null) {
                                 val v2 = v1_2.getPackageManager()
@@ -4534,6 +4530,7 @@ class Sug {
             val c = ctx ?: Cfg.sysContext() ?: return
             val pkg = resolveLinkPkg(url, hintPkg)
             linkGuardPkg = pkg
+            linkGuardUrl = url
             linkGuardAt = System.currentTimeMillis()
             if (pkg != null) {
                 lurl = url

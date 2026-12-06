@@ -18,9 +18,13 @@ class `Web$H` : XMH() {
             val v0 = args[0]
             if (v0 is String && v0.length >= 8 && v0.startsWith("http")) {
                 XBridge.log("Web: load $v0")
+                val now = android.os.SystemClock.uptimeMillis()
                 val last = Web.lastUrl
-                if (last == null || last != v0) {
+                // 同一个 URL 只在 1.5s 内视为重复（一次点击会连发几次 loadUrl）；
+                // 之后再次点同一个链接仍然要弹气泡，不能被永久去重吃掉。
+                if (last != v0 || now - Web.lastAt > 1500L) {
                     Web.lastUrl = v0
+                    Web.lastAt = now
                     val pkg = Sug.mapPkg(v0)
                     XBridge.log("Web: map=$pkg")
                     if (pkg != null) {

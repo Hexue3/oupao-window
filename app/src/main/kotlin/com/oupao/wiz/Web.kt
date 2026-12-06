@@ -11,6 +11,10 @@ class Web {
         @JvmField
         var lastUrl: String? = null
 
+        /** 上次处理时间：同一个 URL 只在 1.5s 内算重复，之后再次点击要重新弹气泡 */
+        @JvmField
+        var lastAt: Long = 0L
+
         @JvmStatic
         fun tryHook(p7: String, p8: ClassLoader?) {
             if (hooked) return
