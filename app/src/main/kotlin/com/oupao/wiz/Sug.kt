@@ -3306,6 +3306,9 @@ class Sug {
             lp.width = size + pad * 2
             lp.height = size + pad * 2
             applyPos(lp)
+            // 和 Sug.show 的建议气泡同口径：编辑器保存的是 46dp 圆本身，窗口往里收 pad
+            lp.x -= pad
+            lp.y -= pad
             val dm = c.resources.displayMetrics
             var x = lp.x
             var y = lp.y
@@ -4253,6 +4256,13 @@ class Sug {
                             v3_17.flags = 40
                             v3_17.format = 1
                             applyPos(v3_17)
+                            if (p11 != 2) {
+                                // 编辑器保存/预览的是 46dp 圆本身，而窗口外面还有 6dp 透明 pad；
+                                // 窗口整体往里收 pad，可见圆才和"气泡位置"里设置的点完全重合。
+                                val padS = Ui.dp(v0_15, 6)
+                                v3_17.x -= padS
+                                v3_17.y -= padS
+                            }
                             v3_17.width = v1_7
                             v3_17.height = v1_7
                             // Aicy 建议改成通知气泡同款玻璃泡：圆形显示、不展开信息。
