@@ -259,16 +259,13 @@ object KeyguardSlide {
                 }
                 val hit = keyAtScreen(v, ev.rawX, ev.rawY)
                 if (hit == null) {
-                    // 出了中心圈：还在当前键的外圈内就保持按压（避免边界抖动）；
-                    // 已经滑出该键的外框 → 取消选中，这样再次滑进同一数字可以连续输入（111/1122）。
-                    val cur = c17Visual ?: c17Last
-                    if (cur != null && insideKeyBounds(cur, ev.rawX, ev.rawY)) {
-                        eatC17(param)
-                        return
+                    // 出了中心圈：只要还在键盘的任一键外框内，就保持当前键按压（避免边界抖动/断滑）。
+                    // 只有滑到键盘外的**空白处**才取消选中 —— 这样再滑回同一数字能连续输入。
+                    if (!inAnyKeyBounds(v, ev.rawX, ev.rawY)) {
+                        releaseC17(c17Visual)
+                        c17Visual = null
+                        c17Last = null
                     }
-                    releaseC17(c17Visual)
-                    c17Visual = null
-                    c17Last = null
                     eatC17(param)
                     return
                 }
@@ -296,6 +293,9 @@ object KeyguardSlide {
                     c17Last = hit
                     c17Visual = hit
                     tapKey(hit)
+                } else {
+                    // 滑到删除等非数字键：清掉"上一键"，这样滑回同一数字仍能再输入
+                    c17Last = null
                 }
                 eatC17(param)
             }
@@ -504,15 +504,37 @@ object KeyguardSlide {
     }
 
     /**
-     * 屏幕坐标是否还在该键的**外框**内（不做中心圈判定）。
-     * 用于「滑出该数字」时取消选中：出了外框才算真的离开，外圈内保持按压避免边界抖动。
+     * 屏幕坐标是否还在**键盘任一键的外框**内（不做中心圈判定）。
+     * 用来区分「键与键之间/外圈」（保持按压，滑动不断链）和「键盘外的空白处」（取消选中）。
      */
-    private fun insideKeyBounds(v: android.view.View?, rx: Float, ry: Float): Boolean {
-        if (v == null) return false
+    private fun inAnyKeyBounds(from: android.view.View, rx: Float, ry: Float): Boolean {
+        var node: android.view.View? = from
+        var level = 0
+        while (node != null && level < 6) {
+            if (node is android.view.ViewGroup && anyKeyInBounds(node, rx, ry)) return true
+            node = node.parent as? android.view.View
+            level++
+        }
+        return false
+    }
+
+    private fun anyKeyInBounds(g: android.view.ViewGroup, rx: Float, ry: Float): Boolean {
         val loc = IntArray(2)
-        v.getLocationOnScreen(loc)
-        return rx >= loc[0] && rx <= loc[0] + v.width &&
-            ry >= loc[1] && ry <= loc[1] + v.height
+        fun rec(vg: android.view.ViewGroup, depth: Int): Boolean {
+            for (i in 0 until vg.childCount) {
+                val ch = vg.getChildAt(i) ?: continue
+                val name = ch.javaClass.name
+                if (name.endsWith("PasswordDialKeyView") || name.endsWith("PasswordDialIconKeyView")) {
+                    ch.getLocationOnScreen(loc)
+                    if (rx >= loc[0] && rx <= loc[0] + ch.width &&
+                        ry >= loc[1] && ry <= loc[1] + ch.height
+                    ) return true
+                }
+                if (ch is android.view.ViewGroup && depth < 6 && rec(ch, depth + 1)) return true
+            }
+            return false
+        }
+        return rec(g, 0)
     }
 
     /** 在子树里找命中的 key（返回 view + 面积） */
