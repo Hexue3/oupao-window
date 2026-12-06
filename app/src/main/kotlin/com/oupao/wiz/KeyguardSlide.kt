@@ -291,11 +291,7 @@ object KeyguardSlide {
                 //   只要键盘开始退场（位置/透明度/可见性变化、或系统已不在锁屏），
                 //   余下手势只吃事件、不再输入。
                 if (keypadDismissing(v)) {
-                    XBridge.log(
-                        "KGS: 解锁退场停止输入 rootY=" + screenYOf(c17Root) + "/" + c17RootY +
-                            " vis=" + c17Root?.visibility + " a=" + c17Root?.alpha +
-                            " locked=" + keyguardLockedNow(v)
-                    )
+                    SLog.i("KGS: 解锁退场停止输入")
                     c17Dismiss = true
                     releaseC17(c17Visual)
                     c17Visual = null
@@ -309,7 +305,6 @@ object KeyguardSlide {
                     // 滑动链路不断、不抖。只有滑到键盘外的**屏幕空白处**才取消选中 ——
                     // 这样再滑回同一数字能连续输入。
                     if (!inKeypadArea(v, ev.rawX, ev.rawY)) {
-                        SLog.r(TAG, "空白取消 x=" + ev.rawX.toInt() + " y=" + ev.rawY.toInt(), 800L)
                         releaseC17(c17Visual)
                         c17Visual = null
                         c17Last = null
@@ -421,11 +416,6 @@ object KeyguardSlide {
 
     /** 替某个键"按一下"（先走原厂 DOWN 动画，再走原厂 OnClickListener 输入） */
     private fun tapKey(v: android.view.View) {
-        // 临时诊断：确认解锁退场期间是否还补了输入
-        XBridge.log(
-            "KGS: 输入 " + v.javaClass.simpleName + " locked=" + keyguardLockedNow(v) +
-                " rootY=" + screenYOf(c17Root) + "/" + c17RootY + " a=" + c17Root?.alpha
-        )
         synthTouchC17(v, MotionEvent.ACTION_DOWN)
         runCatching { v.performClick() }
     }

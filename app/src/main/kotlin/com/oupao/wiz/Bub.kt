@@ -154,7 +154,8 @@ object Bub {
         if (oldLp == null) { SLog.i("Bub: attach 跳过 lp=" + tv.layoutParams); hide(); return false }
 
         return runCatching {
-            hideAll()
+            // 重建路径：立即摘旧层，免得和新建的气泡动效叠在一起
+            hideAll(animate = false)
             runCatching { Sug.hideBanner() }
             val w = Win(ctx, wm, tv, oldLp, wins.size)
             if (!w.show(snapshot)) return@runCatching false
@@ -179,8 +180,8 @@ object Bub {
                 Sug.kPkg, Sug.kChat, Sug.kUin, Sug.kType,
                 Sug.kNi?.let { android.content.Intent(it) }, Sug.kPi
             )
-            // 旧建议气泡同一时刻只保留一个；通知气泡不受影响。
-            for (old in wins.toList()) if (old.isSuggestionUi()) old.destroy()
+            // 旧建议气泡同一时刻只保留一个；通知气泡不受影响。（重建路径：立即替换）
+            for (old in wins.toList()) if (old.isSuggestionUi()) old.destroy(animate = false)
             val win = Win(c, w, seed, seedLp, wins.size)
             win.markSuggestion()
             if (!win.show(snapshot)) return false
@@ -279,7 +280,7 @@ object Bub {
         }
         val visualGap = step - circle
         val startTop = firstTop - pad
-        for (old in wins.toList()) if (old.isSuggestionUi()) old.destroy()
+        for (old in wins.toList()) if (old.isSuggestionUi()) old.destroy(animate = false)
         for ((i, url) in items.withIndex()) {
             val pkg = Sug.resolveLinkPkg(url, hintPkg)
             var bmp = Sug.bmp
@@ -369,9 +370,9 @@ object Bub {
         main.postDelayed(doIt, 180L)
     }
 
-    private fun hideAll() {
+    private fun hideAll(animate: Boolean = true) {
         pendingHide = null
-        for (w in wins.toList()) w.destroy()
+        for (w in wins.toList()) w.destroy(animate)
         wins.clear()
     }
 
@@ -693,8 +694,13 @@ object Bub {
             true
         }.onFailure { SLog.e("Bub: 原地更新异常", it) }.getOrDefault(false)
 
-        /** 销毁窗口并注销，避免关闭后仍被当作可用气泡。 */
-        fun destroy() {
+        /**
+         * 销毁窗口并注销，避免关闭后仍被当作可用气泡。
+         *
+         * [animate] = true 时先播一段"向圆心收缩 + 淡出"的关闭动效再摘窗口；
+         * 重建/换内容这种内部替换（hideAll(animate=false)）走立即摘除，避免新旧两层重叠。
+         */
+        fun destroy(animate: Boolean = true) {
             cancelTimers()
             cancelEdgeSnap()
             tuckAnim?.cancel()
@@ -705,9 +711,30 @@ object Bub {
             val w = lp
             v?.cancelTouchForConfiguration()
             view = null
-            if (v != null && w != null) runCatching { wm.removeView(v) }
             lp = null
             wins.remove(this)
+            if (v == null || w == null) return
+            if (animate && v.isAttachedToWindow) {
+                // 关闭期间别再吃点击：窗口先置 NOT_TOUCHABLE，动效只是视觉
+                runCatching {
+                    w.flags = w.flags or 0x10 // FLAG_NOT_TOUCHABLE
+                    wm.updateViewLayout(v, w)
+                }
+                runCatching {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(0.55f).scaleY(0.55f).alpha(0f)
+                        .setDuration(160L)
+                        .withEndAction {
+                            runCatching { wm.removeView(v) }
+                        }
+                        .start()
+                }.onFailure {
+                    runCatching { wm.removeView(v) }
+                }
+            } else {
+                runCatching { wm.removeView(v) }
+            }
         }
 
         // ---------- 动画 / 布局 ----------
