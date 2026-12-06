@@ -183,6 +183,10 @@ object KeyguardSlide {
     private var c17RootY = 0
     private var c17Dismiss = false
 
+    /** isKeyguardLocked 的短缓存（MOVE 频率高，不能每次都走系统） */
+    private var kgAt = 0L
+    private var kgLocked = true
+
     /**
      * 上一次已经**输入过**的 key（C17）。
      *
@@ -253,6 +257,7 @@ object KeyguardSlide {
                 c17Dismiss = false
                 c17Root = keypadRootOf(v)
                 c17RootY = screenYOf(c17Root)
+                kgAt = 0L
                 c17DownRawX = ev.rawX
                 c17DownRawY = ev.rawY
                 c17Last = v
@@ -281,22 +286,22 @@ object KeyguardSlide {
                     eatC17(param)
                     return
                 }
-                // ★ 解锁成功后数字键盘会整体上移消失。这期间键位在屏幕上是移动的，
+                // ★ 解锁成功后数字键盘会整体上移/淡出消失。这期间键位在屏幕上是变化的，
                 //   再按 raw 坐标做命中的话，手指底下会"滑过"一堆数字 → 误触+震动。
-                //   键盘根容器上移超过 touchSlop（或已经不可见/脱离）后，余下手势只吃事件、不再输入。
-                val root = c17Root
-                if (root != null) {
-                    if (!root.isAttachedToWindow || root.visibility != android.view.View.VISIBLE ||
-                        screenYOf(root) < c17RootY - slop
-                    ) {
-                        SLog.i("KGS: 键盘上移消失，停止输入")
-                        c17Dismiss = true
-                        releaseC17(c17Visual)
-                        c17Visual = null
-                        c17Last = null
-                        eatC17(param)
-                        return
-                    }
+                //   只要键盘开始退场（位置/透明度/可见性变化、或系统已不在锁屏），
+                //   余下手势只吃事件、不再输入。
+                if (keypadDismissing(v)) {
+                    XBridge.log(
+                        "KGS: 解锁退场停止输入 rootY=" + screenYOf(c17Root) + "/" + c17RootY +
+                            " vis=" + c17Root?.visibility + " a=" + c17Root?.alpha +
+                            " locked=" + keyguardLockedNow(v)
+                    )
+                    c17Dismiss = true
+                    releaseC17(c17Visual)
+                    c17Visual = null
+                    c17Last = null
+                    eatC17(param)
+                    return
                 }
                 val hit = keyAtScreen(v, ev.rawX, ev.rawY)
                 if (hit == null) {
@@ -416,6 +421,11 @@ object KeyguardSlide {
 
     /** 替某个键"按一下"（先走原厂 DOWN 动画，再走原厂 OnClickListener 输入） */
     private fun tapKey(v: android.view.View) {
+        // 临时诊断：确认解锁退场期间是否还补了输入
+        XBridge.log(
+            "KGS: 输入 " + v.javaClass.simpleName + " locked=" + keyguardLockedNow(v) +
+                " rootY=" + screenYOf(c17Root) + "/" + c17RootY + " a=" + c17Root?.alpha
+        )
         synthTouchC17(v, MotionEvent.ACTION_DOWN)
         runCatching { v.performClick() }
     }
@@ -606,6 +616,33 @@ object KeyguardSlide {
         val l = IntArray(2)
         v.getLocationOnScreen(l)
         return l[1]
+    }
+
+    /**
+     * 解锁退场判定：键盘根容器脱离/不可见/透明度变化/位置变化，或系统已经不在锁屏。
+     * 任一成立就停止本次手势的输入（解锁后键盘正在上移淡出）。
+     */
+    private fun keypadDismissing(v: android.view.View): Boolean {
+        val root = c17Root
+        if (root != null) {
+            if (!root.isAttachedToWindow) return true
+            if (root.visibility != android.view.View.VISIBLE) return true
+            if (root.alpha < 0.99f) return true
+            if (kotlin.math.abs(screenYOf(root) - c17RootY) > 1) return true
+        }
+        return !keyguardLockedNow(v)
+    }
+
+    /** isKeyguardLocked 120ms 缓存（MOVE 一秒几十次，不能每次都问系统） */
+    private fun keyguardLockedNow(v: android.view.View): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - kgAt < 120L) return kgLocked
+        kgAt = now
+        kgLocked = runCatching {
+            (v.context.getSystemService(android.content.Context.KEYGUARD_SERVICE)
+                as android.app.KeyguardManager).isKeyguardLocked
+        }.getOrDefault(true)
+        return kgLocked
     }
 
     /** 在子树里找命中的 key（返回 view + 面积） */
