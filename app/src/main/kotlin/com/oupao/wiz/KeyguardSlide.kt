@@ -171,6 +171,14 @@ object KeyguardSlide {
     private var c17Owned = false
 
     /**
+     * 手势被中途作废（例如滑到被禁用的数字键）。
+     * 作废后 MOVE 全部吃掉、不再输入，等下一次 DOWN 重新接管。
+     * ★ 不能用 `c17Last == null` 当这个判据：空白处取消选中会清 c17Last，
+     *   但手势必须继续有效，才能滑回同一数字再次输入。
+     */
+    private var c17Aborted = false
+
+    /**
      * 上一次已经**输入过**的 key（C17）。
      *
      * ⚠️ 不能在一瞬间滑出中心圈（`hit == null`）时清空它：手指原地长按会有细微 MOVE，
@@ -222,6 +230,7 @@ object KeyguardSlide {
             if (c17Owned) {
                 if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
                     c17Owned = false
+                    c17Aborted = false
                 }
                 eatC17(param)
             }
@@ -233,6 +242,7 @@ object KeyguardSlide {
                 // 上一次手势如果异常中断，先把残留的按压光效收掉，避免两个键同时亮着
                 releaseC17(c17Visual)
                 c17Owned = true
+                c17Aborted = false
                 c17DownRawX = ev.rawX
                 c17DownRawY = ev.rawY
                 c17Last = v
@@ -242,8 +252,8 @@ object KeyguardSlide {
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!c17Owned) return
-                // 一旦中途取消，即使开关/键盘恢复，也要等下一次 DOWN 才重新接管。
-                if (c17Last == null) {
+                // 手势被作废（禁用键等）：吃到抬手，等下一次 DOWN 再接管
+                if (c17Aborted) {
                     eatC17(param)
                     return
                 }
@@ -259,9 +269,11 @@ object KeyguardSlide {
                 }
                 val hit = keyAtScreen(v, ev.rawX, ev.rawY)
                 if (hit == null) {
-                    // 出了中心圈：只要还在键盘的任一键外框内，就保持当前键按压（避免边界抖动/断滑）。
-                    // 只有滑到键盘外的**空白处**才取消选中 —— 这样再滑回同一数字能连续输入。
-                    if (!inAnyKeyBounds(v, ev.rawX, ev.rawY)) {
+                    // 出了中心圈：只要还在键盘整体区域内（含键与键之间），就保持当前键按压，
+                    // 滑动链路不断、不抖。只有滑到键盘外的**屏幕空白处**才取消选中 ——
+                    // 这样再滑回同一数字能连续输入。
+                    if (!inKeypadArea(v, ev.rawX, ev.rawY)) {
+                        SLog.r(TAG, "空白取消 x=" + ev.rawX.toInt() + " y=" + ev.rawY.toInt(), 800L)
                         releaseC17(c17Visual)
                         c17Visual = null
                         c17Last = null
@@ -274,6 +286,7 @@ object KeyguardSlide {
                     releaseC17(c17Visual)
                     c17Visual = null
                     c17Last = null
+                    c17Aborted = true
                     eatC17(param)
                     return
                 }
@@ -302,6 +315,7 @@ object KeyguardSlide {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!c17Owned) return
                 c17Owned = false
+                c17Aborted = false
                 releaseC17(c17Visual)
                 c17Visual = null
                 c17Last = null
@@ -504,37 +518,48 @@ object KeyguardSlide {
     }
 
     /**
-     * 屏幕坐标是否还在**键盘任一键的外框**内（不做中心圈判定）。
-     * 用来区分「键与键之间/外圈」（保持按压，滑动不断链）和「键盘外的空白处」（取消选中）。
+     * 屏幕坐标是否还在整个键盘区域内（所有数字/图标键外框的并集，再外扩一个 touchSlop）。
+     *
+     * 键与键之间的缝隙也算"键盘区域内"：否则滑动经过缝隙就会被当成空白、取消选中，
+     * 手势链路断掉（4712 实测"没法滑动"）。只有滑到键盘外的屏幕空白处才算真正离开。
      */
-    private fun inAnyKeyBounds(from: android.view.View, rx: Float, ry: Float): Boolean {
+    private fun inKeypadArea(from: android.view.View, rx: Float, ry: Float): Boolean {
         var node: android.view.View? = from
+        var top: android.view.ViewGroup? = null
         var level = 0
         while (node != null && level < 6) {
-            if (node is android.view.ViewGroup && anyKeyInBounds(node, rx, ry)) return true
+            if (node is android.view.ViewGroup) top = node
             node = node.parent as? android.view.View
             level++
         }
-        return false
-    }
-
-    private fun anyKeyInBounds(g: android.view.ViewGroup, rx: Float, ry: Float): Boolean {
+        val g = top ?: return false
+        val union = android.graphics.Rect()
+        var any = false
         val loc = IntArray(2)
-        fun rec(vg: android.view.ViewGroup, depth: Int): Boolean {
+        fun rec(vg: android.view.ViewGroup, depth: Int) {
             for (i in 0 until vg.childCount) {
                 val ch = vg.getChildAt(i) ?: continue
                 val name = ch.javaClass.name
                 if (name.endsWith("PasswordDialKeyView") || name.endsWith("PasswordDialIconKeyView")) {
                     ch.getLocationOnScreen(loc)
-                    if (rx >= loc[0] && rx <= loc[0] + ch.width &&
-                        ry >= loc[1] && ry <= loc[1] + ch.height
-                    ) return true
+                    val r = android.graphics.Rect(loc[0], loc[1], loc[0] + ch.width, loc[1] + ch.height)
+                    if (!any) {
+                        union.set(r)
+                        any = true
+                    } else {
+                        union.union(r)
+                    }
                 }
-                if (ch is android.view.ViewGroup && depth < 6 && rec(ch, depth + 1)) return true
+                if (ch is android.view.ViewGroup && depth < 6) rec(ch, depth + 1)
             }
-            return false
         }
-        return rec(g, 0)
+        rec(g, 0)
+        if (!any) return false
+        val pad = runCatching {
+            android.view.ViewConfiguration.get(g.context).scaledTouchSlop
+        }.getOrDefault(24)
+        union.inset(-pad, -pad)
+        return union.contains(rx.toInt(), ry.toInt())
     }
 
     /** 在子树里找命中的 key（返回 view + 面积） */
