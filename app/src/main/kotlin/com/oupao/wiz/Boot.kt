@@ -258,6 +258,8 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
         runCatching { CornerPilfer.start() }
             .onFailure { SLog.e("oupao: CornerPilfer.start 失败", it) }
         one("FlyB") { FlyB.install(loader) }
+        // 4727：小布关闭时长按电源键立刻出关机面板（ROM 把面板绑在 2.5s 超长按上）
+        one("PowerKeyFix") { com.oupao.wiz.PowerKeyFix.install(loader) }
         one("FlySideLaunch") { com.oupao.wiz.FlySideLaunch.install(loader) }
         one("FlyForgetSize") { com.oupao.wiz.FlyForgetSize.install(loader) }
         one("Guard") { com.oupao.wiz.Guard.install(loader) }

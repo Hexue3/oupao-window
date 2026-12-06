@@ -337,6 +337,17 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                     )
                 )
             ),
+            CardSpec(
+                listOf(
+                    RowSpec(
+                        key = "oupao_power_no_xiaobu",
+                        title = "长按电源键关闭小布助手",
+                        summary = "仅在系统「长按电源键唤醒小布」已关闭时生效：长按电源键不再等 2.5 秒，" +
+                            "直接弹出关机面板（也不会再拉起小布服务）；关闭本项则沿用系统行为",
+                        def = 1,
+                    )
+                )
+            ),
         )
     ),
 

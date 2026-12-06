@@ -185,6 +185,8 @@ object Cfg {
     const val K_BUB_DBL_CLOSE = "oupao_bub_dbl_close"
     /** 长按电源键菜单里的「软重启」按钮（默认开） */
     const val K_POWER_SOFT_REBOOT = "oupao_power_soft_reboot"
+    /** 长按电源键不再触发小布，直接出关机面板（默认开） */
+    const val K_POWER_NO_XIAOBU = "oupao_power_no_xiaobu"
     /** 信息气泡的生效应用名单（留空 = 全部应用，与屏蔽悬浮通知同一套语义） */
     const val K_SUG_INFO_APPS = "oupao_sug_info_apps"
     const val K_SUG_MUSIC = "oupao_sug_music"
@@ -1304,6 +1306,11 @@ object Cfg {
     @JvmStatic
     fun powerSoftReboot(): Boolean =
         runCatching { getStrFresh(K_POWER_SOFT_REBOOT, "0").trim() == "1" }.getOrDefault(false)
+
+    /** 长按电源键不触发小布、直接出关机面板（默认开） */
+    @JvmStatic
+    fun powerNoXiaobu(): Boolean =
+        runCatching { getStrFresh(K_POWER_NO_XIAOBU, "1").trim() == "1" }.getOrDefault(true)
 
     /** 该包要不要「屏蔽悬浮通知」= 总开关 && 白名单命中 */
     @JvmStatic
