@@ -1035,26 +1035,31 @@ object ContactBar {
         }
 
         /**
-         * 点联系人：用 PendingIntent 在「当前小窗 task」里打开会话（ActivityOptions.setLaunchTaskId），
-         * PendingIntent 失效（重启后）则退回用通知里存的 intent URI 重建 Intent。
+         * 点联系人：有通知 PendingIntent 就直接发（PI 里带的就是那条通知的会话 Intent）；
+         * PendingIntent 失效（重启后）则退回用通知里存的 intent URI 重建 Intent，
+         * 并用 setLaunchTaskId 把它开回当前小窗 task。
          */
         private fun open(rec: NotifContacts.Rec, t: Any) {
             val c = ctx ?: return
             val tid = Win.taskId(t)
-            val opts = android.app.ActivityOptions.makeBasic()
-            val ok = runCatching {
-                R.setLaunchTaskId?.invoke(opts, tid)
-                true
-            }.getOrDefault(false)
-            if (!ok) {
-                SLog.i("OupaoContacts: setLaunchTaskId 不可用")
-                return
-            }
+            // 4735：PI 启动**不能**带 launchTaskId —— PendingIntent 的 realCallingUid 是微信/QQ，
+            //   ROM 的 SafeActivityOptions.checkPermissions 要求它有 START_TASKS_FROM_RECENTS，
+            //   否则整次启动被丢弃（用户日志：with launchTaskId=4536 / 点头像没反应）。
+            //   通知 PI 里的会话页本来就属于 App 自己的 task（就是当前小窗 task），不去指定也会落在这里。
             val sent = if (rec.pi != null) {
-                FrameworkExt.pendingIntentSendFull(
-                        rec.pi, c, 0, null, null, null, null, opts.toBundle())
+                FrameworkExt.pendingIntentSendFull(rec.pi, c, 0, null, null, null, null, null)
             } else {
-                startPersisted(rec, c, opts)
+                val opts = android.app.ActivityOptions.makeBasic()
+                val ok = runCatching {
+                    R.setLaunchTaskId?.invoke(opts, tid)
+                    R.setLaunchTaskId != null
+                }.getOrDefault(false)
+                if (!ok) {
+                    SLog.i("OupaoContacts: setLaunchTaskId 不可用")
+                    false
+                } else {
+                    startPersisted(rec, c, opts)
+                }
             }
             SLog.r("OupaoContacts", "click tid=" + tid + " sent=" + sent, 500L)
         }

@@ -7,8 +7,14 @@ class Pins {
         @JvmField
         var appMgr = false
 
+        @Volatile
         private var appsC: Array<String>? = null
+
+        @Volatile
         private var appsE = 0L
+
+        /** 后台预热进行中（防止多个线程同时枚举 PackageManager） */
+        private val appsLoading = java.util.concurrent.atomic.AtomicBoolean(false)
 
         @JvmField
         var card: android.widget.LinearLayout? = null
@@ -53,25 +59,62 @@ class Pins {
             }
         }
 
+        /**
+         * 4739：扇形菜单一呼出就在后台预热「全部应用」列表。
+         *
+         * 冷启动（很久没开过面板）时 `AppList.all()` 的 30s 缓存已过期，
+         * 第一次要同步枚举 PackageManager + 过滤隐藏应用，几百毫秒 ——
+         * 正好卡在「更多应用」面板出场那一下（用户："时间久了呼出一次会卡一下、动效丢失"）。
+         * 在用户还在划扇形的时候就先查好，面板打开只剩一次内存命中。
+         */
+        @JvmStatic
+        fun prewarmApps(c: android.content.Context?) {
+            val ctx = c ?: return
+            val now = android.os.SystemClock.uptimeMillis()
+            if (appsC != null && appsE - now >= 0) return
+            if (!appsLoading.compareAndSet(false, true)) return
+            try {
+                Thread({
+                    try {
+                        loadApps(ctx)
+                    } catch (_: Throwable) {
+                    } finally {
+                        appsLoading.set(false)
+                    }
+                }, "Oupao-PanelApps").apply { isDaemon = true }.start()
+            } catch (_: Throwable) {
+                appsLoading.set(false)
+            }
+        }
+
+        private fun loadApps(p10: android.content.Context): Array<String> {
+            // 4382：统一走 AppList（同一条枚举 + 隐藏应用过滤 + 分身），不再自己查 PackageManager
+            val es = com.oupao.wiz.AppList.all(p10)
+            val a = arrayOfNulls<String>(es.size)
+            for (i in es.indices) {
+                val e = es[i]
+                a[i] = e.label + "\u0001" + e.tag()
+            }
+            @Suppress("UNCHECKED_CAST")
+            val out = a as Array<String>
+            appsC = out
+            appsE = android.os.SystemClock.uptimeMillis() + 30000L
+            return out
+        }
+
         @JvmStatic
         fun apps(p10: android.content.Context): Array<String> {
             val cached = appsC
-            if ((cached != null) && (appsE - android.os.SystemClock.uptimeMillis() >= 0)) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (cached != null) {
+                if (appsE - now >= 0) return cached
+                // 4739：过期先用旧列表（面板立刻能开、不卡主线程），后台异步刷新
+                prewarmApps(p10)
                 return cached
             }
             var out = arrayOf<String>()
             try {
-                // 4382：统一走 AppList（同一条枚举 + 隐藏应用过滤 + 分身），不再自己查 PackageManager
-                val es = com.oupao.wiz.AppList.all(p10)
-                val a = arrayOfNulls<String>(es.size)
-                for (i in es.indices) {
-                    val e = es[i]
-                    a[i] = e.label + "\u0001" + e.tag()
-                }
-                @Suppress("UNCHECKED_CAST")
-                out = a as Array<String>
-                appsC = out
-                appsE = android.os.SystemClock.uptimeMillis() + 30000L
+                out = loadApps(p10)
             } catch (t: Throwable) {
                 SLog.e("Pins: apps 失败", t)
             }

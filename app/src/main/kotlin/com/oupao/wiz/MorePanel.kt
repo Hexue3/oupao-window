@@ -687,34 +687,12 @@ object MorePanel {
             }
             rootView = layer
             layer.requestFocus()
-            // 4142：遮罩（暗化+模糊）随面板一起淡入
-            animateScrim(layer, 0f, 1f, 420L)
 
-            // 4137：从对应下角展开——pivot 落在呼出角，缩放+位移一起归位，
-            // 观感是面板从手指呼出的那个角"长"出来，而不是原地干缩放。
-            panel.post(object : Runnable {
-                override fun run() {
-                    try {
-                        val v = panelRef ?: return
-                        v.pivotX = if (panelFromLeft) 0.0f else v.width.toFloat()
-                        v.pivotY = v.height.toFloat()
-                        v.animate()
-                            .alpha(1.0f)
-                            .scaleX(1.0f)
-                            .scaleY(1.0f)
-                            .translationX(0.0f)
-                            .translationY(0.0f)
-                            .setDuration(420)
-                            // 4143：末端轻微过冲再弹回（像扇形菜单触顶回弹）；
-                            //   张力 1.5 ≈ 3% 过冲，克制不浮夸。alpha 过冲会被 clamp 到 1，无副作用。
-                            .setInterpolator(android.view.animation.OvershootInterpolator(1.5f))
-                            .start()
-                    } catch (ignore: Throwable) {
-                    }
-                }
-            })
-            // 先让空面板和出场动画起来，下一帧再构内容：
-            // 避免点「更多」后主线程被上百个格子 + 最近应用扫描卡住，看起来"顿一下才弹出"。
+            // 4738：空面板窗口先挂上（alpha=0 / 0.8 缩放，见上），**下一帧构内容，
+            //   内容构完再起出场动画**。
+            //   原来出场动画和 buildContent 同时跑：冷启动（很久没开过）时 buildContent
+            //   要占住主线程一两百毫秒，等第一帧画出来，420ms 动画的墙钟已经走掉大半
+            //   → 用户看到"卡一下、动效丢失"。现在动画从内容就绪那一刻才开始，一定完整。
             panel.postDelayed(object : Runnable {
                 override fun run() {
                     if (rootView !== layer) return
@@ -724,6 +702,7 @@ object MorePanel {
                     } catch (t: Throwable) {
                         SLog.e("MorePanel: 延迟构建异常", t)
                     }
+                    startEnterAnim(layer)
                 }
             }, 16L)
             SLog.i(
@@ -734,6 +713,32 @@ object MorePanel {
         } catch (t: Throwable) {
             SLog.e("MorePanel: show 异常", t)
             rootView = null
+        }
+    }
+
+    /**
+     * 4738：面板出场动画（内容就绪后才调用）。
+     * 遮罩淡入 + 从呼出角展开（pivot 在下角，缩放/位移归位，420ms 过冲回弹）。
+     */
+    private fun startEnterAnim(layer: android.widget.FrameLayout) {
+        try {
+            if (rootView !== layer) return
+            val v = panelRef ?: return
+            animateScrim(layer, 0f, 1f, 420L)
+            v.pivotX = if (panelFromLeft) 0.0f else v.width.toFloat()
+            v.pivotY = v.height.toFloat()
+            v.animate()
+                .alpha(1.0f)
+                .scaleX(1.0f)
+                .scaleY(1.0f)
+                .translationX(0.0f)
+                .translationY(0.0f)
+                .setDuration(420)
+                // 4143：末端轻微过冲再弹回（像扇形菜单触顶回弹）；
+                //   张力 1.5 ≈ 3% 过冲，克制不浮夸。alpha 过冲会被 clamp 到 1，无副作用。
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.5f))
+                .start()
+        } catch (ignore: Throwable) {
         }
     }
 

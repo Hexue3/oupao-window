@@ -1117,9 +1117,12 @@ class FlyFanH private constructor() {
                     setTouchable(false)
                     return
                 }
+                // 4739：菜单确实要呼出了 → 后台预热「更多应用」的全部应用列表。
+                //   冷启动时 buildContent 里才第一次枚举 PackageManager 会卡几百毫秒，
+                //   正好落在面板出场那一下（用户："时间久了呼出一次会卡一下、动效丢失"）。
+                runCatching { com.oupao.wiz.Pins.prewarmApps(com.oupao.wiz.Cfg.sysContext() ?: c) }
                 // 3418：上一扇还在退场 → 立刻摘掉，别让两扇叠在一起
-                if (aClosing != null) {
-                    removeClosing()
+                if (aClosing != null) {                    removeClosing()
                 }
                 subFan = false
                 subHover = false
@@ -1635,8 +1638,19 @@ class FlyFanH private constructor() {
                     return@Runnable
                 }
                 com.oupao.wiz.SLog.i("FlyFanH: 点击启动 " + pkg)
-                launch(v, pkg)
-                hide()
+                // 4737：选中「更多应用」时**先收菜单、再弹面板**。
+                //   原来是 launch()（同步建窗+加窗）之后才 hide()，用户看到的是
+                //   "菜单一直停在原地 → 面板出来 → 菜单才收"，把面板首帧前的那一下放大成卡顿。
+                //   现在立刻 hide(true) 开始 150ms 收回动画，面板延后 32ms（两帧）再弹，
+                //   收回动效先把这段等待盖住。其它图标保持原顺序（先启动，收起只做退场）。
+                val isMore = pkg == "@more" || pkg.startsWith("@more#")
+                if (isMore) {
+                    hide(true)
+                    AH.postDelayed(Runnable { launch(v, pkg) }, 32L)
+                } else {
+                    launch(v, pkg)
+                    hide()
+                }
             } catch (_: Throwable) {
             }
         }
@@ -1872,6 +1886,14 @@ class FlyFanH private constructor() {
                             return
                         }
                         v.sel = sel
+                        // 4737：松手选中「更多应用」时也**先收菜单、再弹面板**（与 TAP_GO 同一口径）。
+                        //   原来 launch()（同步建窗）之后才 hide()，用户看到的是
+                        //   "菜单停在原地 → 面板出来 → 菜单才收"。这里立刻收，面板延后两帧。
+                        if (entry == "@more" || entry.startsWith("@more#")) {
+                            hide()
+                            AH.postDelayed(Runnable { launch(v, entry) }, 32L)
+                            return
+                        }
                         launch(v, entry)
                     }
                 }

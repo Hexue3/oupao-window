@@ -72,6 +72,13 @@ object PowerKeyFix {
 
     private fun showNow(base: Any?) {
         if (base == null) return
+        // 4741：把长按电源键原本那一下**触感反馈**补回来。
+        //   关掉小布后，原来的振动是 com.heytap.speechassist 自己发的
+        //   （VibrationThread: OplusPrebakedSegment{mEffectId=1, mWaveformId=2, mDuration=45,
+        //    mEffectStrength=2400, mDefaultUsage=TOUCH}）；我们吞掉 speech 后这声振动就没了。
+        //   实测 `VibratorManagerService.performHapticFeedback(constant=LONG_PRESS=0)` 产生的是
+        //   完全相同的那一段（和 `cmd vibrator_manager feedback 0` 一致），所以直接调它。
+        hapticLongPress()
         selfCall = true
         try {
             Rt.callNoArg(base, "showGlobalActions")
@@ -79,6 +86,39 @@ object PowerKeyFix {
             selfCall = false
         }
         injectedAt = SystemClock.uptimeMillis()
+    }
+
+    /** 长按电源键的触感反馈（等价于原小布那一下 LONG_PRESS 振动） */
+    private fun hapticLongPress() {
+        runCatching {
+            val binder = Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String::class.java)
+                .invoke(null, "vibrator_manager") as? android.os.IBinder ?: return@runCatching
+            val svc = Class.forName("android.os.IVibratorManagerService\$Stub")
+                .getMethod("asInterface", android.os.IBinder::class.java)
+                .invoke(null, binder) ?: return@runCatching
+            // performHapticFeedback(uid, deviceId, opPkg, constant, usage, reason, flags, privFlags)
+            val m = svc.javaClass.getMethod(
+                "performHapticFeedback",
+                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java,
+                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java,
+                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType
+            )
+            val usageTouch = runCatching {
+                Class.forName("android.os.VibrationAttributes").getField("USAGE_TOUCH").getInt(null)
+            }.getOrDefault(0)
+            m.invoke(
+                svc,
+                android.os.Process.myUid(),
+                0,
+                "android",
+                android.view.HapticFeedbackConstants.LONG_PRESS,
+                usageTouch,
+                "oupao_power_longpress",
+                0, 0
+            )
+            SLog.i("PowerKeyFix: haptic LONG_PRESS")
+        }.onFailure { SLog.i("PowerKeyFix: haptic 失败 " + it.javaClass.simpleName) }
     }
 
     /** 屏幕亮着 + 开关打开 + 系统已关闭「长按电源键唤醒小布」才接管 */

@@ -746,7 +746,11 @@ object CrossZoom {
         "com.google.android.packageinstaller",
         "com.android.intentresolver",    // 新版系统的 Chooser/Resolver 独立包
         "com.oplus.multiapp",            // ColorOS 主应用/分身选择
-        "com.coloros.multiapp"
+        "com.coloros.multiapp",
+        // Aicy 识屏桥接：识屏面板/图片预览/分词页由 system_server 拉起，必须全屏；
+        // 被缩放成小窗后无法正常识别和选词（用户 2026-12-13 报）。
+        "com.meizu.picker",
+        "com.oupao.aicycompat"
     )
 
     // ============ 2460：通用排除（治「不该小窗的也被小窗」）============
