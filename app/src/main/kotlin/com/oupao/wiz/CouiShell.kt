@@ -211,9 +211,15 @@ object CouiShell {
             setContent { CouiApp(activity) }
         }
 
+    /**
+     * 进入日志页时 attach；**不在这里 detach**。
+     * 进入界面时 CouiApp 的 LaunchedEffect(Unit) 已经 attach() + runDiagnostic() 跑过一次诊断，
+     * 若 onResume / show() 在非日志页 detach，会把 DIAG 广播接收器注销 → 诊断回包丢失
+     * （首次安装弹通知权限框回来时必现）。注销统一走 MainActivity.onDestroy → logCenter.detach()。
+     */
     @JvmStatic fun onLogVisibility(visible: Boolean, center: LogCenter?) {
         if (center == null) return
-        if (visible) center.attach() else center.detach()
+        if (visible) center.attach()
     }
 
     @JvmStatic fun selectTab(tab: Int) {

@@ -173,7 +173,7 @@ object Tools {
         "screen_shot" == p1 || "screen_shot_area" == p1 ||
                 "screen_record" == p1 || "screen_record_area" == p1 ||
                 "breeno_screen_identify" == p1 || "global_translation" == p1 ||
-                "translation" == p1
+                "translation" == p1 || "aicy_screen_identify" == p1
 
     @JvmStatic
     fun fire(p4: Context?, p5: String?): Boolean {
@@ -276,6 +276,8 @@ object Tools {
             FlyH.go(Pay.intentFor(p5)!!, "com.eg.android.AlipayGphone")
             return true
         }
+        // 4.0-4745：Aicy 识屏（Aicy Bridge 的 RelayActivity → CaptureService → 原版识屏面板）
+        if ("aicy_screen_identify" == p5) return aicyScreen(p4)
         if (runViaSidebar(p4, p5)) return true
         if ("transfer_dock" == p5) return dock(p4)
         if ("screen_shot" != p5) {
@@ -323,6 +325,22 @@ object Tools {
     }
 
     // ===== 4.0-4300：系统「动态按键」里保留的工具（公开 API 实现） =====
+
+    /** 4.0-4745：请 Aicy Bridge 对当前屏幕做一次识屏。菜单先收，CaptureService 等 500ms 再抓。 */
+    private fun aicyScreen(c: Context): Boolean {
+        return try {
+            val it = Intent()
+                .setClassName("com.oupao.aicycompat", "com.oupao.aicycompat.RelayActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("relay_target", "com.oupao.aicycompat.CAPTURE")
+            c.startActivity(it)
+            SLog.i("Tools: 已请求 Aicy 识屏")
+            true
+        } catch (t: Throwable) {
+            SLog.e("Tools: Aicy 识屏请求失败", t)
+            false
+        }
+    }
 
     /** 手电筒：开 ↔ 关 */
     private fun toolTorch(c: Context): Boolean {
@@ -442,7 +460,9 @@ object Tools {
         // 4.0-4300：手电筒 / 计时器 / 上一首 / 下一首
         "\ud83d\udd26", "\u23f1", "\u23ee", "\u23ed",
         // 4.0-4726：支付宝乘车码
-        "\ud83c\udfab"
+        "\ud83c\udfab",
+        // 4.0-4745：Aicy 识屏
+        "\ud83d\udd0e"
     )
 
     /** 工具 tag 在 tags() 里的下标，找不到返回 -1 */
@@ -515,7 +535,9 @@ object Tools {
         // 4.0-4300：手电筒 / 计时器 / 上一首 / 下一首
         "\u624b\u7535\u7b52", "\u8ba1\u65f6\u5668", "\u4e0a\u4e00\u9996", "\u4e0b\u4e00\u9996",
         // 4.0-4726：支付宝乘车码
-        "\u652f\u4ed8\u5b9d\u4e58\u8f66\u7801"
+        "\u652f\u4ed8\u5b9d\u4e58\u8f66\u7801",
+        // 4.0-4745：Aicy 识屏（Aicy Bridge 模块，抓屏后交给原版识屏面板）
+        "Aicy \u8bc6\u5c4f"
     )
 
     /** 聚合支付工具图标 */
@@ -747,7 +769,9 @@ object Tools {
         // 4.0-4300：只保留 手电筒 / 计时器 / 上一首 / 下一首
         "tool#flashlight", "tool#timer", "tool#media_prev", "tool#media_next",
         // 4.0-4726：支付宝乘车码
-        "tool#alipay_ridecode"
+        "tool#alipay_ridecode",
+        // 4.0-4745：Aicy 识屏
+        "tool#aicy_screen_identify"
     )
 
     /** 「翻译」 */

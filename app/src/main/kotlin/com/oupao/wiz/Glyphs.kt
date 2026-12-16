@@ -150,6 +150,26 @@ object Glyphs {
         p.lineTo(r.left + 17.0f * k, r.top + 14.8f * k)
     }
 
+    /** 4.0-4745 Aicy 识屏：四角取景框 + 中间两条文字线 */
+    fun aicyScreenIdentify(c: Int = color()): Drawable = Painter(c, stroke = true) { r, k, p ->
+        p.moveTo(r.left + 3.8f * k, r.top + 8.2f * k)
+        p.lineTo(r.left + 3.8f * k, r.top + 3.8f * k)
+        p.lineTo(r.left + 8.2f * k, r.top + 3.8f * k)
+        p.moveTo(r.left + 15.8f * k, r.top + 3.8f * k)
+        p.lineTo(r.left + 20.2f * k, r.top + 3.8f * k)
+        p.lineTo(r.left + 20.2f * k, r.top + 8.2f * k)
+        p.moveTo(r.left + 3.8f * k, r.top + 15.8f * k)
+        p.lineTo(r.left + 3.8f * k, r.top + 20.2f * k)
+        p.lineTo(r.left + 8.2f * k, r.top + 20.2f * k)
+        p.moveTo(r.left + 15.8f * k, r.top + 20.2f * k)
+        p.lineTo(r.left + 20.2f * k, r.top + 20.2f * k)
+        p.lineTo(r.left + 20.2f * k, r.top + 15.8f * k)
+        p.moveTo(r.left + 8.0f * k, r.top + 9.4f * k)
+        p.lineTo(r.left + 16.0f * k, r.top + 9.4f * k)
+        p.moveTo(r.left + 8.0f * k, r.top + 13.8f * k)
+        p.lineTo(r.left + 13.6f * k, r.top + 13.8f * k)
+    }
+
     /** 工具 tag → 自绘图标 */
     fun tool(tag: String, c: Int = color()): Drawable? = when (tag) {
         "flashlight" -> flashlight(c)
@@ -157,8 +177,12 @@ object Glyphs {
         "media_prev" -> mediaPrev(c)
         "media_next" -> mediaNext(c)
         "alipay_ridecode" -> ridecode(c)
+        "aicy_screen_identify" -> aicyScreenIdentify(c)
         else -> null
     }
+
+    /** 标记：Glyphs 自绘图标（24 网格整幅画，circleFitIcon 不量包围盒、不放大裁圆） */
+    interface SelfDrawn
 
     /** 通用图标画笔：stroke = 线性描边；fill = 实心 + 圆角（FILL_AND_STROKE） */
     private class Painter(
@@ -166,7 +190,7 @@ object Glyphs {
         private val stroke: Boolean = false,
         private val fill: Boolean = false,
         private val build: (Rect, Float, Path) -> Unit
-    ) : Drawable() {
+    ) : Drawable(), SelfDrawn {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = tint
             style = when {

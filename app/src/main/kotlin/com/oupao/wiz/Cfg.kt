@@ -1686,6 +1686,7 @@ object Cfg {
      */
     @JvmStatic
     fun gsetC(context: Context?, key: String, value: String): Boolean {
+        if (UninstallClean.dead) return false
         if (context == null) return false
         return runCatching {
             Settings.Global.putString(context.contentResolver, SETTINGS_PREFIX + key, value)
@@ -2091,6 +2092,7 @@ object Cfg {
     }
 
     private fun writeOne(path: String, value: Boolean) {
+        if (UninstallClean.dead) return
         runCatching {
             val f = File(path)
             f.parentFile?.let {
@@ -2108,6 +2110,7 @@ object Cfg {
     /** 供 Boot 在系统侧写入主开关值，打通 App 侧 → 系统侧配置通道 */
     @JvmStatic
     fun writeStr(path: String, value: String) {
+        if (UninstallClean.dead) return
         runCatching {
             val f = File(path)
             f.parentFile?.let {

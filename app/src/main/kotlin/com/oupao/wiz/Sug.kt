@@ -965,6 +965,16 @@ class Sug {
                 if ((d == null) || (size <= 0)) {
                     return null
                 }
+                // 4753：Glyphs 自绘图标（24 网格细线，四角取景框顶到角）整幅画进 size；
+                //   量包围盒放大到 1.08×size 再圆裁会把四角切掉（4752 修好 opaque 后暴露）。
+                if (d is Glyphs.SelfDrawn) {
+                    val out0 = android.graphics.Bitmap.createBitmap(
+                        size, size, android.graphics.Bitmap.Config.ARGB_8888)
+                    val cv0 = android.graphics.Canvas(out0)
+                    d.setBounds(0, 0, size, size)
+                    d.draw(cv0)
+                    return out0
+                }
                 val raw = android.graphics.Bitmap.createBitmap(size, size,
                         android.graphics.Bitmap.Config.ARGB_8888)
                 val c0 = android.graphics.Canvas(raw)
@@ -3619,6 +3629,10 @@ class Sug {
                 if (p8 != null) {
                     val v1 = p8.getWidth()
                     val v2 = p8.getHeight()
+                    // 4752：采样步长随尺寸走（以前固定 32px）。128px 的细线自绘图标（Glyphs）
+                    //   按 32px 采样一个点都碰不到 → circleFitIcon 判「全透明」返回 null →
+                    //   扇形菜单回退画成「?」（更多应用面板直接 draw drawable 所以没事）。
+                    val step = Math.max(1, v1 / 64)
                     var v3 = 0
                     while (v3 < v2) {
                         var v4 = 0
@@ -3626,9 +3640,9 @@ class Sug {
                             if ((p8.getPixel(v4, v3) ushr 24) > 8) {
                                 v0++
                             }
-                            v4 += 32
+                            v4 += step
                         }
-                        v3 += 32
+                        v3 += step
                     }
                 }
             } catch (__e_v1: Throwable) {

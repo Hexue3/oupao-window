@@ -679,6 +679,7 @@ object NotifContacts {
     }
 
     private fun saveNow() {
+        if (UninstallClean.dead) return
         try {
             val dir = File(DIR)
             if (!dir.exists() && !dir.mkdirs()) return

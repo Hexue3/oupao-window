@@ -19,6 +19,13 @@ class Rx : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         runCatching {
+            // 卸载清理：模块 App 被卸载 → 把 /data/system/oupao_cfg、oupao_* 设置键、persist.oupao.* 一起清掉
+            if (intent.action == android.content.Intent.ACTION_PACKAGE_REMOVED) {
+                if (!intent.getBooleanExtra(android.content.Intent.EXTRA_REPLACING, false)) {
+                    UninstallClean.onPackageRemoved(context, intent.data?.schemeSpecificPart)
+                }
+                return@runCatching
+            }
             if (Cfg.ctx == null) {
                 Cfg.ctx = context.applicationContext ?: context
             }
@@ -29,7 +36,8 @@ class Rx : BroadcastReceiver() {
             // 2829：把装钩子时因为拿不到 Context 而没写出去的能力位补写一遍
             runCatching { Caps.flushPending(context) }
             if (intent.action == SoftReboot.ACTION) {
-                if (android.os.Process.myUid() == 1000) SoftReboot.runFromSystem()
+                // 由 App 的 WarmK（清单接收器）执行 su → ksud soft-reboot；这里直接 return，
+                // 免得掉进 Ev.dispatch 被当成 CFG 广播处理
                 return@runCatching
             }
             Ev.dispatch(intent.action, intent)

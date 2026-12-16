@@ -750,7 +750,10 @@ object CrossZoom {
         // Aicy 识屏桥接：识屏面板/图片预览/分词页由 system_server 拉起，必须全屏；
         // 被缩放成小窗后无法正常识别和选词（用户 2026-12-13 报）。
         "com.meizu.picker",
-        "com.oupao.aicycompat"
+        "com.oupao.aicycompat",
+        // 新版 AI 助手（内嵌识屏/分词/图片预览/视频页）：整个应用都保持全屏；
+        // 2026-12-14 实测 AiBar 面板的 PendingIntent 被注入成 scenario=1 浮窗。
+        "com.meizu.voiceassistant"
     )
 
     // ============ 2460：通用排除（治「不该小窗的也被小窗」）============

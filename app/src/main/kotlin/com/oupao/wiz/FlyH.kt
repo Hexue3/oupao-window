@@ -393,6 +393,7 @@ class FlyH {
                                 }
                             }
                             val v13_1 = v4_1.toString()
+                            if (UninstallClean.dead) return
                             Cfg.saveStr("clones", v13_1)
                             try {
                                 java.io.File("/data/system/oupao_cfg").mkdirs()

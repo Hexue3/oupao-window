@@ -63,6 +63,28 @@ class HookNoSplash(private val entry: String = "?") : XMH() {
                     }
                 }
             }.onFailure { SLog.e("NSplash: 安装失败", it) }
+            // 4754（C17）：Android 17 新加了一层 StartingSurfaceController ——
+            //   ActivityRecord 的 hook 跳过后，启动画面还是从这条（Oplus 改过的）路径出来
+            //   （日志：QuickStartUtils_OplusStartingSurfaceControllerBase: resolveStartingSurfaceLaunchType）。
+            //   同开关下把它的入口也 returnEarly 掉。
+            runCatching {
+                val c = Rt.cls(cl, "com.android.server.wm.StartingSurfaceController") ?: return@runCatching
+                val names = setOf(
+                    "showStartingWindow",
+                    "addDeferringRecord",
+                    "showStartingWindowFromDeferringActivities"
+                )
+                for (m in c.declaredMethods) {
+                    if (m.name !in names) continue
+                    if (XBridge.hookMethod(m, HookNoSplash("SSC." + m.name)) != null) {
+                        n++
+                        SLog.i(
+                            "NSplash: 已挂 StartingSurfaceController." + m.name + "(" +
+                                m.parameterTypes.joinToString(",") { it.simpleName } + ")"
+                        )
+                    }
+                }
+            }.onFailure { SLog.e("NSplash: StartingSurfaceController 安装失败", it) }
             if (n == 0) SLog.i("NSplash: 未找到启动窗入口，移除遮罩不可用")
             // 开机自检：把「开关值 / 总开关」都打出来，便于确认到底是哪一层没开
             runCatching {

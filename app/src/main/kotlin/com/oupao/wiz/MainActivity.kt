@@ -2759,7 +2759,11 @@ class MainActivity : androidx.activity.ComponentActivity() {
         }
         com.oupao.wiz.MainActivity.diagRx = false
         if (com.oupao.wiz.MainActivity.inst === this) {
-            com.oupao.wiz.CouiShell.onLogVisibility(false, logCenter)
+            // 诊断接收器 / 日志监听只在 Activity 销毁时注销（onLogVisibility 只 attach 不 detach）
+            try {
+                logCenter?.detach()
+            } catch (ignore: Throwable) {
+            }
             com.oupao.wiz.MainActivity.inst = null
         }
         super.onDestroy()

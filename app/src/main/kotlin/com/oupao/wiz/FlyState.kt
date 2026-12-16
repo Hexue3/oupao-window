@@ -59,6 +59,8 @@ object FlyState {
     /** 只有 system_server 写成功 */
     @JvmStatic
     fun put(name: String, value: String): Boolean {
+        // 已卸载：不再写 sys.oupao.* 属性（否则卸载清理删完，sync 循环下一秒又写回来）
+        if (UninstallClean.dead) return false
         try {
             var m = set
             if (m == null) {

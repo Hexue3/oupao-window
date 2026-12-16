@@ -82,6 +82,12 @@ class RxInit private constructor() : Runnable, ThreadFactory {
                 }
                 Rx.ok = true
                 stop()
+                // 卸载清理：包卸载广播必须带 data scheme=package，不能和上面 Ev 的 filter 混用，单独注册
+                runCatching {
+                    val f2 = IntentFilter(android.content.Intent.ACTION_PACKAGE_REMOVED)
+                    f2.addDataScheme("package")
+                    p9.registerReceiver(Rx(), f2, 2)
+                }
                 Diag.put("RxError", "")
                 status("registered-" + v9_1)
                 SLog.i("Rx: 接收器已注册(" + v9_1 + "参)，重试次数=" + retries)

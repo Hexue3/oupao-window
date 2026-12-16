@@ -80,6 +80,7 @@ class Diag {
         // chmod 的 420 是十进制写法，等于八进制 0644。
         @JvmStatic
         fun flush() {
+            if (UninstallClean.dead) return
             val v2_1: StringBuilder
             val v3: Iterator<*>
             try {

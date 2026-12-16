@@ -144,6 +144,7 @@ object SLog {
 
     private fun w(tag: String, msg: String) {
         if (level() == 0) return
+        if (UninstallClean.dead) return
 
         val now = SystemClock.uptimeMillis()
         // 去重：同 tag + 同 msg 且 1s 内

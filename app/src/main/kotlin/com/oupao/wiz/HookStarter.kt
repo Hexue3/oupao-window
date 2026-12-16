@@ -733,6 +733,8 @@ class HookStarter : XMH() {
             "com.android.permissioncontroller",
             "com.google.android.permissioncontroller",
             "android",
+            // 新版 AI 助手内嵌 Aicy 识屏：面板/分词/图片/视频都保持全屏，不要注入 zoom。
+            "com.meizu.voiceassistant",
         )
 
         @Volatile
