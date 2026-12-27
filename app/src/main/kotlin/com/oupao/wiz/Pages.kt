@@ -224,6 +224,20 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                         min = 10, max = 20, unit = " dp", sliderDefault = 14,
                         summary = "状态栏歌词的字号，范围 10~20 dp",
                     ),
+                    RowSpec(
+                        key = "oupao_status_lyrics_fade",
+                        title = "边缘淡出宽度",
+                        kind = RowKind.SLIDER,
+                        min = 0, max = 12, unit = " dp", sliderDefault = 3,
+                        summary = "滚动时左右两侧同步淡出，设为 0 可关闭",
+                    ),
+                    RowSpec(
+                        key = "oupao_status_lyrics_weight",
+                        title = "歌词字重",
+                        kind = RowKind.SLIDER,
+                        min = 100, max = 900, sliderDefault = 500,
+                        summary = "调整整行歌词的粗细，实际效果取决于系统字体",
+                    ),
                 )
             ),
             CardSpec(

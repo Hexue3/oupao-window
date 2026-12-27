@@ -88,7 +88,12 @@ object SideDock {
         runCatching {
             val cl = clRef
             val iu = Class.forName("com.oplus.smartsidebar.utils.InputUtils", false, cl)
-            val mm = iu.getDeclaredMethod("m")
+            // 4785：这版 ROM 的重新注册入口是无参的 InputUtils.n()（内部 registerRegionInputEvent，
+            //   name="sidebar", id=0x10000001, RectF(InputUtils.b)）。旧代码找的 m() 在 17.11.4
+            //   只有 m(String)（写 sidebar_scene_region），没有无参 m → 一直 NoSuchMethodException，
+            //   关开关后手势区永远回不来。旧 ROM 若还有无参 m 则回退。
+            val mm = runCatching { iu.getDeclaredMethod("n") }.getOrNull()
+                ?: iu.getDeclaredMethod("m")
             mm.isAccessible = true
             mm.invoke(null)
             SLog.i("SideDock: 已重新注册侧边栏手势区（可滑动呼出）")
@@ -576,97 +581,20 @@ object SideDock {
         return null
     }
 
-    /** 真正呼出中转站面板 */
+    /** 真正呼出中转站面板 —— 4760：自建窗口 + 原生 TransferDockPanel（照 Hoerire/Free 架构） */
     @JvmStatic
     fun fire(from: String) {
-        val v = panel
-        val m = show
-        if (v == null || m == null) {
-            SLog.i("SideDock: 面板实例/方法缺失 from=" + from + " panel=" + (v != null) + " m=" + (m != null))
+        val view = panel as? android.view.View
+        if (view == null) {
+            SLog.i("SideDock: 面板实例缺失 from=" + from)
             return
         }
-        val h = Handler(Looper.getMainLooper())
-        // 3218：**先直接调 ROM 自己的 toShowTransferPanelOrDialog(true)** ——
-        //   实测系统行为：原生面板的"悬浮卡片"布局是由面板自己算的，
-        //   我们额外再调一次 showOrDismissPanelByScale 反而把它铺成"贴边整高"。
-        //   原生调用 700ms 内没把面板显示出来（isShown=false），才退回老的"展开+切页"。
-        h.post {
-            selfShow = true
-            runCatching { m.invoke(v, true) }
-                .onFailure { SLog.e("SideDock: 原生呼出失败", it) }
-            selfShow = false
-            SLog.i("SideDock: 已原生呼出中转站 from=" + from)
-            // 3219 试过给面板视图补 alpha/translationX 入场动效：实测会让面板**立刻收起**
-            //   （ROM 的状态机被这个属性变化干扰），所以不做。原生调用本身是"直接出现"。
-        }
-        // 3221：**失败自动重试一次原生调用**（侧边栏进程刚起来时第一次常不生效），
-        //   两次都失败才退回老路。
-        h.postDelayed({
-            if (panelShown(v)) {
-                SLog.i("SideDock: 原生呼出成功（保持原生布局）")
-                return@postDelayed
+        Handler(Looper.getMainLooper()).post {
+            if (TransferDockWindow.show(view.context, view)) {
+                SLog.i("SideDock: 自建窗口已呼出中转站 from=" + from)
+            } else {
+                SLog.i("SideDock: 自建窗口呼出失败 from=" + from)
             }
-            SLog.i("SideDock: 首次原生呼出未生效 → 重试一次")
-            selfShow = true
-            runCatching { m.invoke(v, true) }
-                .onFailure { SLog.e("SideDock: 重试原生呼出失败", it) }
-            selfShow = false
-            h.postDelayed({
-                if (panelShown(v)) {
-                    SLog.i("SideDock: 重试成功（保持原生布局）")
-                    return@postDelayed
-                }
-                SLog.i("SideDock: 重试仍未生效 → 退回展开+切页")
-                legacyFire(v, m, h, from)
-            }, 700L)
-        }, 700L)
-    }
-
-    private fun panelShown(v: Any?): Boolean =
-        runCatching { (v as? android.view.View)?.isShown() == true }.getOrDefault(false)
-
-    /** 老的打开方式：先 showOrDismissPanelByScale 展开，再切到中转站页 */
-    private fun legacyFire(v: Any, m: java.lang.reflect.Method, h: Handler, from: String) {
-        // 3212：展开完成后再切页（以前固定 400ms，太快 → 面板背板还没铺好，
-        //   出现"侧边栏第一页和中转站页重叠"）。优先用 showOrDismissPanelByScale
-        //   的完成回调；拿不到回调就退回更长的延时。
-        var cb: Any? = null
-        runCatching {
-            val iface = Class.forName("ld.a", false, clRef)
-            cb = java.lang.reflect.Proxy.newProxyInstance(
-                iface.classLoader, arrayOf(iface),
-                java.lang.reflect.InvocationHandler { _, method, _ ->
-                    if (method.name == "invoke") {
-                        // 3215：展开回调可能早于"背板铺满"，再等 200ms 切页
-                        h.postDelayed({ runCatching { m.invoke(v, true) } }, 200L)
-                    }
-                    null
-                }
-            )
-        }.onFailure { SLog.i("SideDock: 拿不到展开回调接口，改用延时 (" + it + ")") }
-
-        val pm = main
-        val sp = showPanel
-        if (pm != null && sp != null) {
-            h.post {
-                selfShow = true
-                runCatching {
-                    // showOrDismissPanelByScale$default(view, show=true, scale=1.0, anim=true,
-                    //                                  delay=0, cb, mask=0, null)
-                    // 3213：scale 由 null 改成 1.0f —— null 时面板按"半展开"状态铺，
-                    //   背板（面板背景）不会完整绘制，视觉上就是卡片浮在桌面上。
-                    sp.invoke(null, pm, true, null, true, 0L, cb, 0, null)
-                }.onFailure { SLog.e("SideDock: 展开面板失败", it) }
-                selfShow = false
-                SLog.i("SideDock: 已请求展开面板 from=" + from + " cb=" + (cb != null))
-            }
-        }
-        if (cb == null) {
-            h.postDelayed({
-                runCatching { m.invoke(v, true) }
-                    .onFailure { SLog.e("SideDock: 调用 toShowTransferPanelOrDialog 失败", it) }
-                SLog.i("SideDock: 已调用 toShowTransferPanelOrDialog(true) from=" + from)
-            }, 700L)
         }
     }
 

@@ -210,6 +210,8 @@ object Caps {
         // 状态栏音乐歌词（SystemUI 的通知 ticker 旁听 + 状态栏宿主 hook）
         "oupao_status_lyrics" to "lyrics",
         "oupao_status_lyrics_size" to "lyrics",
+        "oupao_status_lyrics_fade" to "lyrics",
+        "oupao_status_lyrics_weight" to "lyrics",
         // 通知收纳
         "oupao_notif_box" to "notifbox",
         "oupao_notif_box_auto" to "notifbox",

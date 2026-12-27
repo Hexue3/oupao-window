@@ -38,7 +38,7 @@ object NotifContacts {
     @JvmField
     val PKGS = arrayOf("com.tencent.mm", "com.tencent.mobileqq", "com.tencent.tim")
 
-    const val MAX_PER_PKG = 5
+    // 4786：不限数量（删掉 MAX_PER_PKG=5 的 trimLocked 裁剪；只按 TTL 7 天清理）
     const val TTL_MS = 7L * 24L * 60L * 60L * 1000L
     const val AVATAR_DP = 52
     const val DIR = "/data/system/oupao_contacts"
@@ -117,21 +117,29 @@ object NotifContacts {
                             continue
                         }
                         if (now - at > TTL_MS) continue
-                        if (p.size >= 6 && p[5].isNotEmpty()) {
+                        var chat = p[2]
+                        var iu = if (p.size >= 6 && p[5].isNotEmpty()) p[5] else null
+                        if (iu != null) {
                             try {
-                                val di = Intent.parseUri(p[5], Intent.URI_INTENT_SCHEME)
+                                val di = Intent.parseUri(iu, Intent.URI_INTENT_SCHEME)
                                 if (isLauncherOnlyIntent(di)) continue
                                 if (isMiniProgramPush(di)) continue
+                                // 4786：旧记录里的 QQ ACTION_MSG_PUSH 群通知不能 startActivity，
+                                //   用 uin/uintype 还原成 "uin:key_chat_type" 并换成标准聊天页 URI。
+                                val pc = chatFromPush(p[1], di)
+                                if (pc != null) {
+                                    chat = pc
+                                    iu = defaultIntentUri(p[1], chat)
+                                }
                             } catch (ignore: Throwable) {
                             }
                         }
-                        if (isNonChatUri(p[2])) continue
-                        val rec = Rec(user, p[1], p[2], p[3], null, at)
-                        rec.intentUri = if (p.size >= 6 && p[5].isNotEmpty())
-                            p[5] else defaultIntentUri(p[1], p[2])
-                        rec.avatar = loadAvatarFile(user, p[1], p[2])
+                        if (isNonChatUri(chat)) continue
+                        val rec = Rec(user, p[1], chat, p[3], null, at)
+                        rec.intentUri = iu ?: defaultIntentUri(p[1], chat)
+                        rec.avatar = loadAvatarFile(user, p[1], p[2]) ?: loadAvatarFile(user, p[1], chat)
                         rec.placeholder = rec.avatar == null
-                        RECS[keyOf(user, p[1], p[2])] = rec
+                        RECS[keyOf(user, p[1], chat)] = rec
                     }
                 }
             } catch (t: Throwable) {
@@ -181,7 +189,9 @@ object NotifContacts {
                 SLog.r("OupaoContacts", "跳过小程序/网页通知 " + name, 2000L)
                 return
             }
-            var iu = uriOf(`in`)
+            // 4786：QQ ACTION_MSG_PUSH 的原始 URI 不是 Activity Intent（startActivity →
+            //   ActivityNotFoundException），改用 uin/uintype 生成的标准聊天页 URI。
+            var iu = if (`in`?.action == "com.tencent.mobileqq.ACTION_MSG_PUSH") null else uriOf(`in`)
             if (iu == null) iu = defaultIntentUri(pkg, chat)
             var key = keyOf(user, pkg, chat)
             val now = System.currentTimeMillis()
@@ -214,7 +224,6 @@ object NotifContacts {
                 cur.intentUri = iu
                 RECS[key] = cur
                 r = cur
-                trimLocked(pkg, user)
             }
             postSave()
             if (!needAvatar) {
@@ -354,23 +363,6 @@ object NotifContacts {
         }
     }
 
-    private fun trimLocked(pkg: String, user: Int) {
-        var n = 0
-        for (r in RECS.values) {
-            if (r.user == user && r.pkg == pkg) n++
-        }
-        if (n <= MAX_PER_PKG) return
-        val it = RECS.keys.iterator()
-        while (it.hasNext() && n > MAX_PER_PKG) {
-            val k = it.next()
-            val r = RECS[k]
-            if (r != null && r.user == user && r.pkg == pkg) {
-                it.remove()
-                n--
-            }
-        }
-    }
-
     private fun keyOf(user: Int, pkg: String, chat: String?): String =
         user.toString() + "|" + pkg + "|" + chat
 
@@ -441,8 +433,10 @@ object NotifContacts {
                 }
                 `in` = Intent("com.tencent.mobileqq.action.MAINACTIVITY")
                     .setClassName(pkg, "com.tencent.mobileqq.activity.SplashActivity")
+                    .putExtra("key_peerId", u)
                     .putExtra("key_peerUin", uin)
                     .putExtra("key_chat_type", type)
+                    .putExtra("key_notification_click_action", true)
                     .putExtra("open_chatfragment", true)
                     .putExtra("entrance", 6)
                     .addFlags(0x04000000)
@@ -455,12 +449,32 @@ object NotifContacts {
         }
     }
 
+    /**
+     * 4786：QQ 的 ACTION_MSG_PUSH（NTTroopNotificationProcessor 群通知）没有 key_peerUin，
+     * contentIntent 也不是 Activity Intent（startActivity → ActivityNotFoundException）。
+     * 用 S.uin + i.uintype 还原成 "uin:key_chat_type"：uintype 0=好友→1、1=群→2。
+     */
+    private fun chatFromPush(pkg: String, `in`: Intent?): String? {
+        if (pkg != "com.tencent.mobileqq" || `in` == null) return null
+        if (`in`.action != "com.tencent.mobileqq.ACTION_MSG_PUSH") return null
+        val ex = `in`.extras ?: return null
+        val uin = (ex.get("uin") ?: ex.get("key_peerUin"))?.toString()
+        if (uin.isNullOrEmpty() || uin == "0") return null
+        val type = when (val ut = ex.get("uintype")) {
+            is Number -> (ut.toInt() + 1).toString()
+            null -> ex.get("key_chat_type")?.toString() ?: "0"
+            else -> ut.toString()
+        }
+        return uin + ":" + type
+    }
+
     private fun chatOf(pkg: String, `in`: Intent?, name: String): String {
         try {
             if ("com.tencent.mm" == pkg) {
                 val u = if (`in` == null) null else `in`.getStringExtra("Chat_User")
                 if (u != null && u.isNotEmpty()) return u
             } else {
+                chatFromPush(pkg, `in`)?.let { return it }
                 val ex = if (`in` == null) null else `in`.extras
                 if (ex != null) {
                     val uin = ex.get("key_peerUin")

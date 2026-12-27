@@ -138,6 +138,8 @@ object Cfg {
     // ===== 状态栏音乐歌词（Flyme ticker 协议）=====
     const val K_STATUS_LYRICS = "oupao_status_lyrics"
     const val K_STATUS_LYRICS_SIZE = "oupao_status_lyrics_size"
+    const val K_STATUS_LYRICS_FADE = "oupao_status_lyrics_fade"
+    const val K_STATUS_LYRICS_WEIGHT = "oupao_status_lyrics_weight"
 
     /** 小窗底部联系人头像：仅 QQ/微信/TIM，正常小窗态显示 */
     const val K_CONTACT_BAR = "oupao_contact_bar"
@@ -746,7 +748,7 @@ object Cfg {
         masterOn() && flyUi() && getInt(key, def) == 1
 
     /** 「Flyme式UI」页总开关下的数值项：页面关闭时返回默认值 */
-    private fun flyUiNum(key: String, def: Int) =
+    private fun flyUiGateNumber(key: String, def: Int) =
         if (masterOn() && flyUi()) getNumber(key, def) else def
 
     /** 「轻量打开」页：总开关就是 oupao_light_open，子项都挂它。
@@ -912,7 +914,9 @@ object Cfg {
     /** 总开关：判定方在 SystemUI（旁听通知 tickerText）与音乐 App（Flyme 伪装） */
     @JvmStatic fun statusLyrics() = flyUiGate(K_STATUS_LYRICS, 0)
     /** 字号：10~20 dp（不再是“0 跟随时钟”） */
-    @JvmStatic fun lyricsSizeDp(): Int = flyUiNum(K_STATUS_LYRICS_SIZE, 14).coerceIn(10, 20)
+    @JvmStatic fun lyricsSizeDp(): Int = flyUiGateNumber(K_STATUS_LYRICS_SIZE, 14).coerceIn(10, 20)
+    @JvmStatic fun lyricsFadeDp(): Int = flyUiGateNumber(K_STATUS_LYRICS_FADE, 3).coerceIn(0, 12)
+    @JvmStatic fun lyricsWeight(): Int = flyUiGateNumber(K_STATUS_LYRICS_WEIGHT, 500).coerceIn(100, 900)
 
     /**
      * 移除应用启动遮罩。
@@ -2762,8 +2766,8 @@ object Cfg {
         K_BUB_INFO_SEC, K_BUB_SEC,
         // 小窗数量上限的数字：判定方在 system_server，必须落到系统侧文件
         K_ZOOM_MAX,
-        // 状态栏歌词的字号（滑条按字符串存）
-        K_STATUS_LYRICS_SIZE
+        // 歌词样式滑条按字符串存
+        K_STATUS_LYRICS_SIZE, K_STATUS_LYRICS_FADE, K_STATUS_LYRICS_WEIGHT
     )
 
     /**

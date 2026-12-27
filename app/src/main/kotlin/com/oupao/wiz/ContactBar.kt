@@ -294,6 +294,8 @@ object ContactBar {
         private var vm: Any? = null
         private var root: FrameLayout? = null
         private var row: LinearLayout? = null
+        /** 4786：不限数量 → 竖屏 HorizontalScrollView（左右滚）/ 横屏 ScrollView（上下滚） */
+        private var scrollHost: android.view.View? = null
         private var built = false
         private var visible = false
         private var layerVis = false
@@ -358,7 +360,7 @@ object ContactBar {
             // 3985：横屏时卡片高度按窗口高取 86%，视觉上跟小窗上下对齐（原来固定 190dp 显得短一截）
             // 3986：cardH 是**布局坐标**，显示时还要再乘 m11；之前误乘了 s0，卡片只有窗口四成高。
             cardH = if (landCard) {
-                // 3994：不再是"对齐窗口高度"，就按内容（3 个头像竖排）的自然高度
+                // 3994：不再是"对齐窗口高度"，就按内容高度；4786：不限数量后内部竖向滚动，高度保持 196dp
                 dp(196)
             } else dp(CARD_H_DP)
             scale = s0
@@ -386,13 +388,33 @@ object ContactBar {
                 // 4012：暗色底按 COS 暗色样式档位（DarkMode_style_key）取，不再写死
                 setColor(if (nightCard) Dark.cardColor() else 0xFFFFFFFF.toInt())
             }
+            // 4791：横向滚动到边缘时子 View 会越过圆角背景 → 裁到圆角轮廓内
+            cardView.clipToOutline = true
             val rowView = LinearLayout(c)
             // 3984：横屏竖排
             rowView.orientation = if (landCard) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             rowView.gravity = Gravity.CENTER
-            cardView.addView(rowView, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
+            // 4786：不再限定 3 个 → 竖屏用 HorizontalScrollView 左右滚动；横屏竖排用 ScrollView 上下滚动
+            val sv: android.view.ViewGroup = if (landCard) {
+                android.widget.ScrollView(c).apply {
+                    isVerticalScrollBarEnabled = false
+                    overScrollMode = View.OVER_SCROLL_NEVER
+                    isFillViewport = true
+                }
+            } else {
+                android.widget.HorizontalScrollView(c).apply {
+                    isHorizontalScrollBarEnabled = false
+                    overScrollMode = View.OVER_SCROLL_NEVER
+                    isFillViewport = true
+                }
+            }
+            sv.addView(rowView, android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+            cardView.addView(sv, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT))
+            scrollHost = sv
             fl.alpha = 0f
             fl.scaleX = 0.96f
             fl.scaleY = 0.96f
@@ -442,13 +464,13 @@ object ContactBar {
                 return
             }
             val u = taskUser(t)
-            val list = NotifContacts.recent(pkg, u, 3)
+            val list = NotifContacts.recent(pkg, u, Int.MAX_VALUE)
             if (list.isEmpty()) {
                 eligibleAt = 0L
                 hide()
                 return
             }
-            val sig = NotifContacts.signature(pkg, u, 3)
+            val sig = NotifContacts.signature(pkg, u, Int.MAX_VALUE)
             if (sig != lastSig) {
                 lastSig = sig
                 render(list, t)
@@ -512,6 +534,7 @@ object ContactBar {
             val rv = row ?: return
             val c = ctx ?: return
             rv.removeAllViews()
+            scrollHost?.scrollTo(0, 0)
             for (alias in tags) {
                 val item = LinearLayout(c)
                 item.orientation = LinearLayout.VERTICAL
@@ -574,6 +597,7 @@ object ContactBar {
             val rv = row ?: return
             val c = ctx ?: return
             rv.removeAllViews()
+            scrollHost?.scrollTo(0, 0)
             for (rec in list) {
                 val item = LinearLayout(c)
                 item.orientation = LinearLayout.VERTICAL
@@ -595,7 +619,11 @@ object ContactBar {
                         android.view.MotionEvent.ACTION_MOVE -> {
                             val y0 = (v.tag as? Float) ?: e.rawY
                             val dy = e.rawY - y0
-                            if (!consuming && dy > dp(18)) consuming = true
+                            if (!consuming && dy > dp(18)) {
+                                consuming = true
+                                // 4786：已接管为「下滑抹掉」→ 不让外层 ScrollView 抢走
+                                v.parent?.requestDisallowInterceptTouchEvent(true)
+                            }
                             if (consuming) {
                                 armed = dy > dp(10)
                                 v.alpha = if (armed) 0.35f else 1f
@@ -848,7 +876,7 @@ object ContactBar {
                 }
                 val u = taskUser(t)
                 // 4671：下滑抹掉的头像先过滤掉；有新通知（rec.at 变新）会自动回来
-                val list = NotifContacts.recent(pkg, u, 3).filter { !isMuted(it) }
+                val list = NotifContacts.recent(pkg, u, Int.MAX_VALUE).filter { !isMuted(it) }
                 if (list.isEmpty()) {
                     eligibleAt = 0L
                     hide()
@@ -1166,6 +1194,7 @@ object ContactBar {
             vm = null
             root = null
             row = null
+            scrollHost = null
             built = false
             runCatching { R.vmRelease?.invoke(vmObj) }
             if (scObj != null && isValid(scObj)) {

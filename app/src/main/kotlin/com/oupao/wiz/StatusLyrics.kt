@@ -422,7 +422,7 @@ object StatusLyrics {
         // 字号固定 10~20 dp，不再跟随/回退时钟字号
         val sizePx = Cfg.lyricsSizeDp() * c.resources.displayMetrics.density
         textSizePx = sizePx
-        v.applyStyle(color, sizePx, clk?.typeface)
+        v.applyStyle(color, sizePx, clk?.typeface, Cfg.lyricsWeight(), Cfg.lyricsFadeDp())
     }
 
     private fun foreground(c: Context): Int {

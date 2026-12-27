@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import kotlin.math.ceil
 
 /**
  * 名称：StatusLyricView —— 状态栏里那一行歌词的绘制控件
@@ -30,6 +31,7 @@ internal class StatusLyricView(context: Context) : FrameLayout(context) {
     private var runViewport = -1
     private var runDone = false
     private var retry = 0
+    private var fadeLengthPx = -1
 
     /** 最近几句的「每字毫秒数」；滚动起点与速度都按演唱节奏推算 */
     private val recentRate = ArrayDeque<Float>()
@@ -53,17 +55,31 @@ internal class StatusLyricView(context: Context) : FrameLayout(context) {
         tv.includeFontPadding = false
         tv.gravity = Gravity.CENTER_VERTICAL
         tv.setTextColor(Color.WHITE)
-        tv.setPadding(dp(2), 0, dp(2), 0)
+        tv.setPadding(dp(4), 0, dp(4), 0)
         addView(tv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
-    /** 跟随状态栏时钟：颜色、字号、字体 */
-    fun applyStyle(color: Int, textSizePx: Float, typeface: Typeface?) {
+    /** 沿用时钟的颜色和字体族，歌词单独设置字号、字重和水平淡出。 */
+    fun applyStyle(color: Int, textSizePx: Float, typeface: Typeface?, weight: Int, fadeDp: Int) {
         if (tv.currentTextColor != color) tv.setTextColor(color)
-        if (textSizePx > 0f && tv.textSize != textSizePx) {
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx)
+        val font = Typeface.create(typeface, weight, typeface?.isItalic == true)
+        val sizeChanged = textSizePx > 0f && tv.textSize != textSizePx
+        val fontChanged = tv.typeface != font
+        if (sizeChanged) tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx)
+        if (fontChanged) tv.typeface = font
+
+        // 由 TextView 根据两侧剩余内容调节淡出强度，首尾到位时不遮字。
+        val length = dp(fadeDp)
+        if (fadeLengthPx != length) {
+            fadeLengthPx = length
+            tv.setFadingEdgeLength(length)
+            tv.isHorizontalFadingEdgeEnabled = length > 0
+            tv.invalidate()
         }
-        if (typeface != null && tv.typeface !== typeface) tv.typeface = typeface
+        if ((sizeChanged || fontChanged) && current.isNotEmpty()) {
+            runViewport = -1
+            startScroll(force = false)
+        }
     }
 
     fun setLine(next: String, animate: Boolean, posMs: Long = -1L) {
@@ -146,7 +162,7 @@ internal class StatusLyricView(context: Context) : FrameLayout(context) {
             val text = current
             val viewport = tv.width - tv.paddingLeft - tv.paddingRight
             if (viewport <= 1) return@post
-            val textW = tv.paint.measureText(text).toInt()
+            val textW = ceil(tv.paint.measureText(text)).toInt()
 
             if (textW <= viewport) {
                 stopScroll()
