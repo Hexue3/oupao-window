@@ -9,20 +9,35 @@ android {
     compileSdk = 37
     compileSdkMinor = 1
     buildToolsVersion = "37.0.0"
+    // 离线 OCR 原生内核（app/src/main/cpp，libaicy_ocr.so）用的 NDK
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "io.github.hexue3.oupao"
         // COUI 组件运行门槛是 API 31；模块本身的目标机型是 ColorOS 16/17。
         minSdk = 31
         targetSdk = 29
-        versionCode = 4792
+        versionCode = 4793
         versionName = "4.0-" + versionCode
         // 3317：只保留手机架构。依赖（androidx.graphics.path）自带 x86/x86_64 也要剔掉。
         // 目标设备全是 arm64（ColorOS 手机），其余架构纯属占体积。
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
+        externalNativeBuild {
+            cmake { arguments += "-DANDROID_STL=c++_static" }
+        }
     }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
+    // OCR/模型类二进制资源不压缩
+    androidResources { noCompress += listOf("bin", "param") }
 
     buildTypes {
         release {
@@ -72,7 +87,7 @@ android {
             )
             merges += setOf("META-INF/xposed/*")
         }
-        jniLibs.useLegacyPackaging = false
+        jniLibs.useLegacyPackaging = true
     }
 
     buildFeatures {
@@ -89,6 +104,8 @@ android {
 
 dependencies {
     compileOnly("io.github.libxposed:api:102.0.0")
+    // 离线二维码解码（zxing-core，Apache-2.0，本地 jar）；不联网
+    implementation(files("libs/zxing-core-3.5.3.jar"))
     // 3146：App 不自建 SharedPreferences；钩子进程读框架提供的远程 prefs，写入走 service 通道。
     implementation("io.github.libxposed:service:102.0.0")
 

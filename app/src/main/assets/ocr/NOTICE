@@ -1,0 +1,36 @@
+Third-party attribution for the vendored arm64 CPU OCR components
+
+ONNX Runtime Mobile 1.18.0, Microsoft, MIT. See licenses/onnxruntime-LICENSE.txt.
+The arm64-v8a libonnxruntime.so is taken unchanged from
+com.microsoft.onnxruntime:onnxruntime-mobile:1.18.0 (Maven Central) and the
+C API headers from the matching v1.18.0 source tag.
+
+OpenCV 4.14.0, OpenCV contributors, Apache-2.0.
+Locally rebuilt from the fixed nihui/opencv-mobile v38 source archive using
+Android NDK 29.0.14206865 (clang build 13989888), API 33, c++_static.
+Only core/imgproc libraries and headers are included; OpenMP is enabled.
+KleidiCV, Carotene and other external acceleration libraries are disabled.
+See licenses/OpenCV-4.14.0-LICENSE and licenses/opencv-mobile-LICENSE.
+The upstream headers retain their original copyright notices. The generated
+cvconfig.h/opencv_modules.hpp match this build. Build flags, source hashes,
+compiler identities and current archive hashes are recorded in provenance.json.
+Final static archives have only debug sections removed with NDK llvm-strip
+--strip-debug; required linker symbol tables are retained.
+The v38 Android prebuilt was rejected due to a newer libc++ __hash_memory
+requirement; none of its OpenCV/KleidiCV binaries remain in this distribution.
+
+SoftFloat, John R. Hauser / Regents of the University of California.
+See licenses/SoftFloat-COPYING.txt (included in the OpenCV release archive).
+
+PP-OCRv6 tiny detector, recognizer, and dictionary, PaddlePaddle/PaddleOCR,
+Apache-2.0. See licenses/PaddleOCR-LICENSE.
+Converted from the official Paddle 3.0 inference models with paddle2onnx 2.1.0
+and onnxsim; the recognizer keeps a dynamic width (48xW, bucketed to 32 px at
+runtime) and the detector is statically quantized to INT8. The model hashes and
+conversion notes are recorded in provenance.json. Model conversion changes the
+serialized representation of the PaddleOCR weights.
+Dictionary is the character_dict from PP-OCRv6_tiny_rec inference.yml.
+
+NDK-provided compiler runtime, libc++ and static OpenMP are linked by the
+application build. The complete notice from the installed NDK 29.0.14206865
+is retained as licenses/NDK29-NOTICE.toolchain (including LLVM runtime terms).

@@ -68,6 +68,7 @@ WHITELIST = {
     "oupao_fly_border_off": "访问器是 plainGate，但消费端 FlyB$C1 已判 Cfg.flyUi()",
     "oupao_light_open": "NAV_SWITCH 入口，功能的独立页面（轻量打开）没有总开关",
     "oupao_status_lyrics_size": "数值滑条：走 flyUiGateNumber（页面关闭时返回默认值），不是布尔门控",
+    "oupao_own_screen_ocr": "功能根页总开关，不属于任何 PageSpec 页面",
 }
 
 

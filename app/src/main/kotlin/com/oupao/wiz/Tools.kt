@@ -173,7 +173,8 @@ object Tools {
         "screen_shot" == p1 || "screen_shot_area" == p1 ||
                 "screen_record" == p1 || "screen_record_area" == p1 ||
                 "breeno_screen_identify" == p1 || "global_translation" == p1 ||
-                "translation" == p1 || "aicy_screen_identify" == p1
+                "translation" == p1 || "aicy_screen_identify" == p1 ||
+                "oupao_screen_ocr" == p1
 
     @JvmStatic
     fun fire(p4: Context?, p5: String?): Boolean {
@@ -278,6 +279,8 @@ object Tools {
         }
         // 4.0-4745：Aicy 识屏（Aicy Bridge 的 RelayActivity → CaptureService → 原版识屏面板）
         if ("aicy_screen_identify" == p5) return aicyScreen(p4)
+        // 自创识屏：模块自己的抓屏 + OCR + 自绘结果面板（OupaoScreenOcr / OcrOverlayActivity）
+        if ("oupao_screen_ocr" == p5) return OupaoScreenOcr.fire(p4)
         if (runViaSidebar(p4, p5)) return true
         if ("transfer_dock" == p5) return dock(p4)
         if ("screen_shot" != p5) {
@@ -462,7 +465,9 @@ object Tools {
         // 4.0-4726：支付宝乘车码
         "\ud83c\udfab",
         // 4.0-4745：Aicy 识屏
-        "\ud83d\udd0e"
+        "\ud83d\udd0e",
+        // 自创识屏（欧泡识屏）
+        "\ud83d\udc41"
     )
 
     /** 工具 tag 在 tags() 里的下标，找不到返回 -1 */
@@ -537,7 +542,9 @@ object Tools {
         // 4.0-4726：支付宝乘车码
         "\u652f\u4ed8\u5b9d\u4e58\u8f66\u7801",
         // 4.0-4745：Aicy 识屏（Aicy Bridge 模块，抓屏后交给原版识屏面板）
-        "Aicy \u8bc6\u5c4f"
+        "Aicy \u8bc6\u5c4f",
+        // 自创识屏（欧泡自己的抓屏 + 识别 + 结果面板）
+        "\u6b27\u6ce1\u8bc6\u5c4f"
     )
 
     /** 聚合支付工具图标 */
@@ -771,7 +778,9 @@ object Tools {
         // 4.0-4726：支付宝乘车码
         "tool#alipay_ridecode",
         // 4.0-4745：Aicy 识屏
-        "tool#aicy_screen_identify"
+        "tool#aicy_screen_identify",
+        // 自创识屏
+        "tool#oupao_screen_ocr"
     )
 
     /** 「翻译」 */

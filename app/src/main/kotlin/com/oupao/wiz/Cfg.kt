@@ -189,6 +189,12 @@ object Cfg {
     const val K_POWER_SOFT_REBOOT = "oupao_power_soft_reboot"
     /** 长按电源键不再触发小布，直接出关机面板（默认开） */
     const val K_POWER_NO_XIAOBU = "oupao_power_no_xiaobu"
+    /**
+     * 自创识屏总开关（「功能」根页最底部，默认关）。
+     * 不属于任何 PageSpec 子页，所以不挂页面 gate（已登记 check_page_gates.py WHITELIST）；
+     * 只有模块 App 进程消费（OcrOverlayActivity 判它决定抓不抓屏）。
+     */
+    const val K_OWN_SCREEN_OCR = "oupao_own_screen_ocr"
     /** 信息气泡的生效应用名单（留空 = 全部应用，与屏蔽悬浮通知同一套语义） */
     const val K_SUG_INFO_APPS = "oupao_sug_info_apps"
     const val K_SUG_MUSIC = "oupao_sug_music"
@@ -788,6 +794,9 @@ object Cfg {
     @JvmStatic fun capClean() = flyopGate(K_CAP_CLEAN)
     @JvmStatic fun cornerOff() = flyopGate(K_CORNER_OFF)
     @JvmStatic fun hideIcon() = plainGate(K_HIDE_ICON, 0)
+
+    /** 自创识屏总开关（功能根页底部，默认关）：关着时「欧泡识屏」工具入口只弹提示，不抓屏 */
+    @JvmStatic fun ownScreenOcr() = plainGate(K_OWN_SCREEN_OCR, 0)
 
     /** 独立小白条（默认关）：开启后藏掉原生底部手柄，改挂独立手柄层。
      *  双模式已解耦（原生手柄也能用），这里不再强制。 */
@@ -2701,6 +2710,8 @@ object Cfg {
         K_CAP_CLEAN, K_CORNER_OFF, K_DBG, K_LOG_QUIET, K_SUG_TORCH, K_SUG_MSG, K_SUG_INFO,
         K_BUB_V2, K_BUB_PERSIST, K_BUB_DBL_CLOSE,
         K_POWER_SOFT_REBOOT,
+        // 自创识屏总开关（功能根页底部；只在 App 进程消费，登记进 BOOL_KEYS 让 save()/广播/备份都带它）
+        K_OWN_SCREEN_OCR,
         K_SUG_KEEP, K_APP_KEEP, K_SUG_LINK, K_SUG_WORD,
         K_SUG_MUSIC, K_SUG_INSTALL, K_SUG_WEB, K_SUG_BROWSER,
         K_FLY_STAY_OFF, K_NOHU_ALL,
@@ -2810,6 +2821,8 @@ object Cfg {
         K_BUB_DBL_CLOSE to false,
         // 电源菜单软重启按钮：默认关
         K_POWER_SOFT_REBOOT to false,
+        // 自创识屏总开关：默认关（用户要在功能根页底部自己打开）
+        K_OWN_SCREEN_OCR to false,
         // 气泡常驻：默认关
         K_BUB_PERSIST to false,
         // 全局屏蔽悬浮通知：默认关（很激进，用户主动开才生效）

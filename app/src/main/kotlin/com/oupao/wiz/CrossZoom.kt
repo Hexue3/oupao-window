@@ -753,7 +753,10 @@ object CrossZoom {
         "com.oupao.aicycompat",
         // 新版 AI 助手（内嵌识屏/分词/图片预览/视频页）：整个应用都保持全屏；
         // 2026-12-14 实测 AiBar 面板的 PendingIntent 被注入成 scenario=1 浮窗。
-        "com.meizu.voiceassistant"
+        "com.meizu.voiceassistant",
+        // 模块自己（设置页 + 自创识屏的全屏透明浮层 OcrOverlayActivity）：由 system_server 的
+        // 工具入口拉起，必须保持全屏，不能被注入小窗参数。
+        "io.github.hexue3.oupao"
     )
 
     // ============ 2460：通用排除（治「不该小窗的也被小窗」）============

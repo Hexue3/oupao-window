@@ -120,6 +120,19 @@
             android:resizeableActivity="true"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 
+        <!-- 自创识屏全屏透明浮层（识别胶囊 + 结果面板）：由工具入口从 system_server 拉起，
+             所以必须 exported（同 Aicy Bridge 的 RelayActivity）；自己独立任务栈、不进最近任务、
+             离开即销毁；窗口全透明由 Activity 在 onCreate 里设。 -->
+        <activity
+            android:name=".OcrOverlayActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:taskAffinity="io.github.hexue3.oupao.ocr"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- 桌面图标入口：隐藏桌面图标时禁用这一个组件即可 -->
         <activity-alias
             android:name=".LauncherAlias"

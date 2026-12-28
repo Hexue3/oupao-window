@@ -818,6 +818,8 @@ private fun AnimatedWebP(id: Int, modifier: Modifier = Modifier) {
 private fun FeatureDirectory() {
     val colors = rememberPageColors()
     val scroll = PageScroll.of("features")
+    // 自创识屏总开关（页面最底部）：本地 state + Cfg.save + push，写法同主页「系统集成」
+    var ownScreenOcr by remember { mutableStateOf(Cfg.ownScreenOcr()) }
     // 四个分组（沿用用户指定的分组）：呼出菜单相关设置不放进模块界面。
     // COUI 图标是 @Composable getter，只能在组合期取，不能放进 remember。
     val groups = listOf(
@@ -863,6 +865,23 @@ private fun FeatureDirectory() {
                     }
                 }
             }
+        }
+
+        // 自创识屏：功能根页最底部总开关（不属于任何 PageSpec 子页，关了入口只提示不抓屏）
+        CouiCard(
+            title = "自创识屏",
+            footer = "开启后，「更多应用」面板里的「欧泡识屏」会抓取当前屏幕，识别文字、链接与二维码并给出结果面板。",
+        ) {
+            CouiSwitchRow(
+                title = "欧泡自创识屏",
+                summary = "抓屏识别当前页面的文字、链接与二维码",
+                checked = ownScreenOcr,
+                onCheckedChange = {
+                    ownScreenOcr = it
+                    Cfg.save(Cfg.K_OWN_SCREEN_OCR, it)
+                    Cfg.push()
+                },
+            )
         }
     }
 }

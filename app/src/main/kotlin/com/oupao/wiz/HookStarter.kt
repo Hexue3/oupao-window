@@ -735,6 +735,8 @@ class HookStarter : XMH() {
             "android",
             // 新版 AI 助手内嵌 Aicy 识屏：面板/分词/图片/视频都保持全屏，不要注入 zoom。
             "com.meizu.voiceassistant",
+            // 模块自己（含自创识屏的全屏透明浮层 OcrOverlayActivity）：不注入 zoom，保持全屏。
+            "io.github.hexue3.oupao",
         )
 
         @Volatile

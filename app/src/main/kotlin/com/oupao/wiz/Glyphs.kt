@@ -170,6 +170,27 @@ object Glyphs {
         p.lineTo(r.left + 13.6f * k, r.top + 13.8f * k)
     }
 
+    /** 自创识屏：四角取景框 + 中间「欧泡」圆泡（主泡 + 两个小泡，和 Aicy 识屏的字线区分） */
+    fun ownScreenOcr(c: Int = color()): Drawable = Painter(c, stroke = true) { r, k, p ->
+        // 四角取景框（比 Aicy 识屏再收一点，给中间留空间）
+        p.moveTo(r.left + 3.6f * k, r.top + 8.0f * k)
+        p.lineTo(r.left + 3.6f * k, r.top + 3.6f * k)
+        p.lineTo(r.left + 8.0f * k, r.top + 3.6f * k)
+        p.moveTo(r.left + 16.0f * k, r.top + 3.6f * k)
+        p.lineTo(r.left + 20.4f * k, r.top + 3.6f * k)
+        p.lineTo(r.left + 20.4f * k, r.top + 8.0f * k)
+        p.moveTo(r.left + 3.6f * k, r.top + 16.0f * k)
+        p.lineTo(r.left + 3.6f * k, r.top + 20.4f * k)
+        p.lineTo(r.left + 8.0f * k, r.top + 20.4f * k)
+        p.moveTo(r.left + 16.0f * k, r.top + 20.4f * k)
+        p.lineTo(r.left + 20.4f * k, r.top + 20.4f * k)
+        p.lineTo(r.left + 20.4f * k, r.top + 16.0f * k)
+        // 中间「欧泡」：大圆泡 + 右上小泡 + 左下小泡
+        p.addCircle(r.left + 12.0f * k, r.top + 13.0f * k, 3.4f * k, Path.Direction.CW)
+        p.addCircle(r.left + 16.6f * k, r.top + 8.4f * k, 1.1f * k, Path.Direction.CW)
+        p.addCircle(r.left + 7.4f * k, r.top + 16.4f * k, 0.9f * k, Path.Direction.CW)
+    }
+
     /** 工具 tag → 自绘图标 */
     fun tool(tag: String, c: Int = color()): Drawable? = when (tag) {
         "flashlight" -> flashlight(c)
@@ -178,6 +199,7 @@ object Glyphs {
         "media_next" -> mediaNext(c)
         "alipay_ridecode" -> ridecode(c)
         "aicy_screen_identify" -> aicyScreenIdentify(c)
+        "oupao_screen_ocr" -> ownScreenOcr(c)
         else -> null
     }
 

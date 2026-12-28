@@ -1,0 +1,63 @@
+{
+  "generated": "2026-12-13T18:14:43",
+  "abi": "arm64-v8a",
+  "backend": "ONNX Runtime Mobile 1.18 CPU",
+  "variants": {
+    "det": "w8",
+    "rec": "head8",
+    "rec_width": "dynamic/32px bucket"
+  },
+  "assets": {
+    "det.ort": 693792,
+    "rec.ort": 2873784,
+    "dict.txt": 27156
+  },
+  "accuracy_vs_fp32": {
+    "det_cer": 0.003735632183908046,
+    "rec_cer": 0.0
+  },
+  "calibration": "synthetic UI screenshots",
+  "required_ops": {
+    "det": [
+      "Add",
+      "Concat",
+      "Conv",
+      "ConvTranspose",
+      "DequantizeLinear",
+      "Div",
+      "Erf",
+      "FusedConv",
+      "GlobalAveragePool",
+      "HardSigmoid",
+      "MaxPool",
+      "Mul",
+      "ReduceMean",
+      "Relu",
+      "Resize",
+      "Sigmoid"
+    ],
+    "rec": [
+      "Add",
+      "AveragePool",
+      "Concat",
+      "Conv",
+      "DequantizeLinear",
+      "Div",
+      "Erf",
+      "FusedConv",
+      "Gather",
+      "Gemm",
+      "HardSigmoid",
+      "Mul",
+      "ReduceMean",
+      "Relu",
+      "Reshape",
+      "Shape",
+      "Slice",
+      "Softmax",
+      "Squeeze",
+      "Transpose",
+      "Unsqueeze"
+    ]
+  }
+}
