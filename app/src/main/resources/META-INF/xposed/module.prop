@@ -1,6 +1,6 @@
 name=欧泡小窗优化识屏分支
-version=4.0-4805
-versionCode=4805
+version=4.0-4806
+versionCode=4806
 author=喛雪
 description=ColorOS 小窗增强：双击小白条关闭/全屏、长按小窗一键静音、贴边/息屏保活、侧边栏与通知气泡
 minApiVersion=101

@@ -302,14 +302,6 @@ private fun OcrOverlayScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                     )
-                    if (phase == 1 || phase == 2) {
-                        // 彩色遮罩：一眼区分「识屏面板」与原页面（主题 accent 色薄纱，不遮阅读）
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(colors.accent.copy(alpha = 0.14f))
-                        )
-                    }
                     if (phase == 1 && result != null) {
                         // 原地选择：文字平时不画任何底色/描边（保留原画面）；拖过的文字才高亮，
                         // 松手弹操作条（复制/分享/全选/搜索）。图片区域按原帧坐标画框。
