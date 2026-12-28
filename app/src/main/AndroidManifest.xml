@@ -133,6 +133,23 @@
             android:taskAffinity="io.github.hexue3.oupao.ocr"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- 自创识屏的「精确 ImageView 屏幕坐标」：用户可在系统「无障碍」里手动开启的服务
+             （不用在 LSPosed 里给每个 App 勾作用域）。只读窗口节点、限频、无弹窗无通知，
+             配置见 res/xml/ocr_accessibility_config.xml，代码见
+             com.oupao.wiz.AccessibilityImageBounds.kt。 -->
+        <service
+            android:name="com.oupao.wiz.OcrImageAccessibilityService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/ocr_accessibility_config" />
+        </service>
+
         <!-- 桌面图标入口：隐藏桌面图标时禁用这一个组件即可 -->
         <activity-alias
             android:name="com.oupao.wiz.LauncherAlias"

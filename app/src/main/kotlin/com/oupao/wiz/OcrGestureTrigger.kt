@@ -1,0 +1,654 @@
+package com.oupao.wiz
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import java.io.File
+import java.io.FileOutputStream
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * OcrGestureTrigger —— 「两指长按」抢先抓一帧预截图并拉起自创识屏浮层。
+ *
+ * 进程/调用方：system_server（[Boot.installFeatures] 里装，受主开关保护）。
+ *
+ * 做什么：
+ *  1. 反射 hook `com.android.server.wm.WindowManagerService#systemReady`，拿到 WMS 本体；
+ *  2. 反射 `registerPointerEventListener(PointerEventListener, int displayId)` 注册**只读**监听
+ *     （和 FlyH 的旁听同一条输入通道，互不影响）；onPointerEvent 只看 MotionEvent，绝不改动、
+ *     不消费、不注入任何事件；
+ *  3. 状态机：第一指按下后 450ms 内两指保持不动（≤24dp）→ 触发一次；
+ *  4. 触发时在 system_server 内直接抓一帧（`WMS.captureDisplay(ScreenCaptureInternal...)`，
+ *     退路 `android.window.ScreenCapture.capture`），PNG 写到 `/data/system/oupao_ocr_pre_<uptime>.png`，
+ *     然后拉起 `io.github.hexue3.oupao.ocr/com.oupao.wiz.OcrOverlayActivity`；
+ *  5. 预截图协议（App 进程侧由主代理接入）：
+ *     - 目录 `/data/system`，前缀 `oupao_ocr_pre_`，后缀 `.png`，文件名里的数字 = 触发时的
+ *       `SystemClock.uptimeMillis()`；
+ *     - 文件属 system（uid 1000），**App 进程不能直接读**，要 `su` 拷出来再删：
+ *       `su -c 'f=$(ls -t /data/system/oupao_ocr_pre_*.png 2>/dev/null | head -1); [ -n "$f" ] && cp "$f" <app缓存目录>/x.png && rm -f "$f"'`；
+ *     - 只认**新鲜**文件：`now - lastModified <= PRE_MAX_AGE_MS(10s)`（避免把上一轮的旧帧当本次背景）；
+ *     - system_server 侧兜底：写新帧时清掉超过 PRE_TTL_MS(2min) 的旧帧，新帧 2 分钟后也自动删；
+ *     - 同进程里也可以直接调 [consumePreCapture]（返回最新一张；App 进程调用因权限会得到 null）。
+ *
+ * 不做什么：不取消/不注入触摸（底层 App 的长按菜单靠「我们的全屏浮层在 ~450ms 抢先盖上去」
+ * 被顶掉）；不碰 OcrOverlayActivity / OupaoScreenOcr / Cfg（只读 Cfg.ownScreenOcr()）。
+ */
+object OcrGestureTrigger {
+
+    /** 自创识屏的包名 / 浮层类名（固定值，system_server 里不依赖 App 的 BuildConfig）。 */
+    const val PKG_SELF = "io.github.hexue3.oupao.ocr"
+    const val OVERLAY_CLASS = "com.oupao.wiz.OcrOverlayActivity"
+
+    /** 预截图协议。 */
+    const val PRE_DIR = "/data/system"
+    const val PRE_PREFIX = "oupao_ocr_pre_"
+    const val PRE_SUFFIX = ".png"
+    const val PRE_GLOB = "/data/system/oupao_ocr_pre_*.png"
+    /** App 侧只认这个时间窗内的预截图（从文件 lastModified 算）。 */
+    const val PRE_MAX_AGE_MS = 10_000L
+    /** 预截图兜底寿命：超过 2 分钟一定删掉（写新帧时扫一遍 + 新帧定时删）。 */
+    const val PRE_TTL_MS = 120_000L
+
+    // ---- 状态机参数（与 oupao-screenocr/InputWatch.kt 同一套手感） ----
+    /** 第一指按下起算，两指按住达到这个时长触发。 */
+    private const val HOLD_MS = 450L
+    /** 第一指按下后提前抢抓一帧（底层 App 长按菜单约 500ms 出来，先抓干净画面）。 */
+    private const val EARLY_CAPTURE_AT_MS = 360L
+    /** 第一指按下起算，超过这个时长还没抬指/还在拖 → 取消（不再触发）。 */
+    private const val CANCEL_AFTER_MS = 700L
+    /** 两指允许的最大移动距离。 */
+    private const val SLOP_DP = 24f
+    /** 触发一次后的冷却。 */
+    private const val COOLDOWN_MS = 2_000L
+    /** 第二指落得很晚（第一指已按住 >450ms）时，仍要求两指同时按满这个时长才触发。 */
+    private const val MIN_PAIR_MS = 150L
+
+    private val main = Handler(Looper.getMainLooper())
+
+    private val worker = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "OcrGestureTrigger").apply { isDaemon = true }
+    }
+
+    /** 预抓帧/取消之间的互斥。 */
+    private val lock = Any()
+
+    // ---- 注册相关（只有 install / 主线程读写） ----
+    @Volatile
+    private var installed = false
+
+    @Volatile
+    private var registered = false
+
+    @Volatile
+    private var tries = 0
+
+    private val wmsRef = AtomicReference<Any?>(null)
+
+    @Volatile
+    private var bindPosted = false
+
+    // ---- 状态机（input 线程写 active/moved，主线程定时器读写） ----
+    @Volatile
+    private var active = false
+
+    @Volatile
+    private var fired = false
+
+    @Volatile
+    private var downTime = 0L
+
+    @Volatile
+    private var lastFireAt = 0L
+
+    private var id0 = -1
+    private var id1 = -1
+    private var x0 = 0f
+    private var y0 = 0f
+    private var x1 = 0f
+    private var y1 = 0f
+
+    /** 提前抓到的干净帧（内存里，触发写入文件；取消/超时立即回收）。 */
+    @Volatile
+    private var pendingBmp: Bitmap? = null
+
+    private val slopPx: Float by lazy {
+        val d = runCatching { Cfg.sysContext()?.resources?.displayMetrics?.density ?: 3f }
+            .getOrDefault(3f)
+        SLOP_DP * d
+    }
+
+    private val fireRunnable = Runnable { onHoldReached() }
+
+    private val earlyRunnable = Runnable { onEarlyCapture() }
+
+    private val cancelRunnable = Runnable {
+        if (active && !fired) {
+            SLog.v("OcrGesture: 超时取消 (>" + CANCEL_AFTER_MS + "ms)")
+            active = false
+            recyclePending()
+        }
+    }
+
+    // ================== 安装 ==================
+
+    /**
+     * system_server 启动时调用（Boot.installFeatures 里，主开关打开才会走到）。
+     * 只在这里挂 1 个 hook：WMS.systemReady（after）。之后在回调里拿 WMS 注册指针监听。
+     */
+    @JvmStatic
+    fun install(cl: ClassLoader?) {
+        if (installed) return
+        installed = true
+        val wmsCls = runCatching {
+            Class.forName("com.android.server.wm.WindowManagerService", false, cl)
+        }.getOrNull()
+        if (wmsCls == null) {
+            SLog.i("OcrGesture: 找不到 WindowManagerService，跳过")
+            return
+        }
+        val ready = runCatching { wmsCls.getDeclaredMethod("systemReady") }.getOrNull()
+        if (ready == null) {
+            SLog.i("OcrGesture: WMS 没有 systemReady()，跳过")
+            return
+        }
+        ready.isAccessible = true
+        val h = XBridge.hookMethod(ready, XMH.after { p ->
+            runCatching { bindWms(p.thisObject) }
+                .onFailure { SLog.e("OcrGesture: systemReady 回调异常", it) }
+        })
+        SLog.i("OcrGesture: WMS.systemReady 钩子=" + (h != null))
+        // 模块若晚于 systemReady 装载：FlyH 已经在 WMS 构造/addWindow 上抓到了本体，直接拿
+        runCatching { FlyH.wms?.let { bindWms(it) } }
+            .onFailure { SLog.e("OcrGesture: FlyH.wms 复用失败", it) }
+    }
+
+    /** systemReady 之后拿到 WMS 实例 → 延迟到主线程注册指针监听（钩子里不能同步注册，怕死锁）。 */
+    private fun bindWms(wms: Any?) {
+        if (wms == null) return
+        if (!wmsRef.compareAndSet(null, wms)) return
+        SLog.i("OcrGesture: 拿到 WMS，1.2s 后注册指针监听")
+        if (bindPosted) return
+        bindPosted = true
+        main.postDelayed({ retryRegister() }, 1_200L)
+    }
+
+    private fun retryRegister() {
+        if (registered) return
+        runCatching { register() }
+            .onFailure { SLog.e("OcrGesture: 注册指针监听异常", it) }
+        if (registered) {
+            SLog.i("OcrGesture: 指针监听就绪（第 " + (tries + 1) + " 次尝试）")
+            return
+        }
+        if (tries++ < 50) {
+            main.postDelayed({ retryRegister() }, 400L)
+        } else {
+            SLog.i("OcrGesture: 指针监听注册失败（重试上限）")
+        }
+    }
+
+    private fun register() {
+        val w = wmsRef.get() ?: return
+        val loader = w.javaClass.classLoader ?: return
+        val iface = runCatching {
+            Class.forName("android.view.WindowManagerPolicyConstants\$PointerEventListener", false, loader)
+        }.getOrNull()
+        if (iface == null) {
+            SLog.i("OcrGesture: 找不到 PointerEventListener")
+            return
+        }
+        val proxy = Proxy.newProxyInstance(loader, arrayOf(iface), PointerHandler())
+        // 同 FlyH.reg：用 WMS 自己的 classLoader 找接口，再按方法名+参数个数查找
+        // （getDeclaredMethod 在部分 ROM 上因 ClassLoader 不同会找不到，Rt.methodByName 可跨父类/签名匹配）。
+        val m = Rt.methodByName(w.javaClass, "registerPointerEventListener", 2)
+        if (m == null) {
+            SLog.i("OcrGesture: WMS 没有 registerPointerEventListener(PointerEventListener,int)")
+            return
+        }
+        m.isAccessible = true
+        m.invoke(w, proxy, Integer.valueOf(0))
+        registered = true
+    }
+
+    /** 只读旁听：绝不修改/吞掉 MotionEvent，也不往系统里注入任何事件。 */
+    private class PointerHandler : java.lang.reflect.InvocationHandler {
+        override fun invoke(proxy: Any?, method: Method?, args: Array<Any?>?): Any? {
+            val name = method?.name ?: return null
+            if (name == "onPointerEvent" && args != null && args.isNotEmpty()) {
+                val ev = args[0] as? MotionEvent ?: return null
+                runCatching { onEvent(ev) }
+                    .onFailure { SLog.x("OcrGesture.onEvent", it) }
+                return null
+            }
+            return when (name) {
+                "hashCode" -> System.identityHashCode(proxy)
+                "toString" -> "OcrGestureTrigger-pointer"
+                "equals" -> proxy === args?.getOrNull(0)
+                else -> null
+            }
+        }
+    }
+
+    // ================== 状态机（input 线程） ==================
+
+    private fun onEvent(ev: MotionEvent) {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                resetLocked()
+                // 两指几乎同时落下时，有的机型把它们合成同一个 ACTION_DOWN(pointerCount=2)
+                if (ev.pointerCount == 2) startPair(ev)
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val pc = ev.pointerCount
+                if (pc == 2) {
+                    startPair(ev)
+                } else if (pc > 2) {
+                    cancel("三指及以上")
+                }
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (!active || fired) return
+                val i0 = ev.findPointerIndex(id0)
+                val i1 = ev.findPointerIndex(id1)
+                if (i0 < 0 || i1 < 0) {
+                    cancel("指针丢失")
+                    return
+                }
+                val slop = slopPx
+                val d0 = kotlin.math.hypot(ev.getX(i0) - x0, ev.getY(i0) - y0)
+                val d1 = kotlin.math.hypot(ev.getX(i1) - x1, ev.getY(i1) - y1)
+                if (d0 > slop || d1 > slop) {
+                    cancel("移动超距 d0=" + d0.toInt() + " d1=" + d1.toInt())
+                } else if (ev.pointerCount > 2) {
+                    cancel("三指及以上")
+                }
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> cancel("抬指")
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> cancel("结束/取消")
+        }
+    }
+
+    /** 新的一指按下：把上一手势的残留清干净（不改冷却）。 */
+    private fun resetLocked() {
+        active = false
+        fired = false
+        main.removeCallbacks(fireRunnable)
+        main.removeCallbacks(earlyRunnable)
+        main.removeCallbacks(cancelRunnable)
+        recyclePending()
+    }
+
+    private fun startPair(ev: MotionEvent) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastFireAt < COOLDOWN_MS) return
+        main.removeCallbacks(fireRunnable)
+        main.removeCallbacks(earlyRunnable)
+        main.removeCallbacks(cancelRunnable)
+        recyclePending()
+        fired = false
+        active = true
+        // 第一指按下的时刻（MotionEvent.downTime 是整个手势第一根手指落下的时间）
+        downTime = ev.downTime
+        id0 = ev.getPointerId(0)
+        id1 = ev.getPointerId(1)
+        x0 = ev.getX(0)
+        y0 = ev.getY(0)
+        x1 = ev.getX(1)
+        y1 = ev.getY(1)
+
+        val sinceFirst = (now - downTime).coerceAtLeast(0L)
+        // 450ms 从第一指按下起算；第二指落得很晚时也要求两指同按 MIN_PAIR_MS
+        val fireAt = maxOf(downTime + HOLD_MS, now + MIN_PAIR_MS)
+        val cancelAt = maxOf(downTime + CANCEL_AFTER_MS, fireAt + 250L)
+        val earlyAt = maxOf(downTime + EARLY_CAPTURE_AT_MS, now + 20L)
+        main.postDelayed(cancelRunnable, cancelAt - now)
+        main.postDelayed(fireRunnable, fireAt - now)
+        val early = earlyAt < fireAt
+        if (early) main.postDelayed(earlyRunnable, earlyAt - now)
+        SLog.v(
+            "OcrGesture: 两指按下 sinceFirst=" + sinceFirst + "ms fireIn=" + (fireAt - now) +
+                "ms earlyIn=" + (if (early) earlyAt - now else -1) + "ms"
+        )
+    }
+
+    private fun cancel(reason: String) {
+        if (!active) return
+        if (!fired) SLog.v("OcrGesture: 取消（" + reason + "）")
+        active = false
+        main.removeCallbacks(fireRunnable)
+        main.removeCallbacks(earlyRunnable)
+        main.removeCallbacks(cancelRunnable)
+        // 已触发时 pendingBmp 归 worker 所有，不在这里回收
+        if (!fired) recyclePending()
+    }
+
+    private fun recyclePending() {
+        synchronized(lock) {
+            val b = pendingBmp
+            pendingBmp = null
+            if (b != null && !b.isRecycled) runCatching { b.recycle() }
+        }
+    }
+
+    // ================== 定时器（主线程） ==================
+
+    /** 到 450ms：触发一次，交 worker 做（慢的）检查 + 抓帧 + 拉起。 */
+    private fun onHoldReached() {
+        if (!active || fired) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastFireAt < COOLDOWN_MS) return
+        fired = true
+        active = false
+        lastFireAt = now
+        SLog.i("OcrGesture: 两指长按触发 held=" + (now - downTime) + "ms")
+        runCatching { worker.execute { runCatching { doFire() }.onFailure { SLog.e("OcrGesture: doFire 异常", it) } } }
+            .onFailure { SLog.e("OcrGesture: 提交抓帧任务失败", it) }
+    }
+
+    /** 到 360ms：先抓一张干净画面放内存（底层 App 的长按菜单还没出来）。 */
+    private fun onEarlyCapture() {
+        if (!active || fired) return
+        runCatching { worker.execute { runCatching { doEarlyGrab() }.onFailure { SLog.e("OcrGesture: doEarlyGrab 异常", it) } } }
+            .onFailure { SLog.e("OcrGesture: 提交预抓任务失败", it) }
+    }
+
+    // ================== worker 线程 ==================
+
+    private fun doEarlyGrab() {
+        if (!active || fired) return
+        if (pendingBmp != null) return
+        if (!eligible()) return
+        val bmp = captureDisplay() ?: return
+        var kept = false
+        synchronized(lock) {
+            if (active && !fired && pendingBmp == null) {
+                pendingBmp = bmp
+                kept = true
+            }
+        }
+        if (kept) {
+            SLog.i("OcrGesture: 预抓成功 " + bmp.width + "x" + bmp.height)
+        } else {
+            runCatching { if (!bmp.isRecycled) bmp.recycle() }
+        }
+    }
+
+    /**
+     * 触发：门槛复查 → 取帧（预抓帧优先，没有就现场抓）→ 写预截图 PNG → 拉起浮层。
+     * 任何一步失败都不抛，能拉起浮层就拉起（浮层自己有 su screencap 兜底）。
+     */
+    private fun doFire() {
+        val t0 = SystemClock.uptimeMillis()
+        if (!Cfg.ownScreenOcr()) {
+            SLog.i("OcrGesture: 欧泡自创识屏开关关着，不触发")
+            recyclePending()
+            return
+        }
+        if (Cfg.sleepingNow()) {
+            SLog.i("OcrGesture: 跳过（灭屏/锁屏）")
+            recyclePending()
+            return
+        }
+        if (!userUnlocked()) {
+            SLog.i("OcrGesture: 跳过（用户未解锁）")
+            recyclePending()
+            return
+        }
+        if (runCatching { Hooks.imeShown() }.getOrDefault(false)) {
+            SLog.i("OcrGesture: 跳过（输入法可见）")
+            recyclePending()
+            return
+        }
+        if (isSelfForeground()) {
+            SLog.i("OcrGesture: 跳过（浮层已在前台）")
+            recyclePending()
+            return
+        }
+
+        var bmp: Bitmap? = null
+        try {
+            bmp = synchronized(lock) { pendingBmp.also { pendingBmp = null } }
+            if (bmp == null) bmp = captureDisplay()
+            val path = if (bmp != null) savePre(bmp) else null
+            val ok = launchOverlay()
+            SLog.i(
+                "OcrGesture: 触发完成 pre=" + (path ?: "无") + " launch=" + ok +
+                    " cost=" + (SystemClock.uptimeMillis() - t0) + "ms"
+            )
+        } catch (t: Throwable) {
+            SLog.e("OcrGesture: doFire 失败", t)
+            runCatching { launchOverlay() }
+        } finally {
+            if (bmp != null && !bmp.isRecycled) runCatching { bmp.recycle() }
+        }
+    }
+
+    /** 触发门槛（都在 worker 线程调，不占 input 线程/main）。 */
+    private fun eligible(): Boolean {
+        if (!Cfg.ownScreenOcr()) return false
+        if (Cfg.sleepingNow()) return false
+        if (!userUnlocked()) return false
+        if (runCatching { Hooks.imeShown() }.getOrDefault(false)) return false
+        if (isSelfForeground()) return false
+        return true
+    }
+
+    private fun userUnlocked(): Boolean = runCatching {
+        val c = Cfg.sysContext() ?: return true
+        val um = c.getSystemService(Context.USER_SERVICE) as? android.os.UserManager ?: return true
+        um.isUserUnlocked
+    }.getOrDefault(true)
+
+    /** 前台是我们自己的浮层 → 不重复触发（否则会对自己再抓一帧、叠一层）。 */
+    private fun isSelfForeground(): Boolean = runCatching {
+        val atmCls = Class.forName("android.app.ActivityTaskManager")
+        val atm = atmCls.getMethod("getService").invoke(null) ?: return false
+        val m = atm.javaClass.methods.firstOrNull {
+            it.name == "getFocusedRootTaskInfo" && it.parameterTypes.isEmpty()
+        } ?: return false
+        val info = m.invoke(atm) ?: return false
+        val f = info.javaClass.fields.firstOrNull { it.name == "topActivity" } ?: return false
+        val cn = f.get(info) as? ComponentName ?: return false
+        cn.packageName == PKG_SELF
+    }.getOrDefault(false)
+
+    // ================== 预截图文件协议 ==================
+
+    /** 把这一帧写成 PNG 到 /data/system/oupao_ocr_pre_<uptime>.png；失败返回 null。 */
+    private fun savePre(bmp: Bitmap): String? {
+        val f = File(PRE_DIR, PRE_PREFIX + SystemClock.uptimeMillis() + PRE_SUFFIX)
+        val ok = runCatching {
+            FileOutputStream(f).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
+        }.getOrDefault(false)
+        if (!ok) {
+            runCatching { f.delete() }
+            SLog.i("OcrGesture: 预截图写入失败 " + f.absolutePath)
+            return null
+        }
+        sweepPreFiles()
+        // 兜底：2 分钟后还没被 App 消费掉就删掉
+        main.postDelayed({ runCatching { if (f.exists()) f.delete() } }, PRE_TTL_MS)
+        return f.absolutePath
+    }
+
+    /** 清掉超过 PRE_TTL_MS 的旧预截图（/data/system 里不留垃圾）。 */
+    private fun sweepPreFiles() {
+        runCatching {
+            val cutoff = System.currentTimeMillis() - PRE_TTL_MS
+            File(PRE_DIR).listFiles { f ->
+                f.isFile && f.name.startsWith(PRE_PREFIX) && f.lastModified() < cutoff
+            }?.forEach { runCatching { it.delete() } }
+        }
+    }
+
+    /**
+     * 取最新一张预截图（同进程调用；App 进程没权限读 /data/system，会得到 null）。
+     *
+     * 返回的文件**不会被删除**：调用方读完/拷走后自行 `rm`（或等 2 分钟兜底清理）。
+     * 过期的（> [PRE_MAX_AGE_MS]）一律不返回，并顺手删掉更早的旧帧。
+     *
+     * App 进程请走 su（见类注释的协议）：
+     *   `su -c 'f=$(ls -t /data/system/oupao_ocr_pre_*.png 2>/dev/null | head -1); [ -n "$f" ] && cp "$f" <dst> && rm -f "$f"'`
+     */
+    @JvmStatic
+    fun consumePreCapture(): File? = runCatching {
+        val files = File(PRE_DIR).listFiles { f ->
+            f.isFile && f.name.startsWith(PRE_PREFIX) && f.name.endsWith(PRE_SUFFIX)
+        } ?: return null
+        val now = System.currentTimeMillis()
+        val newest = files.filter { now - it.lastModified() <= PRE_MAX_AGE_MS }
+            .maxByOrNull { it.lastModified() } ?: return null
+        files.forEach {
+            if (it != newest && now - it.lastModified() > PRE_TTL_MS) runCatching { it.delete() }
+        }
+        newest
+    }.getOrNull()
+
+    // ================== 抓帧 ==================
+
+    /**
+     * system_server 内同步抓一帧。按候选顺序（都是本机实测/已知存在的形状）：
+     *  1. `WMS.captureDisplay(int, ScreenCaptureInternal.CaptureArgs, ScreenCaptureListener)`
+     *     —— ColorOS 17 实测可用（aicy SystemTrigger 同一条路），同步 listener，进程内直出 Bitmap；
+     *  2. `android.window.ScreenCapture.capture(ScreenCaptureParams, Executor, OutcomeReceiver)`
+     *     —— Android 17 新公开 API，ColorOS 17 的 ScreenCapture 只有这一个方法。
+     * 都失败就返回 null（浮层自己有 su screencap 兜底）。
+     */
+    private fun captureDisplay(): Bitmap? {
+        val wms = wmsRef.get() ?: return null
+        tryInternal(wms)?.let { return it }
+        tryA17()?.let { return it }
+        SLog.i("OcrGesture: 抓帧失败（两条路都不行）")
+        return null
+    }
+
+    private fun tryInternal(wms: Any): Bitmap? = runCatching {
+        val builderCls = Class.forName("android.window.ScreenCaptureInternal\$CaptureArgs\$Builder")
+        val builder = builderCls.getConstructor().newInstance()
+        val args = builderCls.getMethod("build").invoke(builder)
+        val internalCls = Class.forName("android.window.ScreenCaptureInternal")
+        val listener = internalCls.getMethod("createSyncCaptureListener").invoke(null)
+        val argsCls = Class.forName("android.window.ScreenCaptureInternal\$CaptureArgs")
+        val listenerCls = Class.forName("android.window.ScreenCaptureInternal\$ScreenCaptureListener")
+        val m = wms.javaClass.getMethod(
+            "captureDisplay", Integer.TYPE, argsCls, listenerCls
+        )
+        m.isAccessible = true
+        m.invoke(wms, Integer.valueOf(0), args, listener)
+        val shot = listener.javaClass.getMethod("getBuffer").invoke(listener) ?: return null
+        shot.javaClass.getMethod("asBitmap").invoke(shot) as? Bitmap
+    }.onFailure { SLog.v("OcrGesture: ScreenCaptureInternal 不可用 " + it) }.getOrNull()
+
+    /** android.window.ScreenCapture.capture(ScreenCaptureParams, Executor, OutcomeReceiver)，同步等结果。 */
+    private fun tryA17(): Bitmap? = runCatching {
+        val sc = Class.forName("android.window.ScreenCapture")
+        val paramsCls = Class.forName("android.window.ScreenCapture\$ScreenCaptureParams")
+        val builderCls = Class.forName("android.window.ScreenCapture\$ScreenCaptureParams\$Builder")
+        val outcomeCls = Class.forName("android.os.OutcomeReceiver")
+        val builder = builderCls.getConstructor(Integer.TYPE).newInstance(Integer.valueOf(0))
+        callByName(builder, "setPixelFormat", Integer.valueOf(android.graphics.PixelFormat.RGBA_8888))
+        callByName(builder, "setCaptureMode", Integer.valueOf(0))
+        callByName(builder, "setIncludeSystemOverlays", java.lang.Boolean.TRUE)
+        val params = builderCls.getMethod("build").invoke(builder)
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val result = arrayOfNulls<Any?>(1)
+        val receiver = Proxy.newProxyInstance(
+            outcomeCls.classLoader, arrayOf(outcomeCls),
+            java.lang.reflect.InvocationHandler { proxy, method, margs ->
+                when (method.name) {
+                    "onResult" -> {
+                        result[0] = margs?.getOrNull(0)
+                        latch.countDown()
+                        null
+                    }
+                    "onError" -> {
+                        latch.countDown()
+                        null
+                    }
+                    "hashCode" -> System.identityHashCode(proxy)
+                    "equals" -> proxy === margs?.getOrNull(0)
+                    "toString" -> "OcrGesture-outcome"
+                    else -> null
+                }
+            }
+        )
+        val executor = java.util.concurrent.Executor { r -> r.run() }
+        val capture = sc.getMethod(
+            "capture", paramsCls, java.util.concurrent.Executor::class.java, outcomeCls
+        )
+        capture.invoke(null, params, executor, receiver)
+        if (!latch.await(3, java.util.concurrent.TimeUnit.SECONDS)) return null
+        val r = result[0] ?: return null
+        if (r is Bitmap) return r
+        val hw = callByName(r, "getHardwareBuffer") as? android.hardware.HardwareBuffer ?: return null
+        val cs = callByName(r, "getColorSpace") as? android.graphics.ColorSpace
+        val wrapped = runCatching { Bitmap.wrapHardwareBuffer(hw, cs) }.getOrNull()
+        val out = wrapped?.let { runCatching { it.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() }
+        wrapped?.recycle()
+        runCatching { hw.close() }
+        out
+    }.onFailure { SLog.v("OcrGesture: ScreenCapture 不可用 " + it) }.getOrNull()
+
+    private fun callByName(target: Any, name: String, vararg args: Any?): Any? = runCatching {
+        val m = target.javaClass.methods.firstOrNull {
+            it.name == name && it.parameterTypes.size == args.size
+        } ?: return null
+        m.isAccessible = true
+        m.invoke(target, *args)
+    }.getOrNull()
+
+    // ================== 拉起浮层 ==================
+
+    /**
+     * 拉起 `io.github.hexue3.oupao.ocr/com.oupao.wiz.OcrOverlayActivity`。
+     * 首选 system_server 的 system Context 直接 startActivity；抛异常才退回 `am start`。
+     */
+    private fun launchOverlay(): Boolean {
+        val intent = Intent()
+            .setClassName(PKG_SELF, OVERLAY_CLASS)
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                    Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+            )
+        val c = runCatching { Cfg.sysContext() }.getOrNull()
+        if (c != null) {
+            try {
+                c.startActivity(intent)
+                SLog.i("OcrGesture: 已拉起 OcrOverlayActivity (startActivity)")
+                return true
+            } catch (t: Throwable) {
+                SLog.e("OcrGesture: startActivity 失败，改用 am start", t)
+            }
+        }
+        return amStart()
+    }
+
+    private fun amStart(): Boolean = runCatching {
+        val p = Runtime.getRuntime().exec(
+            arrayOf(
+                "/system/bin/am", "start", "-n", "$PKG_SELF/$OVERLAY_CLASS",
+                "-f", "0x10210000" // NEW_TASK | NO_ANIMATION | EXCLUDE_FROM_RECENTS
+            )
+        )
+        runCatching { p.outputStream.close() }
+        runCatching { p.errorStream.close() }
+        val done = p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+        if (!done) runCatching { p.destroyForcibly() }
+        val ok = done && p.exitValue() == 0
+        SLog.i("OcrGesture: am start ok=" + ok + " exit=" + if (done) p.exitValue() else -1)
+        ok
+    }.getOrDefault(false)
+}

@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.itos.coui.icons.CouiIcons
@@ -370,6 +371,7 @@ private fun OcrInPlaceScreen(
 ) {
     var showDetails by remember { mutableStateOf(false) }
     val drawer = rememberScrollState()
+    val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         OcrTitleBar(onClose)
         Spacer(Modifier.weight(1f))
@@ -433,6 +435,30 @@ private fun OcrInPlaceScreen(
                             ActionText("复制", OcrAccentColor) { onCopy(code) }
                             if (isWebUrl(code)) ActionText("打开", OcrAccentColor) { onOpenUrl(code) }
                         }
+                    }
+                }
+                val music = OcrMusicBridge.current(ctx)
+                if (music != null) {
+                    SectionLabel("正在播放")
+                    CouiText(
+                        music.title + (if (music.artist.isNotEmpty()) " - " + music.artist else ""),
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        kind = CouiTextKind.ItemTitle,
+                        color = OcrTitleColor,
+                        maxLines = 1,
+                    )
+                }
+                val musicApps = OcrMusicBridge.recognizeTargets(ctx)
+                if (musicApps.isNotEmpty()) {
+                    SectionLabel("听歌识曲")
+                    musicApps.take(3).forEach { app ->
+                        CouiText(
+                            "打开" + app.label + "识曲",
+                            Modifier.fillMaxWidth().clickable { OcrMusicBridge.launch(ctx, app) }.padding(vertical = 5.dp),
+                            kind = CouiTextKind.ItemSummary,
+                            color = OcrAccentColor,
+                            maxLines = 1,
+                        )
                     }
                 }
                 Spacer(Modifier.height(8.dp))

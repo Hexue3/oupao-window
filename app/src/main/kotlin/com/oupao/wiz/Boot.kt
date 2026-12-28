@@ -233,6 +233,9 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
 
         raw("installFeatures 开始 proc=" + proc)
         one("Hooks") { Hooks.installSystem(loader) }
+        // 两指长按 → 抢先抓一帧预截图 → 拉起自创识屏浮层（WMS 指针只读旁听，不消费触摸）
+        runCatching { OcrGestureTrigger.install(loader) }
+            .onFailure { SLog.e("oupao: OcrGestureTrigger.install 失败", it) }
         one("HandBar") { HandBar.install(loader) }
         one("TransFix") { TransFix.install(loader) }
         one("FlymeWin") { FlymeWin.install(loader) }

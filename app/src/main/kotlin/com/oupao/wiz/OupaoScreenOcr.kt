@@ -95,12 +95,13 @@ object OupaoScreenOcr {
     fun scan(context: Context): ScanOutcome {
         val app = context.applicationContext
         val started = SystemClock.elapsedRealtime()
-            // 直接把 su screencap 的 PNG 写进缓存文件，结果页拿它当全屏背景；
-            // 识别用的 bitmap 单独解码，返回前 recycle，不影响缓存 PNG。
-            val file = capture(app)
-                ?: return ScanOutcome.Failed("抓屏失败，请确认已在 SukiSU 给本模块授权 ROOT")
-            val bitmap = decode(file)
-            val captureMs = SystemClock.elapsedRealtime() - started
+        // 两指长按触发时 system_server 已经预抓了一帧（避免长按菜单先弹出），优先复用；
+        // 否则直接 su screencap 抓帧，结果页拿它当全屏背景。
+        val pre = consumePreCapture(app)
+        val file = pre ?: capture(app)
+            ?: return ScanOutcome.Failed("抓屏失败，请确认已在 SukiSU 给本模块授权 ROOT")
+        val bitmap = decode(file)
+        val captureMs = SystemClock.elapsedRealtime() - started
             if (bitmap == null) {
                 runCatching { file.delete() }
                 return ScanOutcome.Failed("截图解码失败")
@@ -118,7 +119,10 @@ object OupaoScreenOcr {
             val links = LinkClassifier.findLinks(text).distinct()
             val phones = phonesIn(text)
             val entities = EntityRules.extract(text)
-            val imageRects = runCatching { ImageDetect.find(bitmap, ocr) }.getOrDefault(emptyList())
+            // 图片区域：优先无障碍拿到的 ImageView 真坐标，未开启/无结果时回落 ImageDetect 像素检测
+            val imageRects = AccessibilityImageBounds.recent().ifEmpty {
+                runCatching { ImageDetect.find(bitmap, ocr) }.getOrDefault(emptyList())
+            }
             SLog.i(
                 "OupaoScreenOcr: 识别完成 " + (SystemClock.elapsedRealtime() - started) +
                     "ms 抓屏=" + captureMs + "ms OCR=" + ocrMs +
@@ -136,6 +140,22 @@ object OupaoScreenOcr {
 
     private fun phonesIn(text: String): List<String> =
         PHONE.findAll(text).map { it.value.trim() }.distinct().toList()
+
+    /** 把 system_server 两指长按预抓的那一帧拷进 App 缓存、删掉原文件；只接受 10 秒内的新鲜帧。 */
+    private fun consumePreCapture(app: Context): File? {
+        val dst = captureFile(app)
+        val cmd = "f=\$(ls -t " + OcrGestureTrigger.PRE_GLOB + " 2>/dev/null | head -1); " +
+            "[ -n \"\$f\" ] && [ \$((" + System.currentTimeMillis() + "/1000 - \$(stat -c %Y \"\$f\" 2>/dev/null || echo 0))) -le " +
+            (OcrGestureTrigger.PRE_MAX_AGE_MS / 1000) + " ] && cp \"\$f\" " + dst.absolutePath + " && rm -f \"\$f\" && echo OK"
+        val out = runCatching {
+            val p = ProcessBuilder("/system/bin/su", "-c", cmd).start()
+            val text = p.inputStream.bufferedReader().use { it.readText() }.trim()
+            p.waitFor(3, TimeUnit.SECONDS)
+            text
+        }.getOrNull()
+        if (out != "OK") return null
+        return if (dst.exists() && dst.length() > PNG_MAGIC.size && hasPngMagic(dst)) dst else null
+    }
 
     private fun captureFile(c: Context): File = File(c.cacheDir, "oupao_screen_ocr/frame.png")
 
