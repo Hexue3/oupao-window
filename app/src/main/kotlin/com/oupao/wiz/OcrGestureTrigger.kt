@@ -151,6 +151,8 @@ object OcrGestureTrigger {
     private var pendingBmp: Bitmap? = null
 
     // ---- 单指长按弹胶囊（识屏/识别音乐/识图/识别视频） ----
+    /** 单次抓帧最长等待；超时放弃，防止 captureDisplay 卡死拖垮触发线程。 */
+    private const val CAPTURE_TIMEOUT_MS = 1_500L
     private const val SINGLE_HOLD_MS = 500L
     /** 单指落点后先预抓帧的延迟：要早于页面自己的长按菜单（约 400~500ms）弹出。 */
     private const val SINGLE_EARLY_MS = 180L
@@ -556,7 +558,7 @@ object OcrGestureTrigger {
         if (!eligible()) return
         if (singlePending != null) return
         val gen = singleGen
-        val bmp = captureDisplay() ?: return
+        val bmp = captureDisplayTimed() ?: return
         var kept = false
         synchronized(singleLock) {
             if (gen == singleGen && singlePending == null) {
@@ -616,7 +618,7 @@ object OcrGestureTrigger {
         }
         var bmp = synchronized(singleLock) { singlePending.also { singlePending = null } }
         val early = bmp != null
-        if (bmp == null) bmp = captureDisplay()
+        if (bmp == null) bmp = captureDisplayTimed()
         if (bmp == null) {
             SLog.i("OcrGesture: 单指无帧，无法弹胶囊")
             return
@@ -699,7 +701,7 @@ object OcrGestureTrigger {
         if (pendingBmp != null) return
         if (!eligible()) return
         val gen = gestureGen
-        val bmp = captureDisplay() ?: return
+        val bmp = captureDisplayTimed() ?: return
         var kept = false
         synchronized(lock) {
             // 只认同代次：触发（fired）后 active 已清 false，但这一代次的早帧仍必须保留给 doFire；
@@ -753,7 +755,7 @@ object OcrGestureTrigger {
         try {
             bmp = synchronized(lock) { pendingBmp.also { pendingBmp = null } }
             val early = bmp != null
-            if (bmp == null) bmp = captureDisplay()
+            if (bmp == null) bmp = captureDisplayTimed()
             val path = if (bmp != null) savePre(bmp) else null
             val ok = launchOverlay()
             SLog.i(
@@ -851,6 +853,33 @@ object OcrGestureTrigger {
     }.getOrNull()
 
     // ================== 抓帧 ==================
+
+    /**
+     * 带超时的同步抓帧：captureDisplay 偶尔会卡在同步 listener 的锁上永不返回，
+     * 会把单线程 worker 永久堵死（之后长按全部没反应）。这里每次放到一次性 daemon 线程里，
+     * 最多等 [CAPTURE_TIMEOUT_MS]；超时就放弃这次抓帧，worker 继续处理后续手势。
+     * 被放弃的线程若之后返回，会自行回收位图。
+     */
+    private fun captureDisplayTimed(timeoutMs: Long = CAPTURE_TIMEOUT_MS): Bitmap? {
+        val holder = java.util.concurrent.atomic.AtomicReference<Bitmap?>()
+        val abandoned = java.util.concurrent.atomic.AtomicBoolean(false)
+        val t = Thread({
+            val b = runCatching { captureDisplay() }.getOrNull()
+            if (abandoned.get()) {
+                if (b != null && !b.isRecycled) runCatching { b.recycle() }
+            } else {
+                holder.set(b)
+            }
+        }, "OcrCaptureOnce").apply { isDaemon = true }
+        t.start()
+        t.join(timeoutMs)
+        if (t.isAlive) {
+            abandoned.set(true)
+            SLog.i("OcrGesture: 抓帧超时(" + timeoutMs + "ms)，放弃本次")
+            return null
+        }
+        return holder.get()
+    }
 
     /**
      * system_server 内同步抓一帧。按候选顺序（都是本机实测/已知存在的形状）：
