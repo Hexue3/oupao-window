@@ -22,6 +22,9 @@ object Boot {
     private const val PKG_SIDEBAR = "com.coloros.smartsidebar"
     private const val PKG_LAUNCHER = "com.android.launcher"
 private const val PKG_NCM = "com.oplus.notificationmanager"
+    /** 图片源适配（识图原图 / 精确图片框）：aicy ImageSourceAdapter 移植 */
+    private const val PKG_WEIBO = "com.sina.weibo"
+    private const val PKG_BILI = "tv.danmaku.bili"
 
     /** 功能钩子是否已安装（幂等标记） */
     @Volatile
@@ -81,6 +84,14 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
                 PKG_LAUNCHER -> installLauncher(cl)
                 // ColorOS「通知与控制中心」设置页（com.oplus.notificationmanager，:ui 进程）
                 PKG_NCM -> installNotifCenter(cl)
+                // 识图原图：微博 / B站 进程里装 ImageSourceAdapter（小红书见 when 之后的按包名补装）
+                PKG_WEIBO, PKG_BILI -> installImageSource(cl, pkg)
+                // 自创识屏「识别视频」：只在这两个 App 进程里装播放视频直链提取。
+                // （LSPosed 只在 scope.list 包含它们时才会回调 onPackageLoaded）
+                "com.ss.android.ugc.aweme" -> runCatching { PlayingVideoAdapter.install(cl) }
+                    .onFailure { SLog.e("oupao: PlayingVideoAdapter.install 失败", it) }
+                "com.xingin.xhs" -> runCatching { XhsVideoAdapter.install(cl) }
+                    .onFailure { SLog.e("oupao: XhsVideoAdapter.install 失败", it) }
                 // 其它应用进程：不装任何钩子。
                 // ★ 但 SystemUI 进程要按**进程名**兜底：LSPosed 在这个进程里报的 pkg
                 //   经常是进程里第一个被加载的包（实测报过 `com.oplus.keyguard.clock.base`），
@@ -93,7 +104,23 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
                     }
                 }
             }
+            // 识图原图：小红书已有一个视频分支（XhsVideoAdapter），图片适配器按包名补装；
+            // 微博/B站 在上面 when 里已装过（ImageSourceAdapter.install 幂等）。
+            if (ImageSourceAdapter.supports(pkg)) installImageSource(cl, pkg)
         }.onFailure { SLog.e("oupao: handleLoadPackage 异常", it) }
+    }
+
+    /**
+     * 图片源适配（识图「原图 URL + 精确图片框」）：移植自 aicy ImageSourceAdapter。
+     * 只在 IMAGE_SOURCE_PACKAGES（com.sina.weibo / tv.danmaku.bili / com.xingin.xhs）里装。
+     */
+    private fun installImageSource(cl: ClassLoader?, pkg: String) {
+        if (!ImageSourceAdapter.supports(pkg)) return
+        runCatching {
+            val b = XBridge.hookCount
+            ImageSourceAdapter.install(cl)
+            SLog.i("oupao: ImageSourceAdapter ok pkg=$pkg hooks=" + (XBridge.hookCount - b))
+        }.onFailure { SLog.e("oupao: ImageSourceAdapter.install 失败 pkg=$pkg", it) }
     }
 
     // ---------- system_server ----------

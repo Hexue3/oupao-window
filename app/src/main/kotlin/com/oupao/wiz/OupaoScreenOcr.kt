@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.os.SystemClock
 import com.oupao.wiz.ocrkit.Entity
 import com.oupao.wiz.ocrkit.EntityRules
+import com.oupao.wiz.ocrkit.ImageCrops
 import com.oupao.wiz.ocrkit.ImageDetect
 import com.oupao.wiz.ocrkit.OcrLine
 import com.oupao.wiz.ocrkit.LinkClassifier
@@ -43,9 +44,19 @@ object OupaoScreenOcr {
         val entities: List<Entity> = emptyList(),
         val imageRects: List<Rect> = emptyList(),
         val ocrLines: List<OcrLine> = emptyList(),
+        val videoRects: List<Rect> = emptyList(),
+        val crops: List<ImageCrop> = emptyList(),
+        val imageUrls: List<ImageUrl> = emptyList(),
+        val videoUrl: String = "",
         val captureMs: Long = 0L,
         val ocrMs: Long = 0L,
     )
+
+    /** 一张已裁剪落盘的屏幕图片（识图结果，可直接保存/分享）。 */
+    class ImageCrop(val rect: Rect, val path: String)
+
+    /** 目标 App 内 hook 回传的原图地址（微博/B站/小红书）。 */
+    class ImageUrl(val rect: Rect, val url: String)
 
     sealed class ScanOutcome {
         class Ok(val result: Result) : ScanOutcome()
@@ -92,7 +103,7 @@ object OupaoScreenOcr {
      * 引擎/模型缺失、抓屏失败、解码失败都返回 [ScanOutcome.Failed]（文案直接给面板用）。
      */
     @JvmStatic
-    fun scan(context: Context): ScanOutcome {
+    fun scan(context: Context, foregroundPkg: String = "", uiSnapshot: OcrUiTree.Snapshot? = null): ScanOutcome {
         val app = context.applicationContext
         val started = SystemClock.elapsedRealtime()
         // 两指长按触发时 system_server 已经预抓了一帧（避免长按菜单先弹出），优先复用；
@@ -119,19 +130,83 @@ object OupaoScreenOcr {
             val links = LinkClassifier.findLinks(text).distinct()
             val phones = phonesIn(text)
             val entities = EntityRules.extract(text)
-            // 图片区域：优先无障碍拿到的 ImageView 真坐标，未开启/无结果时回落 ImageDetect 像素检测
-            val imageRects = AccessibilityImageBounds.recent().ifEmpty {
-                runCatching { ImageDetect.find(bitmap, ocr) }.getOrDefault(emptyList())
+            // 图片区域四档：目标 App hook 回传（原图 URL，aicy 同款）→ 无障碍真坐标 → uiautomator dump → 像素兜底
+            var imageRects: List<Rect> = emptyList()
+            var imageUrls: List<ImageUrl> = emptyList()
+            var videoRects: List<Rect> = emptyList()
+            var videoUrl = ""
+            var source = "none"
+            if (foregroundPkg.isNotEmpty()) {
+                val hooked = runCatching { ImageRegionBridge.request(app, foregroundPkg, 800L) }.getOrNull()
+                if (!hooked.isNullOrEmpty()) {
+                    imageRects = hooked.map { it.rect }
+                    imageUrls = hooked.mapNotNull { r ->
+                        r.url?.takeIf { it.startsWith("http") }?.let { ImageUrl(r.rect, it) }
+                    }
+                    source = "hook"
+                }
+                if (foregroundPkg in VideoSourceBridge.PACKAGES) {
+                    val v = runCatching { VideoSourceBridge.request(app, foregroundPkg) }.getOrNull()
+                    if (v != null) {
+                        videoUrl = v.url
+                        if (v.width > 0 && v.height > 0) {
+                            val rect = Rect(
+                                (v.rect.left.toLong() * bitmap.width / v.width).toInt(),
+                                (v.rect.top.toLong() * bitmap.height / v.height).toInt(),
+                                (v.rect.right.toLong() * bitmap.width / v.width).toInt(),
+                                (v.rect.bottom.toLong() * bitmap.height / v.height).toInt(),
+                            )
+                            if (!rect.isEmpty) videoRects = listOf(rect) + videoRects
+                        }
+                    }
+                }
             }
+            if (imageRects.isEmpty()) {
+                imageRects = AccessibilityImageBounds.recent()
+                if (imageRects.isNotEmpty()) source = "a11y"
+            }
+            if (imageRects.isEmpty()) {
+                val ui = uiSnapshot
+                    ?: runCatching { OcrUiTree.dumpAndDetect(app, bitmap.width, bitmap.height) }.getOrNull()
+                if (ui != null) {
+                    imageRects = ui.imageRects
+                    if (videoRects.isEmpty()) videoRects = ui.videoRects
+                    if (imageRects.isNotEmpty()) source = "uitree"
+                }
+                if (imageRects.isEmpty()) {
+                    imageRects = runCatching { ImageDetect.find(bitmap, ocr) }.getOrDefault(emptyList())
+                    source = "pixel"
+                }
+            }
+            // 把图片框实际裁出来（圆角 PNG），供面板保存/分享；只对布局来源（准框）裁剪
+            val cropDir = File(app.cacheDir, "oupao_screen_ocr/crops")
+            runCatching {
+                cropDir.listFiles()?.forEach { it.delete() }
+                cropDir.mkdirs()
+            }
+            val crops: List<ImageCrop> = if (source != "pixel") {
+                runCatching {
+                    ImageCrops.createCrops(bitmap, imageRects.take(6), cropDir).map {
+                        ImageCrop(it.rect, File(cropDir, it.name).absolutePath)
+                    }
+                }.getOrDefault(emptyList())
+            } else emptyList()
             SLog.i(
                 "OupaoScreenOcr: 识别完成 " + (SystemClock.elapsedRealtime() - started) +
                     "ms 抓屏=" + captureMs + "ms OCR=" + ocrMs +
                     "ms 行=" + (ocr?.lines?.size ?: 0) + " 字=" + text.length +
                     " 链=" + links.size + " 电话=" + phones.size + " 码=" + codes.size +
-                    " 实体=" + entities.size + " 图片区=" + imageRects.size
+                    " 实体=" + entities.size + " 图片区=" + imageRects.size + "(" + source + ")" +
+                    " 原图链=" + imageUrls.size + " 视频区=" + videoRects.size +
+                    " 视频链=" + (if (videoUrl.isEmpty()) 0 else 1) + " 裁剪=" + crops.size
             )
             return ScanOutcome.Ok(
-                Result(text, links, phones, codes, entities, imageRects, ocr?.lines.orEmpty(), captureMs, ocrMs)
+                Result(
+                    text = text, links = links, phones = phones, qrCodes = codes,
+                    entities = entities, imageRects = imageRects, ocrLines = ocr?.lines.orEmpty(),
+                    videoRects = videoRects, crops = crops, imageUrls = imageUrls,
+                    videoUrl = videoUrl, captureMs = captureMs, ocrMs = ocrMs,
+                )
             )
         } finally {
             if (!bitmap.isRecycled) bitmap.recycle()
@@ -197,9 +272,20 @@ object OupaoScreenOcr {
         return if (f.exists()) decode(f) else null
     }
 
-    /** 浮层销毁时清掉抓屏残留（帧一直留到 Activity onDestroy，见 [frameBitmap]）。 */
+    /** 冻结帧 PNG 文件（保存「视频当前帧」/分享用）；不存在返回 null。 */
+    @JvmStatic
+    fun frameFile(context: Context): File? {
+        val f = captureFile(context.applicationContext)
+        return if (f.exists() && f.length() > PNG_MAGIC.size) f else null
+    }
+
+    /** 浮层销毁时清掉抓屏残留（帧 + 识图裁剪）。 */
     fun cleanup(c: Context) {
-        runCatching { captureFile(c.applicationContext).delete() }
+        val app = c.applicationContext
+        runCatching { captureFile(app).delete() }
+        runCatching {
+            File(app.cacheDir, "oupao_screen_ocr/crops").listFiles()?.forEach { it.delete() }
+        }
     }
 
     /**

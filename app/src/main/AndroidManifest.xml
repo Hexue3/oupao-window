@@ -186,5 +186,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- 自创识屏「识别视频」：抖音/小红书的 hook 进程把当前播放视频直链回传给模块
+             （一次性 nonce + 调用方 UID 校验，仅本机 Binder 交换，不上传任何内容） -->
+        <provider
+            android:name="com.oupao.wiz.VideoSourceProvider"
+            android:authorities="${applicationId}.video-source"
+            android:exported="true" />
     </application>
 </manifest>

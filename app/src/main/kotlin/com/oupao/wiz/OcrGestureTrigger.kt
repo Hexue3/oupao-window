@@ -974,6 +974,54 @@ object OcrGestureTrigger {
 
     // ================== 拉起浮层 ==================
 
+    private class MediaSnap(
+        val pkg: String,
+        val title: String,
+        val artist: String,
+        val playing: Boolean,
+        val duration: Long,
+    )
+
+    /** 当前前台包名（ActivityTaskManager 反射，同 isSelfForeground）。 */
+    private fun topPackageName(): String = runCatching {
+        val atmCls = Class.forName("android.app.ActivityTaskManager")
+        val atm = atmCls.getMethod("getService").invoke(null) ?: return ""
+        val m = atm.javaClass.methods.firstOrNull {
+            it.name == "getFocusedRootTaskInfo" && it.parameterTypes.isEmpty()
+        } ?: return ""
+        val info = m.invoke(atm) ?: return ""
+        val f = info.javaClass.fields.firstOrNull { it.name == "topActivity" } ?: return ""
+        val cn = f.get(info) as? ComponentName ?: return ""
+        cn.packageName
+    }.getOrDefault("")
+
+    /** system_server 视角的 MediaSession（App 进程无 MEDIA_CONTENT_CONTROL，调 getActiveSessions 会抛 SecurityException）。 */
+    private fun mediaSnapshot(): MediaSnap? = runCatching<MediaSnap?> {
+        val ctx = Cfg.sysContext() ?: return@runCatching null
+        val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE)
+            as? android.media.session.MediaSessionManager ?: return@runCatching null
+        val sessions = msm.getActiveSessions(null)
+        val playing = sessions.firstOrNull {
+            it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING &&
+                !it.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE).isNullOrEmpty()
+        }
+        val any = playing ?: sessions.firstOrNull {
+            !it.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE).isNullOrEmpty()
+        } ?: return@runCatching null
+        val md = any.metadata
+        val title = md?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE).orEmpty()
+        val artist = md?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST)
+            ?: md?.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
+        val duration = md?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) ?: -1L
+        MediaSnap(
+            pkg = any.packageName,
+            title = title,
+            artist = artist,
+            playing = any.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING,
+            duration = duration,
+        )
+    }.getOrNull()
+
     /**
      * 拉起 `io.github.hexue3.oupao.ocr/com.oupao.wiz.OcrOverlayActivity`。
      * 首选 system_server 的 system Context 直接 startActivity；抛异常才退回 `am start`。
@@ -987,6 +1035,20 @@ object OcrGestureTrigger {
                     Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
             )
         if (!mode.isNullOrEmpty()) intent.putExtra("ocr_mode", mode)
+        // 前台包名 + MediaSession 媒体信息：App 进程拿不到 MEDIA_CONTENT_CONTROL，由 system_server 读好传过去
+        runCatching {
+            val fg = topPackageName()
+            if (fg.isNotEmpty()) intent.putExtra("foreground_pkg", fg)
+            val m = mediaSnapshot()
+            if (m != null) {
+                intent.putExtra("media_pkg", m.pkg)
+                intent.putExtra("media_title", m.title)
+                intent.putExtra("media_artist", m.artist)
+                intent.putExtra("media_playing", m.playing)
+                intent.putExtra("media_duration", m.duration)
+            }
+            SLog.i("OcrGesture: 拉起上下文 fg=" + fg + " media=" + (m?.let { it.pkg + ":" + it.title } ?: "无"))
+        }
         val c = runCatching { Cfg.sysContext() }.getOrNull()
         if (c != null) {
             try {
