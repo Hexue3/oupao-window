@@ -67,8 +67,8 @@ object OcrGestureTrigger {
     // ---- 状态机参数（与 oupao-screenocr/InputWatch.kt 同一套手感） ----
     /** 第一指按下起算，两指按住达到这个时长触发。 */
     private const val HOLD_MS = 450L
-    /** 第一指按下后提前抢抓一帧（底层 App 长按菜单约 500ms 出来，先抓干净画面）。 */
-    private const val EARLY_CAPTURE_AT_MS = 360L
+    /** 两指落点后立即抢抓第一帧（0ms），不能等长按计时到点再去抓——那时页面长按菜单已经弹出。 */
+    private const val EARLY_CAPTURE_AT_MS = 0L
     /** 第一指按下起算，超过这个时长还没抬指/还在拖 → 取消（不再触发）。 */
     private const val CANCEL_AFTER_MS = 700L
     /** 两指允许的最大移动距离。 */
@@ -380,7 +380,8 @@ object OcrGestureTrigger {
         // 450ms 从第一指按下起算；第二指落得很晚时也要求两指同按 MIN_PAIR_MS
         val fireAt = maxOf(downTime + HOLD_MS, now + MIN_PAIR_MS)
         val cancelAt = maxOf(downTime + CANCEL_AFTER_MS, fireAt + 250L)
-        val earlyAt = maxOf(downTime + EARLY_CAPTURE_AT_MS, now + 20L)
+        // 两指落点后立刻预抓（约 1ms 后），必须早于底层 App 的长按菜单弹出时间（约 300~500ms）。
+        val earlyAt = maxOf(downTime + EARLY_CAPTURE_AT_MS, now + 1L)
         main.postDelayed(cancelRunnable, cancelAt - now)
         main.postDelayed(fireRunnable, fireAt - now)
         val early = earlyAt < fireAt
@@ -427,7 +428,7 @@ object OcrGestureTrigger {
             .onFailure { SLog.e("OcrGesture: 提交抓帧任务失败", it) }
     }
 
-    /** 到 360ms：先抓一张干净画面放内存（底层 App 的长按菜单还没出来）。 */
+    /** 落点后立即抓一张干净画面放内存（早于底层 App 的长按菜单/选择器弹出）。 */
     private fun onEarlyCapture() {
         if (!active || fired) return
         runCatching { worker.execute { runCatching { doEarlyGrab() }.onFailure { SLog.e("OcrGesture: doEarlyGrab 异常", it) } } }
@@ -449,7 +450,8 @@ object OcrGestureTrigger {
             }
         }
         if (kept) {
-            SLog.i("OcrGesture: 预抓成功 " + bmp.width + "x" + bmp.height)
+            SLog.i("OcrGesture: 预抓成功 " + bmp.width + "x" + bmp.height +
+                " after=" + (SystemClock.uptimeMillis() - downTime) + "ms")
         } else {
             runCatching { if (!bmp.isRecycled) bmp.recycle() }
         }

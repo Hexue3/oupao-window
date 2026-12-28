@@ -302,6 +302,14 @@ private fun OcrOverlayScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                     )
+                    if (phase == 1 || phase == 2) {
+                        // 彩色遮罩：一眼区分「识屏面板」与原页面（主题 accent 色薄纱，不遮阅读）
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(colors.accent.copy(alpha = 0.14f))
+                        )
+                    }
                     if (phase == 1 && result != null) {
                         // 原地选择：文字平时不画任何底色/描边（保留原画面）；拖过的文字才高亮，
                         // 松手弹操作条（复制/分享/全选/搜索）。图片区域按原帧坐标画框。
@@ -562,28 +570,9 @@ private fun RecognizeCapsule(colors: CouiPageColors) {
     }
 }
 
-/** 顶部一行（COUI 风格：主题背景 + 标题 + 原生 TopAppBarButton 关闭）。 */
-@Composable
-private fun OcrTitleBar(onClose: () -> Unit) {
-    val colors = rememberPageColors()
-    Column(Modifier.fillMaxWidth().background(colors.background)) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CouiIcon(CouiIcons.Filled.ScanDocument, colors.accent, 22.dp)
-            Spacer(Modifier.width(8.dp))
-            CouiText("欧泡识屏", kind = CouiTextKind.ItemTitle, color = colors.title, maxLines = 1)
-            Spacer(Modifier.weight(1f))
-            OcrActionText("关闭", colors.title, onClose)
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.divider))
-    }
-}
-
 /**
- * 原地识屏：冻结帧上直接按原坐标显示文字行/图片区域；底部可展开「文字与资料」面板
- * （COUI 风格：主题背景 + CouiCard 分组 + CouiRow 行，默认折叠不遮挡画面主体）。
+ * 原地识屏：冻结帧上直接按原坐标显示文字行/图片区域（不显示顶部标题条，保持画面干净）；
+ * 底部可展开「文字与资料」面板（COUI 风格：主题背景 + CouiCard 分组 + CouiRow 行）。
  */
 @Composable
 private fun OcrInPlaceScreen(
@@ -599,7 +588,6 @@ private fun OcrInPlaceScreen(
     val ctx = LocalContext.current
     val colors = rememberPageColors()
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
-        OcrTitleBar(onClose)
         Spacer(Modifier.weight(1f))
         if (showDetails) {
             Column(
@@ -755,7 +743,6 @@ private fun OcrMessageScreen(
             .background(colors.background)
             .systemBarsPadding(),
     ) {
-        OcrTitleBar(onClose)
         CouiCard(title = "识屏失败", modifier = Modifier.padding(top = 12.dp)) {
             CouiText(
                 message.ifBlank { "识屏失败，请稍后再试" },
