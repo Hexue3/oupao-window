@@ -333,6 +333,11 @@ object Tools {
 
     /** 4.0-4745：请 Aicy Bridge 对当前屏幕做一次识屏。菜单先收，CaptureService 等 500ms 再抓。 */
     private fun aicyScreen(c: Context): Boolean {
+        // 两指长按识屏刚触发（或进行中）：让自创识屏先来，不让 Aicy 的 RelayActivity 抢占。
+        if (runCatching { Cfg.ownScreenOcr() && OcrGestureTrigger.justFired() }.getOrDefault(false)) {
+            SLog.i("Tools: 两指长按识屏刚触发，跳过 Aicy 识屏")
+            return false
+        }
         return try {
             val it = Intent()
                 .setClassName("com.oupao.aicycompat", "com.oupao.aicycompat.RelayActivity")

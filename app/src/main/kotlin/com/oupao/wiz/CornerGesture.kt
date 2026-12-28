@@ -114,6 +114,14 @@ object CornerGesture {
     /** 输入法 / 游戏 / 锁屏：任一命中就整条手势不接（不抢流、不振动、不建菜单） */
     internal fun blockedNow(): Boolean = blocked()
 
+    /**
+     * 两指长按识屏进行中 / 刚触发（触发后 1.2s 内）：角区手势让路。
+     * 只在 `Cfg.ownScreenOcr()` 开着时生效；单指手势期间恒 false（只有两指同按才会置位）。
+     */
+    @JvmStatic
+    fun ocrBusy(): Boolean =
+        runCatching { Cfg.ownScreenOcr() && OcrGestureTrigger.isTwoFingerActive() }.getOrDefault(false)
+
     /** 门禁缓存：DOWN 与首次 MOVE 各问一次，内部是三次反射/状态查询，300ms 内复用 */
     @Volatile
     private var blockedAt = 0L
@@ -161,6 +169,12 @@ object CornerGesture {
             SLog.r("r-cg-gate", "CornerGesture: 门禁拦下（输入法/游戏/锁屏）", 1000L)
             return
         }
+        // 两指长按识屏进行中/刚触发：不跟踪角区手势（不抢流、不弹扇形菜单）
+        if (ocrBusy()) {
+            phase = PHASE_BLOCKED
+            SLog.r("r-cg-gate", "CornerGesture: 两指长按识屏进行中，角区让路", 1000L)
+            return
+        }
         val c = Cfg.sysContext() ?: run {
             phase = PHASE_BLOCKED
             return
@@ -192,6 +206,13 @@ object CornerGesture {
         fingerDown = true
 
         if (phase == PHASE_TRACK && !moved) {
+            // 第一指按下后才落第二指（两指长按识屏）：直接作废本条角区手势，不再判位移/呼出菜单
+            if (ocrBusy()) {
+                phase = PHASE_BLOCKED
+                side = 0
+                SLog.r("r-cg-gate", "CornerGesture: 两指长按识屏进行中，取消角区跟踪", 1000L)
+                return
+            }
             val c = Cfg.sysContext() ?: return
             val dm = c.resources.displayMetrics
             var slop = 8.0f * dm.density

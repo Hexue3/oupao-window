@@ -13,7 +13,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.WindowManager
+import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
@@ -394,7 +396,23 @@ private fun OcrInPlaceScreen(
                     .padding(horizontal = 20.dp, vertical = 10.dp),
             ) {
                 if (r.text.isNotEmpty()) {
-                    CouiText(r.text, Modifier.fillMaxWidth(), kind = CouiTextKind.ItemTitle, color = OcrTitleColor)
+                    // 原生 TextView：支持长按/拖动滑选文字 + 系统复制/分享菜单
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth(),
+                        factory = { c ->
+                            TextView(c).apply {
+                                setTextColor(android.graphics.Color.WHITE)
+                                textSize = 16f
+                                setLineSpacing(4f, 1.15f)
+                                setTextIsSelectable(true)
+                                setSelectAllOnFocus(false)
+                                // 让长按出现系统选区手柄；同时不抢走抽屉滚动
+                                setMovementMethod(android.text.method.ArrowKeyMovementMethod.getInstance())
+                                text = r.text
+                            }
+                        },
+                        update = { v -> if (v.text?.toString() != r.text) v.text = r.text },
+                    )
                 }
                 if (r.entities.isNotEmpty()) {
                     SectionLabel("识别到的资料")
@@ -404,6 +422,8 @@ private fun OcrInPlaceScreen(
                         com.oupao.wiz.ocrkit.Type.TRAIN, com.oupao.wiz.ocrkit.Type.ID_CARD,
                         com.oupao.wiz.ocrkit.Type.BANK_CARD, com.oupao.wiz.ocrkit.Type.ADDRESS,
                         com.oupao.wiz.ocrkit.Type.MONEY, com.oupao.wiz.ocrkit.Type.TOKEN,
+                        com.oupao.wiz.ocrkit.Type.DATETIME, com.oupao.wiz.ocrkit.Type.LIVE,
+                        com.oupao.wiz.ocrkit.Type.CHANNEL,
                     )
                     r.entities.sortedByDescending { it.type in priority }.take(12).forEach { e ->
                         Row(
@@ -447,7 +467,19 @@ private fun OcrInPlaceScreen(
                     }
                 }
                 val music = OcrMusicBridge.current(ctx)
-                if (music != null) {
+                val media = OcrMediaInfo.current(ctx)
+                if (media != null) {
+                    val kind = if (OcrMediaInfo.isVideoApp(media.pkg)) "视频画面" else "正在播放"
+                    SectionLabel(kind)
+                    CouiText(
+                        (media.title + (if (media.artist.isNotEmpty()) " - " + media.artist else "") +
+                            (if (media.durationMs > 0) " · " + (media.durationMs / 60000) + "分" else "")),
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        kind = CouiTextKind.ItemTitle,
+                        color = OcrTitleColor,
+                        maxLines = 1,
+                    )
+                } else if (music != null) {
                     SectionLabel("正在播放")
                     CouiText(
                         music.title + (if (music.artist.isNotEmpty()) " - " + music.artist else ""),

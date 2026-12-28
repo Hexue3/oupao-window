@@ -40,6 +40,13 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * 不做什么：不取消/不注入触摸（底层 App 的长按菜单靠「我们的全屏浮层在 ~450ms 抢先盖上去」
  * 被顶掉）；不碰 OcrOverlayActivity / OupaoScreenOcr / Cfg（只读 Cfg.ownScreenOcr()）。
+ *
+ * 互斥（两指长按识屏 vs 角区手势/扇形菜单/Aicy 工具）：对外只读 [isTwoFingerActive] / [justFired]。
+ *  - 两指按下 → 触发、抬指、取消期间 inTwoFingerGesture=true；触发后 1.2s（FIRE_RING_MS）内 justFired=true
+ *    （防手指回弹时角区菜单被误呼出盖掉浮层）；
+ *  - 角区入口（CornerGesture.onDown/onMove、CornerInput.observe、CornerPilfer.decidePilfer）与
+ *    Tools.aicyScreen 用 `Cfg.ownScreenOcr() && ...` 判一下直接让路，单指角区手势不受影响；
+ *  - 跨 App 的 Aicy Bridge（com.oupao.aicycompat，PREVIEW/CAPTURE）读不到本进程标记，不做跨 App 拦截。
  */
 object OcrGestureTrigger {
 
@@ -68,6 +75,11 @@ object OcrGestureTrigger {
     private const val SLOP_DP = 24f
     /** 触发一次后的冷却。 */
     private const val COOLDOWN_MS = 2_000L
+    /**
+     * 触发后的「刚触发」抑制窗口：这段时间里 [isTwoFingerActive] / [justFired] 仍为 true，
+     * 用来挡住手指抬起/回弹时角区手势把扇形菜单（或 Aicy）呼出来盖掉识屏浮层。
+     */
+    private const val FIRE_RING_MS = 1_200L
     /** 第二指落得很晚（第一指已按住 >450ms）时，仍要求两指同时按满这个时长才触发。 */
     private const val MIN_PAIR_MS = 150L
 
@@ -108,6 +120,17 @@ object OcrGestureTrigger {
     @Volatile
     private var lastFireAt = 0L
 
+    /**
+     * 两指长按进行中：两指按下（[startPair]）置 true，抬指/取消/超距（[cancel]）或触发
+     * （[onHoldReached]）清 false。input 线程写，任意线程读。
+     *
+     * 互斥用途：`Cfg.ownScreenOcr() && OcrGestureTrigger.isTwoFingerActive()` 时角区手势
+     * （CornerGesture / CornerInput / CornerPilfer）直接让路：不跟踪、不抢流、不弹扇形菜单。
+     * **只有两指同时按下才会置位** → 单指角区手势完全不受影响。
+     */
+    @Volatile
+    private var inTwoFingerGesture = false
+
     private var id0 = -1
     private var id1 = -1
     private var x0 = 0f
@@ -118,6 +141,36 @@ object OcrGestureTrigger {
     /** 提前抓到的干净帧（内存里，触发写入文件；取消/超时立即回收）。 */
     @Volatile
     private var pendingBmp: Bitmap? = null
+
+    /**
+     * 两指长按进行中 / 刚触发（触发后 [FIRE_RING_MS] 内）。
+     *
+     * 角区手势入口（CornerGesture.onDown/onMove、CornerInput.observe、CornerPilfer.decidePilfer）
+     * 用 `Cfg.ownScreenOcr() && OcrGestureTrigger.isTwoFingerActive()` 做最小互斥：
+     * 为 true 时直接 return —— 不跟踪、不抢流、不弹扇形菜单、不给 Aicy 让路。
+     * 单指手势期间恒为 false（只有两指同时按下才置 inTwoFingerGesture）。
+     */
+    @JvmStatic
+    fun isTwoFingerActive(): Boolean {
+        if (inTwoFingerGesture) return true
+        return justFired()
+    }
+
+    /**
+     * 触发瞬间的内存标记：两指长按刚触发（[FIRE_RING_MS] 内）为 true。
+     * 供同进程的 Tools.aicyScreen（aicy_screen_identify）等入口避让。
+     *
+     * 边界（重要）：这个标记只在 **system_server 进程** 里有效（本对象就是在 system_server 装的）。
+     *  - 同进程：角区手势 / FlyFanH / Tools.aicyScreen 能读到它并避让；
+     *  - 跨 App：Aicy Bridge（com.oupao.aicycompat 的 RelayActivity / PREVIEW、它自己的手势钩子）
+     *    读不到本进程的静态字段，本模块**不做跨 App 拦截**；那边只能靠 OcrOverlayActivity
+     *    抢先盖上去顶掉。
+     */
+    @JvmStatic
+    fun justFired(): Boolean {
+        val t = lastFireAt
+        return t != 0L && SystemClock.uptimeMillis() - t in 0 until FIRE_RING_MS
+    }
 
     private val slopPx: Float by lazy {
         val d = runCatching { Cfg.sysContext()?.resources?.displayMetrics?.density ?: 3f }
@@ -297,6 +350,7 @@ object OcrGestureTrigger {
     private fun resetLocked() {
         active = false
         fired = false
+        inTwoFingerGesture = false
         main.removeCallbacks(fireRunnable)
         main.removeCallbacks(earlyRunnable)
         main.removeCallbacks(cancelRunnable)
@@ -312,6 +366,7 @@ object OcrGestureTrigger {
         recyclePending()
         fired = false
         active = true
+        inTwoFingerGesture = true
         // 第一指按下的时刻（MotionEvent.downTime 是整个手势第一根手指落下的时间）
         downTime = ev.downTime
         id0 = ev.getPointerId(0)
@@ -340,6 +395,7 @@ object OcrGestureTrigger {
         if (!active) return
         if (!fired) SLog.v("OcrGesture: 取消（" + reason + "）")
         active = false
+        inTwoFingerGesture = false
         main.removeCallbacks(fireRunnable)
         main.removeCallbacks(earlyRunnable)
         main.removeCallbacks(cancelRunnable)
@@ -364,6 +420,7 @@ object OcrGestureTrigger {
         if (now - lastFireAt < COOLDOWN_MS) return
         fired = true
         active = false
+        inTwoFingerGesture = false
         lastFireAt = now
         SLog.i("OcrGesture: 两指长按触发 held=" + (now - downTime) + "ms")
         runCatching { worker.execute { runCatching { doFire() }.onFailure { SLog.e("OcrGesture: doFire 异常", it) } } }

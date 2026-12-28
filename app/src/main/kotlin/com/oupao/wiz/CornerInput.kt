@@ -59,7 +59,7 @@ object CornerInput {
         var stream = streams.lastOrNull { it.down == e.downTime && it.matches(e) }
         if (e.actionMasked == MotionEvent.ACTION_DOWN && stream == null) {
             if (e.pointerCount != 1 || e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER ||
-                CornerGesture.blockedNow() || FlyFanH.staying()) return
+                CornerGesture.blockedNow() || FlyFanH.staying() || CornerGesture.ocrBusy()) return
             if (displayOf(e) != 0) return   // 只在 DOWN 时查一次显示屏（反射不便宜）
             val c = Cfg.sysContext() ?: return
             val dm = c.resources.displayMetrics
@@ -73,7 +73,7 @@ object CornerInput {
         val s = stream ?: return
         s.at = now
         if (e.actionMasked == MotionEvent.ACTION_MOVE && !s.ended && !s.claimed &&
-            !CornerGesture.blockedNow()) {
+            !CornerGesture.blockedNow() && !CornerGesture.ocrBusy()) {
             val upward = s.y - e.rawY
             val vertical = upward >= FlyGeom.upwardThreshold(s.slop, s.density) &&
                 upward >= kotlin.math.abs(e.rawX - s.x) * 2f

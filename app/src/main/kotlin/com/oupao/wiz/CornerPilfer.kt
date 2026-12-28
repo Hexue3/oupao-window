@@ -267,6 +267,7 @@ object CornerPilfer {
                 if (e.pointerCount != 1) return
                 if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) return
                 if (runCatching { CornerGesture.blockedNow() }.getOrDefault(false)) return
+                if (runCatching { CornerGesture.ocrBusy() }.getOrDefault(false)) return
                 val dm = displayMetricsNow()
                 val sd = FlyGeom.side(
                     e.rawX, e.rawY,
@@ -288,6 +289,10 @@ object CornerPilfer {
                     return
                 }
                 if (runCatching { CornerGesture.blockedNow() }.getOrDefault(false)) {
+                    tracking = false
+                    return
+                }
+                if (runCatching { CornerGesture.ocrBusy() }.getOrDefault(false)) {
                     tracking = false
                     return
                 }
