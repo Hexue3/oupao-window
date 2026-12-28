@@ -827,6 +827,7 @@ private fun FeatureDirectory() {
     val scroll = PageScroll.of("features")
     // 自创识屏总开关（页面最底部）：本地 state + Cfg.save + push，写法同主页「系统集成」
     var ownScreenOcr by remember { mutableStateOf(Cfg.ownScreenOcr()) }
+    var ocrSingleFinger by remember { mutableStateOf(Cfg.ocrSingleFinger()) }
     // 精确图片框（无障碍）状态：服务开关在系统「无障碍」设置里，用户从设置返回本页（ON_RESUME）时重读一次
     val a11yCtx = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -901,6 +902,24 @@ private fun FeatureDirectory() {
                     Cfg.push()
                 },
             )
+            // 单指长按弹识别胶囊（和 Aicy 识屏一样）：总开关开着才显示
+            if (ownScreenOcr) {
+                Divider(startIndent = 16.dp + 30.dp + 16.dp, endIndent = 0.dp, color = colors.divider)
+                CouiSwitchRow(
+                    title = "长按识别手势：单指 / 双指",
+                    summary = if (ocrSingleFinger) {
+                        "当前：单指长按 → 弹出 识屏 / 识曲 / 识图 / 识视频 胶囊"
+                    } else {
+                        "当前：双指长按 → 直接识屏；打开本项切换为单指长按弹胶囊"
+                    },
+                    checked = ocrSingleFinger,
+                    onCheckedChange = {
+                        ocrSingleFinger = it
+                        Cfg.save(Cfg.K_OCR_ONE_FINGER, it)
+                        Cfg.push()
+                    },
+                )
+            }
             // 精确图片框：总开关开着才显示（关着时这行没有意义）。整行点击 → 系统「无障碍」设置页，
             // 用户在那里打开「欧泡识屏图片坐标」后返回，ON_RESUME 让摘要里的状态跟着变。
             if (ownScreenOcr) {

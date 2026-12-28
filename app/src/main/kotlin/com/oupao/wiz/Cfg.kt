@@ -197,6 +197,8 @@ object Cfg {
      * 只有模块 App 进程消费（OcrOverlayActivity 判它决定抓不抓屏）。
      */
     const val K_OWN_SCREEN_OCR = "oupao_own_screen_ocr"
+    /** 单指长按弹识别胶囊（识屏/识曲/识图/识视频），默认关；受总开关约束 */
+    const val K_OCR_ONE_FINGER = "oupao_ocr_one_finger"
     /** 信息气泡的生效应用名单（留空 = 全部应用，与屏蔽悬浮通知同一套语义） */
     const val K_SUG_INFO_APPS = "oupao_sug_info_apps"
     const val K_SUG_MUSIC = "oupao_sug_music"
@@ -799,6 +801,9 @@ object Cfg {
 
     /** 自创识屏总开关（功能根页底部，默认关）：关着时「欧泡识屏」工具入口只弹提示，不抓屏 */
     @JvmStatic fun ownScreenOcr() = plainGate(K_OWN_SCREEN_OCR, 0)
+
+    /** 单指长按弹识别胶囊：总开关开着时才生效（默认关） */
+    @JvmStatic fun ocrSingleFinger() = plainGate(K_OCR_ONE_FINGER, 0)
 
     /** 独立小白条（默认关）：开启后藏掉原生底部手柄，改挂独立手柄层。
      *  双模式已解耦（原生手柄也能用），这里不再强制。 */
@@ -2714,6 +2719,7 @@ object Cfg {
         K_POWER_SOFT_REBOOT,
         // 自创识屏总开关（功能根页底部；只在 App 进程消费，登记进 BOOL_KEYS 让 save()/广播/备份都带它）
         K_OWN_SCREEN_OCR,
+        K_OCR_ONE_FINGER,
         K_SUG_KEEP, K_APP_KEEP, K_SUG_LINK, K_SUG_WORD,
         K_SUG_MUSIC, K_SUG_INSTALL, K_SUG_WEB, K_SUG_BROWSER,
         K_FLY_STAY_OFF, K_NOHU_ALL,
@@ -2825,6 +2831,7 @@ object Cfg {
         K_POWER_SOFT_REBOOT to false,
         // 自创识屏总开关：默认关（用户要在功能根页底部自己打开）
         K_OWN_SCREEN_OCR to false,
+        K_OCR_ONE_FINGER to false,
         // 气泡常驻：默认关
         K_BUB_PERSIST to false,
         // 全局屏蔽悬浮通知：默认关（很激进，用户主动开才生效）

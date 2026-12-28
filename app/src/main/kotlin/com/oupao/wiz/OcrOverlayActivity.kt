@@ -98,6 +98,9 @@ class OcrOverlayActivity : ComponentActivity() {
     /** 每次 scan() +1；旧线程回到主线程发现 token 变了就丢弃（重试 / 重复触发时不打架）。 */
     private var scanToken = 0
 
+    /** 胶囊动作模式：screen（识屏）/ image（识图）/ video（识别视频）/ music（识别音乐，直接拉音乐 App 识曲页）。 */
+    private var ocrMode = "screen"
+
     /** 启动后这段时间内忽略点外关闭，避免两指长按抬指误触把浮层直接关掉。 */
     private var createdAt = 0L
     private var armedAt = 0L
@@ -117,6 +120,13 @@ class OcrOverlayActivity : ComponentActivity() {
             finish()
             return
         }
+        ocrMode = intent?.getStringExtra("ocr_mode") ?: "screen"
+        if (ocrMode == "music") {
+            // 胶囊「识别音乐」：直接打开本机音乐 App 的识曲页（纯本地，无音频指纹）
+            OcrMusicBridge.recognize(this)
+            finish()
+            return
+        }
         // 先抓屏再显示胶囊：窗口亮出来后 Compose 的「正在识别..」会被 screencap 一起拍进去。
         // 抓屏/识别期间保留空白透明窗口，等拿到帧后再切 phase=0 显示胶囊。
         window.decorView.alpha = 0f
@@ -126,6 +136,7 @@ class OcrOverlayActivity : ComponentActivity() {
                 result = result.value,
                 failure = failure.value,
                 frame = frame.value,
+                autoOpen = (ocrMode == "image" || ocrMode == "video"),
                 onClose = { if (closeAllowed()) finish() },
                 onCopy = { copyText(it) },
                 onShare = { shareText(it) },
@@ -140,10 +151,19 @@ class OcrOverlayActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (Cfg.ownScreenOcr()) {
-            window.decorView.alpha = 0f
-            scan()
-        } else finish()
+        if (!Cfg.ownScreenOcr()) {
+            finish()
+            return
+        }
+        val m = intent.getStringExtra("ocr_mode") ?: "screen"
+        if (m == "music") {
+            OcrMusicBridge.recognize(this)
+            finish()
+            return
+        }
+        ocrMode = m
+        window.decorView.alpha = 0f
+        scan()
     }
 
     override fun onDestroy() {
@@ -279,6 +299,7 @@ private fun OcrOverlayScreen(
     result: OupaoScreenOcr.Result?,
     failure: String,
     frame: Bitmap?,
+    autoOpen: Boolean = false,
     onClose: () -> Unit,
     onCopy: (String) -> Unit,
     onShare: (String) -> Unit,
@@ -325,7 +346,7 @@ private fun OcrOverlayScreen(
                 }
             }
             when (phase) {
-                1 -> if (result != null) OcrInPlaceScreen(result, frame, onClose, onCopy, onOpenUrl, onDial)
+                1 -> if (result != null) OcrInPlaceScreen(result, frame, autoOpen, onClose, onCopy, onOpenUrl, onDial)
                 2 -> OcrMessageScreen(failure, onClose, onRetry)
                 else -> {
                     val outside = remember { MutableInteractionSource() }
@@ -570,12 +591,13 @@ private fun RecognizeCapsule(colors: CouiPageColors) {
 private fun OcrInPlaceScreen(
     r: OupaoScreenOcr.Result,
     frame: Bitmap?,
+    autoOpen: Boolean = false,
     onClose: () -> Unit,
     onCopy: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
     onDial: (String) -> Unit,
 ) {
-    var showDetails by remember { mutableStateOf(false) }
+    var showDetails by remember(r, autoOpen) { mutableStateOf(autoOpen) }
     val drawer = rememberScrollState()
     val ctx = LocalContext.current
     val colors = rememberPageColors()

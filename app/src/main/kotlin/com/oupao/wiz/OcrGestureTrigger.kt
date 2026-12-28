@@ -117,6 +117,14 @@ object OcrGestureTrigger {
     @Volatile
     private var downTime = 0L
 
+    /**
+     * 手势代次：每次新两指按下/取消（未触发时）自增。
+     * 预抓可能晚于 450ms 触发点才返回（captureDisplay 偶尔慢），所以存帧只认「同一代次」，
+     * 不能再用 active/fired 判——触发后 active 已被清 false，会把这张早帧误丢掉。
+     */
+    @Volatile
+    private var gestureGen = 0
+
     @Volatile
     private var lastFireAt = 0L
 
@@ -141,6 +149,43 @@ object OcrGestureTrigger {
     /** 提前抓到的干净帧（内存里，触发写入文件；取消/超时立即回收）。 */
     @Volatile
     private var pendingBmp: Bitmap? = null
+
+    // ---- 单指长按弹胶囊（识屏/识别音乐/识图/识别视频） ----
+    private const val SINGLE_HOLD_MS = 500L
+    /** 单指落点后先预抓帧的延迟：要早于页面自己的长按菜单（约 400~500ms）弹出。 */
+    private const val SINGLE_EARLY_MS = 180L
+
+    private val singleWorker = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "OcrSingleTrigger").apply { isDaemon = true }
+    }
+    private val singleLock = Any()
+
+    @Volatile
+    private var singleActive = false
+
+    @Volatile
+    private var singleFired = false
+
+    @Volatile
+    private var singleGen = 0
+
+    private var sDownTime = 0L
+    private var sId = -1
+    private var sx = 0f
+    private var sy = 0f
+
+    /** 单指预抓到的干净帧（火之前存这里；触发后转进 capsuleBmp 给胶囊动作拉起识屏用）。 */
+    @Volatile
+    private var singlePending: Bitmap? = null
+
+    /** 胶囊弹出时的那一帧（点「识屏/识图/识别视频」时保存成预截图文件）。 */
+    private var capsuleBmp: Bitmap? = null
+
+    @Volatile
+    private var lastSingleFireAt = 0L
+
+    private val singleEarlyRunnable = Runnable { onSingleEarlyCapture() }
+    private val singleHoldRunnable = Runnable { onSingleHoldReached() }
 
     /**
      * 两指长按进行中 / 刚触发（触发后 [FIRE_RING_MS] 内）。
@@ -311,9 +356,12 @@ object OcrGestureTrigger {
                 resetLocked()
                 // 两指几乎同时落下时，有的机型把它们合成同一个 ACTION_DOWN(pointerCount=2)
                 if (ev.pointerCount == 2) startPair(ev)
+                else if (ev.pointerCount == 1) startSingle(ev)
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
+                // 第二指落下：单指长按作废，转两指长按流程
+                cancelSingle("第二指落下")
                 val pc = ev.pointerCount
                 if (pc == 2) {
                     startPair(ev)
@@ -323,6 +371,17 @@ object OcrGestureTrigger {
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (singleActive && !singleFired) {
+                    val si = ev.findPointerIndex(sId)
+                    if (si < 0) {
+                        cancelSingle("指针丢失")
+                    } else if (ev.pointerCount > 1) {
+                        cancelSingle("多指")
+                    } else {
+                        val d = kotlin.math.hypot(ev.getX(si) - sx, ev.getY(si) - sy)
+                        if (d > slopPx) cancelSingle("移动超距 d=" + d.toInt())
+                    }
+                }
                 if (!active || fired) return
                 val i0 = ev.findPointerIndex(id0)
                 val i1 = ev.findPointerIndex(id1)
@@ -340,14 +399,27 @@ object OcrGestureTrigger {
                 }
             }
 
-            MotionEvent.ACTION_POINTER_UP -> cancel("抬指")
+            MotionEvent.ACTION_POINTER_UP -> {
+                cancelSingle("抬指")
+                cancel("抬指")
+            }
 
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> cancel("结束/取消")
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                cancelSingle("结束/取消")
+                cancel("结束/取消")
+            }
         }
     }
 
     /** 新的一指按下：把上一手势的残留清干净（不改冷却）。 */
     private fun resetLocked() {
+        gestureGen++
+        singleGen++
+        singleActive = false
+        singleFired = false
+        main.removeCallbacks(singleEarlyRunnable)
+        main.removeCallbacks(singleHoldRunnable)
+        recycleSinglePending()
         active = false
         fired = false
         inTwoFingerGesture = false
@@ -359,11 +431,14 @@ object OcrGestureTrigger {
 
     private fun startPair(ev: MotionEvent) {
         val now = SystemClock.uptimeMillis()
+        // 手势模式二选一：单指模式开启时，两指长按不再触发（避免两个手势同时生效）
+        if (Cfg.ocrSingleFinger()) return
         if (now - lastFireAt < COOLDOWN_MS) return
         main.removeCallbacks(fireRunnable)
         main.removeCallbacks(earlyRunnable)
         main.removeCallbacks(cancelRunnable)
         recyclePending()
+        gestureGen++
         fired = false
         active = true
         inTwoFingerGesture = true
@@ -400,8 +475,11 @@ object OcrGestureTrigger {
         main.removeCallbacks(fireRunnable)
         main.removeCallbacks(earlyRunnable)
         main.removeCallbacks(cancelRunnable)
-        // 已触发时 pendingBmp 归 worker 所有，不在这里回收
-        if (!fired) recyclePending()
+        // 已触发时 pendingBmp 归 worker 所有，不在这里回收；预抓代次只在尚未触发时作废
+        if (!fired) {
+            gestureGen++
+            recyclePending()
+        }
     }
 
     private fun recyclePending() {
@@ -409,6 +487,185 @@ object OcrGestureTrigger {
             val b = pendingBmp
             pendingBmp = null
             if (b != null && !b.isRecycled) runCatching { b.recycle() }
+        }
+    }
+
+    // ================== 单指长按（弹胶囊） ==================
+
+    private fun startSingle(ev: MotionEvent) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastSingleFireAt < COOLDOWN_MS) return
+        if (!Cfg.ownScreenOcr() || !Cfg.ocrSingleFinger()) return
+        main.removeCallbacks(singleEarlyRunnable)
+        main.removeCallbacks(singleHoldRunnable)
+        recycleSinglePending()
+        singleGen++
+        singleFired = false
+        singleActive = true
+        sDownTime = ev.downTime
+        sId = ev.getPointerId(0)
+        sx = ev.getX(0)
+        sy = ev.getY(0)
+        main.postDelayed(singleEarlyRunnable, SINGLE_EARLY_MS)
+        main.postDelayed(singleHoldRunnable, SINGLE_HOLD_MS)
+        SLog.v("OcrGesture: 单指按下 earlyIn=" + SINGLE_EARLY_MS + " holdIn=" + SINGLE_HOLD_MS + "ms")
+    }
+
+    private fun cancelSingle(reason: String) {
+        if (!singleActive) return
+        val wasFired = singleFired
+        singleActive = false
+        main.removeCallbacks(singleEarlyRunnable)
+        main.removeCallbacks(singleHoldRunnable)
+        if (!wasFired) {
+            singleGen++
+            recycleSinglePending()
+            SLog.v("OcrGesture: 单指取消（" + reason + "）")
+        }
+    }
+
+    private fun recycleSinglePending() {
+        synchronized(singleLock) {
+            val b = singlePending
+            singlePending = null
+            if (b != null && !b.isRecycled) runCatching { b.recycle() }
+        }
+    }
+
+    private fun recycleCapsuleBmp() {
+        synchronized(singleLock) {
+            val b = capsuleBmp
+            capsuleBmp = null
+            if (b != null && !b.isRecycled) runCatching { b.recycle() }
+        }
+    }
+
+    private fun onSingleEarlyCapture() {
+        if (!singleActive || singleFired) return
+        runCatching {
+            singleWorker.execute {
+                runCatching { doSingleEarlyGrab() }
+                    .onFailure { SLog.e("OcrGesture: 单指预抓异常", it) }
+            }
+        }.onFailure { SLog.e("OcrGesture: 提交单指预抓失败", it) }
+    }
+
+    private fun doSingleEarlyGrab() {
+        if (!singleActive || singleFired) return
+        if (!Cfg.ownScreenOcr() || !Cfg.ocrSingleFinger()) return
+        if (!eligible()) return
+        if (singlePending != null) return
+        val gen = singleGen
+        val bmp = captureDisplay() ?: return
+        var kept = false
+        synchronized(singleLock) {
+            if (gen == singleGen && singlePending == null) {
+                singlePending = bmp
+                kept = true
+            }
+        }
+        if (kept) {
+            SLog.i(
+                "OcrGesture: 单指预抓成功 " + bmp.width + "x" + bmp.height +
+                    " after=" + (SystemClock.uptimeMillis() - sDownTime) + "ms"
+            )
+        } else {
+            runCatching { if (!bmp.isRecycled) bmp.recycle() }
+        }
+    }
+
+    private fun onSingleHoldReached() {
+        if (!singleActive || singleFired) return
+        val now = SystemClock.uptimeMillis()
+        singleFired = true
+        singleActive = false
+        lastSingleFireAt = now
+        SLog.i("OcrGesture: 单指长按触发 held=" + (now - sDownTime) + "ms")
+        runCatching {
+            singleWorker.execute {
+                runCatching { doSingleFire() }
+                    .onFailure { SLog.e("OcrGesture: 单指触发异常", it) }
+            }
+        }.onFailure { SLog.e("OcrGesture: 提交单指任务失败", it) }
+    }
+
+    private fun doSingleFire() {
+        if (!Cfg.ownScreenOcr() || !Cfg.ocrSingleFinger()) {
+            recycleSinglePending()
+            return
+        }
+        if (Cfg.sleepingNow()) {
+            SLog.i("OcrGesture: 单指跳过（灭屏/锁屏）")
+            recycleSinglePending()
+            return
+        }
+        if (!userUnlocked()) {
+            SLog.i("OcrGesture: 单指跳过（未解锁）")
+            recycleSinglePending()
+            return
+        }
+        if (runCatching { Hooks.imeShown() }.getOrDefault(false)) {
+            SLog.i("OcrGesture: 单指跳过（输入法可见）")
+            recycleSinglePending()
+            return
+        }
+        if (isSelfForeground()) {
+            SLog.i("OcrGesture: 单指跳过（浮层已在前台）")
+            recycleSinglePending()
+            return
+        }
+        var bmp = synchronized(singleLock) { singlePending.also { singlePending = null } }
+        val early = bmp != null
+        if (bmp == null) bmp = captureDisplay()
+        if (bmp == null) {
+            SLog.i("OcrGesture: 单指无帧，无法弹胶囊")
+            return
+        }
+        synchronized(singleLock) {
+            capsuleBmp?.let { if (!it.isRecycled) runCatching { it.recycle() } }
+            capsuleBmp = bmp
+        }
+        SLog.i("OcrGesture: 单指胶囊帧 frame=" + (if (early) "early" else "late"))
+        main.post {
+            val ctx = runCatching { Cfg.sysContext() }.getOrNull()
+            if (ctx == null) {
+                recycleCapsuleBmp()
+                return@post
+            }
+            val ok = OcrCapsule.show(
+                ctx,
+                onAction = { action -> onCapsuleAction(action) },
+                onDismiss = { recycleCapsuleBmp() },
+            )
+            SLog.i("OcrGesture: 单指胶囊显示=" + ok)
+            if (!ok) recycleCapsuleBmp()
+        }
+    }
+
+    /** 胶囊按钮点击：识屏/识图/识视频 存预截帧再拉起浮层；识别音乐 进 App 拉起音乐 App 识曲页。 */
+    private fun onCapsuleAction(action: OcrCapsule.Action) {
+        singleWorker.execute {
+            runCatching {
+                when (action) {
+                    OcrCapsule.Action.SCREEN, OcrCapsule.Action.IMAGE, OcrCapsule.Action.VIDEO -> {
+                        val bmp = synchronized(singleLock) { capsuleBmp }
+                        val path = if (bmp != null) savePre(bmp) else null
+                        recycleCapsuleBmp()
+                        val mode = when (action) {
+                            OcrCapsule.Action.SCREEN -> "screen"
+                            OcrCapsule.Action.IMAGE -> "image"
+                            else -> "video"
+                        }
+                        val ok = launchOverlay(mode)
+                        SLog.i("OcrGesture: 胶囊动作 " + action + " pre=" + (path ?: "无") + " launch=" + ok)
+                    }
+                    OcrCapsule.Action.MUSIC -> {
+                        recycleCapsuleBmp()
+                        val ok = launchOverlay("music")
+                        SLog.i("OcrGesture: 胶囊动作 识别音乐 launch=" + ok)
+                    }
+                }
+            }.onFailure { SLog.e("OcrGesture: 胶囊动作失败", it) }
         }
     }
 
@@ -441,10 +698,13 @@ object OcrGestureTrigger {
         if (!active || fired) return
         if (pendingBmp != null) return
         if (!eligible()) return
+        val gen = gestureGen
         val bmp = captureDisplay() ?: return
         var kept = false
         synchronized(lock) {
-            if (active && !fired && pendingBmp == null) {
+            // 只认同代次：触发（fired）后 active 已清 false，但这一代次的早帧仍必须保留给 doFire；
+            // 取消/新手势会让 gestureGen 变化，那种情况才丢弃。
+            if (gen == gestureGen && pendingBmp == null) {
                 pendingBmp = bmp
                 kept = true
             }
@@ -492,11 +752,13 @@ object OcrGestureTrigger {
         var bmp: Bitmap? = null
         try {
             bmp = synchronized(lock) { pendingBmp.also { pendingBmp = null } }
+            val early = bmp != null
             if (bmp == null) bmp = captureDisplay()
             val path = if (bmp != null) savePre(bmp) else null
             val ok = launchOverlay()
             SLog.i(
                 "OcrGesture: 触发完成 pre=" + (path ?: "无") + " launch=" + ok +
+                    " frame=" + (if (early) "early" else if (bmp != null) "late" else "none") +
                     " cost=" + (SystemClock.uptimeMillis() - t0) + "ms"
             )
         } catch (t: Throwable) {
@@ -687,7 +949,7 @@ object OcrGestureTrigger {
      * 拉起 `io.github.hexue3.oupao.ocr/com.oupao.wiz.OcrOverlayActivity`。
      * 首选 system_server 的 system Context 直接 startActivity；抛异常才退回 `am start`。
      */
-    private fun launchOverlay(): Boolean {
+    private fun launchOverlay(mode: String? = null): Boolean {
         val intent = Intent()
             .setClassName(PKG_SELF, OVERLAY_CLASS)
             .addFlags(
@@ -695,26 +957,34 @@ object OcrGestureTrigger {
                     Intent.FLAG_ACTIVITY_NO_ANIMATION or
                     Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
             )
+        if (!mode.isNullOrEmpty()) intent.putExtra("ocr_mode", mode)
         val c = runCatching { Cfg.sysContext() }.getOrNull()
         if (c != null) {
             try {
                 c.startActivity(intent)
-                SLog.i("OcrGesture: 已拉起 OcrOverlayActivity (startActivity)")
+                SLog.i("OcrGesture: 已拉起 OcrOverlayActivity mode=" + (mode ?: "screen"))
                 return true
             } catch (t: Throwable) {
                 SLog.e("OcrGesture: startActivity 失败，改用 am start", t)
             }
         }
-        return amStart()
+        return amStart(mode)
     }
 
-    private fun amStart(): Boolean = runCatching {
-        val p = Runtime.getRuntime().exec(
-            arrayOf(
-                "/system/bin/am", "start", "-n", "$PKG_SELF/$OVERLAY_CLASS",
-                "-f", "0x10210000" // NEW_TASK | NO_ANIMATION | EXCLUDE_FROM_RECENTS
-            )
-        )
+    private fun amStart(mode: String? = null): Boolean = runCatching {
+        val args = ArrayList<String>()
+        args.add("/system/bin/am")
+        args.add("start")
+        args.add("-n")
+        args.add("$PKG_SELF/$OVERLAY_CLASS")
+        args.add("-f")
+        args.add("0x10210000") // NEW_TASK | NO_ANIMATION | EXCLUDE_FROM_RECENTS
+        if (!mode.isNullOrEmpty()) {
+            args.add("--es")
+            args.add("ocr_mode")
+            args.add(mode)
+        }
+        val p = Runtime.getRuntime().exec(args.toTypedArray())
         runCatching { p.outputStream.close() }
         runCatching { p.errorStream.close() }
         val done = p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
