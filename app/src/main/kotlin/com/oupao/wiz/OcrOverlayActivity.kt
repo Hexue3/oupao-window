@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -88,8 +89,16 @@ class OcrOverlayActivity : ComponentActivity() {
     /** 每次 scan() +1；旧线程回到主线程发现 token 变了就丢弃（重试 / 重复触发时不打架）。 */
     private var scanToken = 0
 
+    /** 启动后这段时间内忽略点外关闭，避免两指长按抬指误触把浮层直接关掉。 */
+    private var createdAt = 0L
+    private var armedAt = 0L
+    private fun closeAllowed(): Boolean =
+        SystemClock.uptimeMillis() - createdAt > 900L && SystemClock.uptimeMillis() > armedAt
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        createdAt = SystemClock.uptimeMillis()
+        armedAt = createdAt + 900L
         setupWindow()
         // 冷启动时 App 进程可能还没人在 MainActivity 里设过 Cfg.ctx；补上后 Cfg 会惰性挂 prefs/文件兜底
         runCatching { if (Cfg.ctx == null) Cfg.ctx = applicationContext }
@@ -108,7 +117,7 @@ class OcrOverlayActivity : ComponentActivity() {
                 result = result.value,
                 failure = failure.value,
                 frame = frame.value,
-                onClose = { finish() },
+                onClose = { if (closeAllowed()) finish() },
                 onCopy = { copyText(it) },
                 onOpenUrl = { openUrl(it) },
                 onDial = { dial(it) },
