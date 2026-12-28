@@ -1,5 +1,8 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+import com.oupao.wiz.ocr.R
+
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
@@ -899,7 +902,7 @@ private fun LogPage() {
     val diag = center?.diagnostic?.value ?: "尚未运行诊断"
     val running = center?.running?.value == true
     var levelMenu by remember { mutableStateOf(false) }
-    var exportMsg by remember { mutableStateOf("打包 oupao.log + LSPosed 日志并分享") }
+    var exportMsg by remember { mutableStateOf("打包 oupao_ocr.log + LSPosed 日志并分享") }
     var exporting by remember { mutableStateOf(false) }
     val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val level = center?.mode ?: 0

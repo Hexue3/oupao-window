@@ -164,7 +164,7 @@ object Caps {
         if (name == "recents" && Cfg.isC17()) return true
         val c = Ui.appCtx ?: Cfg.ctx ?: return true
         val v = runCatching {
-            android.provider.Settings.Global.getString(c.contentResolver, "oupao_" + PREFIX + name)
+            android.provider.Settings.Global.getString(c.contentResolver, "oupao_ocr_" + PREFIX + name)
         }.getOrNull()
         return v != "0"
     }

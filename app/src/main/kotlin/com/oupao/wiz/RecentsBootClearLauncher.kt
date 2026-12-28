@@ -7,14 +7,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 名称：RecentsBootClearLauncher —— 桌面进程静默清空多任务列表（开机后一次）
  *
  * 进程/调用方：Launcher（挂在 Launcher.onCreate/onResume 之后）
- * 关键点：system_server 在开机 + user 0 解锁 + 开关打开时写 `sys.oupao.recents.clear_at`；
+ * 关键点：system_server 在开机 + user 0 解锁 + 开关打开时写 `sys.oupao_ocr.recents.clear_at`；
  *         这里起后台线程等这个时间戳，出现即开始调 removeAllVisibleRecentTasks()，
  *         失败每秒重试（vendor controller 未初始化时会 NPE，就绪后即成功），成功后写 cleared_at。
  *         这条路等价于桌面原生 removeAllRecentTasks() 的 binder 调用，不需要打开多任务界面。
  */
 internal object RecentsBootClearLauncher {
 
-    private const val P_CLEAR_AT = "sys.oupao.recents.clear_at"
+    private const val P_CLEAR_AT = "sys.oupao_ocr.recents.clear_at"
     private const val SP = "oupao_recents_boot"
     private const val KEY_AT = "cleared_at"
     /** 时间戳后 10 分钟内处理，避免很久以后 launcher 重启又清一次 */

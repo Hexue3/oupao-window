@@ -19,14 +19,14 @@ import android.os.Bundle
  *     --es url "https://www.coolapk.com/feed/74633413"
  * ```
  * 注意：判定里默认跳过本模块包名，测试时要先
- * `setprop persist.oupao.xz_allow_self 1`。
+ * `setprop persist.oupao_ocr.xz_allow_self 1`。
  */
 class XzTest : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         try {
             // 安全阀：本接收器是导出的自测通道，必须显式打开属性才生效，
             // 否则任何应用都能借它拉起任意 URL。
-            if ("1" != Cfg.getProp("persist.oupao.xz_allow_self", "0")) {
+            if ("1" != Cfg.getProp("persist.oupao_ocr.xz_allow_self", "0")) {
                 SLog.i("XzTest: 未开启 xz_allow_self，忽略")
                 return
             }

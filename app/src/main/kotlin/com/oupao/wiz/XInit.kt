@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import java.util.concurrent.ConcurrentHashMap

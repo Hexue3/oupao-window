@@ -319,7 +319,7 @@ object MorePanel {
                 // 空列表要带哨兵值，否则接收端的空串保护会把它丢掉
                 val send = if (next.isEmpty()) com.oupao.wiz.Cfg.PINS_EMPTY else next
                 com.oupao.wiz.Ev.send(
-                    com.oupao.wiz.Ev.it("io.github.hexue3.oupao.CFG")
+                    com.oupao.wiz.Ev.it("io.github.hexue3.oupao.ocr.CFG")
                         .putExtra("oupao_idx_pins", send)
                 )
             } catch (ignore: Throwable) {
@@ -1700,7 +1700,7 @@ object MorePanel {
                             val ok = c != null && Tools.fire(c, tid)
                             if (!ok && c != null) {
                                 c.sendBroadcast(
-                                    android.content.Intent("io.github.hexue3.oupao.TOOL")
+                                    android.content.Intent("io.github.hexue3.oupao.ocr.TOOL")
                                         .putExtra("id", tid)
                                 )
                             }
@@ -1932,7 +1932,7 @@ object MorePanel {
             val seg = tag.split("#").toTypedArray()
             if (seg.size >= 2) {
                 c!!.sendBroadcast(
-                    android.content.Intent("io.github.hexue3.oupao.CLONE")
+                    android.content.Intent("io.github.hexue3.oupao.ocr.CLONE")
                         .putExtra("pkg", seg[0]).putExtra("cls", seg[1])
                         .putExtra("user", uidOf(tag))
                 )

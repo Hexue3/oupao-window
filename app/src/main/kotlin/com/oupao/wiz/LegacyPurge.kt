@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 import java.io.File
 
 /**
@@ -12,7 +14,7 @@ import java.io.File
  */
 object LegacyPurge {
 
-    private const val SYS_DIR = "/data/system/oupao_cfg"
+    private const val SYS_DIR = "/data/system/oupao_ocr_cfg"
     private const val APP_DIR = "/data/data/" + BuildConfig.APPLICATION_ID + "/files/cfg"
 
     /** 两侧都可能存在的死键（旧振动键 + 已合并/已移除的开关 + 旧日志计时键） */

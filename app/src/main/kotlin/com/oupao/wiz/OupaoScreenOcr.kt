@@ -1,13 +1,15 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
-import com.oupao.wiz.ocr.LinkClassifier
-import com.oupao.wiz.ocr.OcrEngine
-import com.oupao.wiz.ocr.QrCodes
+import com.oupao.wiz.ocrkit.LinkClassifier
+import com.oupao.wiz.ocrkit.OcrEngine
+import com.oupao.wiz.ocrkit.QrCodes
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -21,8 +23,9 @@ import java.util.concurrent.TimeUnit
  *  - 总开关 `Cfg.ownScreenOcr()`（功能根页底部「欧泡自创识屏」）关着 → 只弹提示，不抓屏；
  *  - 抓屏：root `su -c 'exec timeout -s KILL 15s sh -c "exec /system/bin/screencap -p"'`
  *    （与 Aicy Bridge 的 CaptureService.capturePng 同一条路），PNG 落 App 缓存目录；
- *  - 识别：com.oupao.wiz.ocr.OcrEngine（离线 PP-OCRv5）+ QrCodes + LinkClassifier；
- *  - 面板：[OcrOverlayActivity] 里 Compose 自绘，不依赖任何外部识屏 App。
+ *  - 识别：com.oupao.wiz.ocrkit.OcrEngine（离线 PP-OCRv5）+ QrCodes + LinkClassifier；
+ *  - 面板：[OcrOverlayActivity] 里 Compose 自绘：抓到的这一帧做全屏背景（冻结当前页面），
+ *    结果内容铺满屏幕，不依赖任何外部识屏 App。
  */
 object OupaoScreenOcr {
 
@@ -83,11 +86,13 @@ object OupaoScreenOcr {
         val app = context.applicationContext
         val started = SystemClock.elapsedRealtime()
         val file = capture(app)
-            ?: return ScanOutcome.Failed("抓屏失败，请确认本模块已获得 root 权限")
+            ?: return ScanOutcome.Failed("抓屏失败，请确认已在 SukiSU 给本模块授权 ROOT")
         val bitmap = decode(file)
-        // 截图只用于这次识别：解码完立刻删（隐私，不把屏幕留在缓存里）
-        runCatching { file.delete() }
-        if (bitmap == null) return ScanOutcome.Failed("截图解码失败")
+        if (bitmap == null) {
+            runCatching { file.delete() }
+            return ScanOutcome.Failed("截图解码失败")
+        }
+        // 这一帧保留在缓存里：结果页拿它当全屏背景（冻结当前画面），Activity onDestroy 时由 cleanup() 清掉。
         try {
             if (!OcrEngine.available(app)) {
                 SLog.i("OupaoScreenOcr: OCR 引擎不可用（缺 so 或 ocr 模型资产）")
@@ -114,14 +119,25 @@ object OupaoScreenOcr {
 
     private fun captureFile(c: Context): File = File(c.cacheDir, "oupao_screen_ocr/frame.png")
 
-    /** 浮层销毁时清掉抓屏残留（正常情况下 scan 解码后已经删了）。 */
+    /**
+     * 结果页背景用的那一帧：抓屏时留下的 PNG（识别后不再立刻删），按全分辨率解码。
+     * 没有帧（抓屏失败）返回 null。Activity onDestroy 时一并清理。
+     */
+    @JvmStatic
+    fun frameBitmap(context: Context): Bitmap? {
+        val f = captureFile(context.applicationContext)
+        return if (f.exists()) decode(f) else null
+    }
+
+    /** 浮层销毁时清掉抓屏残留（帧一直留到 Activity onDestroy，见 [frameBitmap]）。 */
     fun cleanup(c: Context) {
         runCatching { captureFile(c.applicationContext).delete() }
     }
 
     /**
      * root 抓屏：`su -c 'exec timeout -s KILL 15s sh -c "exec /system/bin/screencap -p"'`，
-     * stdout 的 PNG 直接写进缓存文件（stderr 单独排空，不混进数据流）。
+     * stdout 的 PNG 直接写进缓存文件（stderr 单独排空不混进数据流）。
+     * 需要在 SukiSU「超级用户」里给本模块授权 ROOT（新包名不会继承正式版授权）。
      */
     private fun capture(app: Context): File? {
         val out = captureFile(app)
@@ -131,9 +147,9 @@ object OupaoScreenOcr {
         }
         var process: Process? = null
         try {
-            val inner = "exec /system/bin/screencap -p"
-            val command = "exec timeout -s KILL 15s sh -c " + shellQuote(inner)
-            val p = ProcessBuilder("/system/bin/su", "-c", command).start()
+            // 注意：本机 sh -c "exec /system/bin/screencap -p" 经 stdout 重定向会产出 0 字节 PNG；
+            // 直接让 su 跑 /system/bin/screencap -p（不经 sh/timeout 包一层）实测稳定。
+            val p = ProcessBuilder("/system/bin/su", "-c", "/system/bin/screencap -p").start()
             process = p
             runCatching { p.outputStream.close() }
             // stderr 单独排空（redirectErrorStream 会把 su/timeout 的提示写进 PNG 数据流）

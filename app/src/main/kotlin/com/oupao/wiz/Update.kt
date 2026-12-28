@@ -1,5 +1,8 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+import com.oupao.wiz.ocr.R
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -25,7 +28,7 @@ import java.net.URL
  * - 公开仓库，**不需要任何令牌**；但 `api.github.com` 在国内网络/代理下经常被拦（403），
  *   所以走 github.com 的公开页面：`releases.atom` 取最新 tag → APK 按命名约定拼路径；
  * - 下载支持**暂停/继续**（HTTP Range 续传），进度同时写进通知栏，完成后点通知直接安装；
- * - 调试用：`persist.oupao.update_api` 可把根地址指向本地 mock（默认 https://github.com）。
+ * - 调试用：`persist.oupao_ocr.update_api` 可把根地址指向本地 mock（默认 https://github.com）。
  */
 object Update {
 
@@ -36,9 +39,9 @@ object Update {
     private const val CH_ID = "oupao_update"
     private const val NID = 0x4f55
 
-    const val ACTION_PAUSE = "io.github.hexue3.oupao.UPDATE_PAUSE"
-    const val ACTION_RESUME = "io.github.hexue3.oupao.UPDATE_RESUME"
-    const val ACTION_INSTALL = "io.github.hexue3.oupao.UPDATE_INSTALL"
+    const val ACTION_PAUSE = "io.github.hexue3.oupao.ocr.UPDATE_PAUSE"
+    const val ACTION_RESUME = "io.github.hexue3.oupao.ocr.UPDATE_RESUME"
+    const val ACTION_INSTALL = "io.github.hexue3.oupao.ocr.UPDATE_INSTALL"
 
     enum class Phase { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, DOWNLOADING, PAUSED, READY, ERROR }
 
@@ -103,10 +106,10 @@ object Update {
 
     /**
      * 访问根地址：直连 github.com；国内无代理时 github.com 可能被墙，
-     * 再试一次 GitHub 反代（gh-proxy.com）。有 `persist.oupao.update_api` 时只用它（调试）。
+     * 再试一次 GitHub 反代（gh-proxy.com）。有 `persist.oupao_ocr.update_api` 时只用它（调试）。
      */
     private fun bases(): List<String> {
-        val over = runCatching { Cfg.getProp("persist.oupao.update_api", "") }.getOrDefault("").trim()
+        val over = runCatching { Cfg.getProp("persist.oupao_ocr.update_api", "") }.getOrDefault("").trim()
         val direct = if (over.isEmpty()) "https://github.com" else over.trimEnd('/')
         return listOf(direct, "https://gh-proxy.com/https://github.com").distinct()
     }

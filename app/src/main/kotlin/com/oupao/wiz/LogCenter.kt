@@ -132,7 +132,7 @@ class LogCenter(private val context: Context) {
         refresh()
         SLog.listener = logListener
         runCatching {
-            val filter = IntentFilter("io.github.hexue3.oupao.DIAG")
+            val filter = IntentFilter("io.github.hexue3.oupao.ocr.DIAG")
             if (android.os.Build.VERSION.SDK_INT >= 33) {
                 appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
             } else {
@@ -203,7 +203,7 @@ class LogCenter(private val context: Context) {
     }
 
     companion object {
-        private const val LOG_PATH = "/data/system/oupao.log"
+        private const val LOG_PATH = "/data/system/oupao_ocr.log"
         private const val TAIL_BYTES = 96_000L
         private const val MAX_TEXT = 120_000
     }

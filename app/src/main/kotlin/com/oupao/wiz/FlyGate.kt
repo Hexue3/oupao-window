@@ -618,7 +618,7 @@ object FlyGate {
                 // 3839：注入事件（deviceId=0）一律放行——这是 FlyZone 补发的点击
                 if (ev.deviceId == 0) return
                 // 3839：输入法打开时不要摘流，否则键盘最下排那几个键会变死键
-                if ("1" == com.oupao.wiz.FlyState.raw("sys.oupao.ime").trim()) return
+                if ("1" == com.oupao.wiz.FlyState.raw("sys.oupao_ocr.ime").trim()) return
                 val ctx = param.thisObject as? Context
                 // 2833：兜底挂上的方法里，返回 boolean 的那个很可能就是「能不能响应手势」，
                 //   菜单展开时直接返回 false，把这条手势链彻底掐掉。

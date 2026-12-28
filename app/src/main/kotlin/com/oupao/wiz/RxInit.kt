@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 import android.content.Context
 import android.content.IntentFilter
 import java.io.FileInputStream

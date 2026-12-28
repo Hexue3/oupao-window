@@ -29,7 +29,7 @@ object NotifBoxNc {
     private const val KEY_ANCHOR = "key_lock_screen_notification"
     private const val KEY_GROUP = "app_notification_settings"
     private const val KEY_CAT = "oupao_notif_box_cat"
-    private const val G_SCROLL = "oupao_notifbox_scroll"
+    private const val G_SCROLL = "oupao_ocr_notifbox_scroll"
 
     fun install(cl: ClassLoader?): Int {
         val f = runCatching { Rt.cls(cl, "com.oplus.notificationmanager.fragments.BasePreferenceFragment") }
@@ -145,7 +145,7 @@ object NotifBoxNc {
         val screen = Rt.callNoArg(frag, "getPreferenceScreen") ?: return
         injectedScreen = screen
         dbg = runCatching {
-            android.provider.Settings.Global.getInt(ctx.contentResolver, "oupao_nbx_dbg", 0) == 1
+            android.provider.Settings.Global.getInt(ctx.contentResolver, "oupao_ocr_nbx_dbg", 0) == 1
         }.getOrDefault(false)
         // 调试开关打开时，才补挂那条超热的 adapter 诊断钩子（默认不挂，见 install）。
         if (dbg && adapterHookTried.compareAndSet(false, true)) {
@@ -371,7 +371,7 @@ object NotifBoxNc {
         if (!ok) {
             // 远程 prefs 不可用（老框架）→ 退回原行为：写 Global
             runCatching {
-                android.provider.Settings.Global.putInt(ctx.contentResolver, "oupao_" + key, if (v) 1 else 0)
+                android.provider.Settings.Global.putInt(ctx.contentResolver, "oupao_ocr_" + key, if (v) 1 else 0)
             }.onFailure { SLog.e("$TAG: 写 Settings.Global 失败 $key", it) }
         }
         SLog.i("$TAG: 设置页开关 $key=$v prefs=$ok")

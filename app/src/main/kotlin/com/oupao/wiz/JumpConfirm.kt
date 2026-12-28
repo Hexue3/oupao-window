@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 import java.io.File
 
 /**

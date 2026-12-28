@@ -22,9 +22,9 @@ package com.oupao.wiz
  */
 object FlyState {
 
-    const val P_OPEN = "sys.oupao.fly.open"
-    const val P_R = "sys.oupao.fly.r"
-    const val P_LR = "sys.oupao.fly.lr"
+    const val P_OPEN = "sys.oupao_ocr.fly.open"
+    const val P_R = "sys.oupao_ocr.fly.r"
+    const val P_LR = "sys.oupao_ocr.fly.lr"
 
     @Volatile
     private var get: java.lang.reflect.Method? = null
@@ -59,7 +59,7 @@ object FlyState {
     /** 只有 system_server 写成功 */
     @JvmStatic
     fun put(name: String, value: String): Boolean {
-        // 已卸载：不再写 sys.oupao.* 属性（否则卸载清理删完，sync 循环下一秒又写回来）
+        // 已卸载：不再写 sys.oupao_ocr.* 属性（否则卸载清理删完，sync 循环下一秒又写回来）
         if (UninstallClean.dead) return false
         try {
             var m = set
@@ -87,7 +87,7 @@ object FlyState {
      *
      * 3290：**以实际属性值为准**再决定写不写。
      * 3289 那种"内存里记上次值"的做法，一旦开机时 `SystemProperties.set` 失败
-     * 就会把内存值记成已发布 → 之后永远不再重试 → `sys.oupao.fly.lr` 恒为 0
+     * 就会把内存值记成已发布 → 之后永远不再重试 → `sys.oupao_ocr.fly.lr` 恒为 0
      * → 桌面 FlyGate 判 `gate=false` → 手势穿透到桌面/应用。
      * 现在每次读一下属性，不一致就重写；写失败下一轮 sync 会自动补。
      */

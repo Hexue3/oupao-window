@@ -8,7 +8,7 @@ import android.os.Bundle
 /**
  * 名称：自测 Activity（用 startActivityForResult 打开一个链接）
  *
- * 进程/调用方：模块 App（仅自测，需先开 persist.oupao.xz_allow_self）
+ * 进程/调用方：模块 App（仅自测，需先开 persist.oupao_ocr.xz_allow_self）
  * 关键点：真实 Activity + startActivityForResult 才能复现「带 resultTo」的启动路径；
  *   mode=pending 时改用 PendingIntent 发起，模拟不进 ATMS 公开入口的启动。
  *
@@ -19,7 +19,7 @@ import android.os.Bundle
  *
  * 用法（需先开自测属性）：
  * ```
- * setprop persist.oupao.xz_allow_self 1
+ * setprop persist.oupao_ocr.xz_allow_self 1
  * adb shell am start -n com.oupao.wiz/.XzAct --es url "https://www.coolapk.com/feed/74633413"
  * ```
  */
@@ -27,7 +27,7 @@ class XzAct : Activity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         try {
-            if ("1" != Cfg.getProp("persist.oupao.xz_allow_self", "0")) {
+            if ("1" != Cfg.getProp("persist.oupao_ocr.xz_allow_self", "0")) {
                 SLog.i("XzAct: 未开启 xz_allow_self，直接退出")
                 finish()
                 return

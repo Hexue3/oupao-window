@@ -11,7 +11,7 @@ import java.util.Locale
 /**
  * 名称：SLog —— 模块统一日志（分级 / 去重 / 节流 / 落盘）
  *
- * 进程/调用方：所有进程（含 system_server，落盘路径 /data/system/oupao.log）
+ * 进程/调用方：所有进程（含 system_server，落盘路径 /data/system/oupao_ocr.log）
  * 关键点：级别：oupao_log_quiet=1 → 0(静默)，否则 2(详细)，结果缓存 5536ms；
  *         同 tag + 同 msg 在 1s 内只输出一次；同一 tag 每 everyMs 只输出一次（r()）；
  *         落盘超过 8MB 用截断而不是删除（删除会让其它线程持有的 writer 写进不可见的 inode）。
@@ -20,7 +20,7 @@ import java.util.Locale
 object SLog {
 
     private const val TAG = "oupao"
-    private const val LOG_PATH = "/data/system/oupao.log"
+    private const val LOG_PATH = "/data/system/oupao_ocr.log"
     // 1744 起日志上限从 2MB 放宽到 4MB，3279 再放宽到 8MB
     // （默认详细级别下 V 日志较多，4MB 太快被截断）
     private const val MAX_LOG_SIZE = 8 * 1024 * 1024

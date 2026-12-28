@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
@@ -14,6 +15,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,10 +28,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.itos.coui.icons.CouiIcons
@@ -48,7 +51,7 @@ import com.itos.coui.layout.CouiPageColors
 import com.itos.coui.text.CouiTextKind
 
 /**
- * 名称：OcrOverlayActivity —— 自创识屏的全屏透明浮层（识别胶囊 + 结果面板）
+ * 名称：OcrOverlayActivity —— 自创识屏的全屏透明浮层（识别胶囊 → 全屏结果）
  *
  * 进程/调用方：模块 App 进程；由 system_server / 侧边栏里的工具入口
  *   Tools.fire("oupao_screen_ocr") → OupaoScreenOcr.fire() 拉起（FLAG_ACTIVITY_NEW_TASK）。
@@ -56,10 +59,14 @@ import com.itos.coui.text.CouiTextKind
  *  - 窗口全透明、不压暗背后内容：抓屏时 screencap 拍到的是底层 App 的真实画面；
  *  - 总开关 `Cfg.ownScreenOcr()`（「功能」根页底部「欧泡自创识屏」）关着 → Toast 提示后直接 finish，
  *    一次抓屏都不做；
+ *  - 抓屏时序：先 `decorView.alpha = 0f` 再抓帧（否则「正在识别..」胶囊会被一起识别进正文），
+ *    拿到结果后 alpha = 1f；
  *  - 抓屏/OCR/二维码在后台线程（OupaoScreenOcr.scan），完成后切回主线程更新 Compose 状态；
- *  - 面板是 Compose 自绘（玻璃胶囊 + 圆角卡片），配色/文字/图标全部走 COUI：
- *    CouiShellTheme + rememberPageColors() + CouiTextKind + CouiIcons.Filled.ScanDocument；
- *    不依赖任何外部识屏 App / picker。
+ *  - 结果页：抓到的那一帧 PNG 做全屏背景（冻结当前页面），上面盖一层轻遮罩，识别结果
+ *    （文字/链接/电话/二维码/复制/关闭）直接铺满屏幕，不再有悬浮卡片外框；
+ *    帧在 onDestroy 时才清（OupaoScreenOcr.cleanup）；
+ *  - 配色/文字/图标全部走 COUI：CouiShellTheme + CouiTextKind + CouiIcons.Filled.ScanDocument；
+ *    遮罩上的文字用固定浅色（背景是任意截图，不能跟日/夜主题走）。
  */
 class OcrOverlayActivity : ComponentActivity() {
 
@@ -67,6 +74,8 @@ class OcrOverlayActivity : ComponentActivity() {
     private val phase = mutableStateOf(0)
     private val result = mutableStateOf<OupaoScreenOcr.Result?>(null)
     private val failure = mutableStateOf("")
+    /** 抓到的那一帧：结果页拿它当全屏背景（冻结当前页面）；onDestroy 时释放 */
+    private val frame = mutableStateOf<Bitmap?>(null)
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -84,11 +93,15 @@ class OcrOverlayActivity : ComponentActivity() {
             finish()
             return
         }
+        // 先抓屏再显示胶囊：窗口亮出来后 Compose 的「正在识别..」会被 screencap 一起拍进去。
+        // 抓屏/识别期间保留空白透明窗口，等拿到帧后再切 phase=0 显示胶囊。
+        window.decorView.alpha = 0f
         setContent {
             OcrOverlayScreen(
                 phase = phase.value,
                 result = result.value,
                 failure = failure.value,
+                frame = frame.value,
                 onClose = { finish() },
                 onCopy = { copyText(it) },
                 onOpenUrl = { openUrl(it) },
@@ -101,12 +114,17 @@ class OcrOverlayActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (Cfg.ownScreenOcr()) scan() else finish()
+        if (Cfg.ownScreenOcr()) {
+            window.decorView.alpha = 0f
+            scan()
+        } else finish()
     }
 
     override fun onDestroy() {
         scanToken++
         main.removeCallbacksAndMessages(null)
+        runCatching { frame.value?.let { if (!it.isRecycled) it.recycle() } }
+        frame.value = null
         OupaoScreenOcr.cleanup(this)
         super.onDestroy()
     }
@@ -130,17 +148,27 @@ class OcrOverlayActivity : ComponentActivity() {
         phase.value = 0
         result.value = null
         failure.value = ""
+        runCatching { frame.value?.let { if (!it.isRecycled) it.recycle() } }
+        frame.value = null
+        // 抓屏期间保持透明空白窗口：先抓帧，再显示「正在识别..」胶囊，避免胶囊被一起识别进正文。
+        window.decorView.alpha = 0f
         Thread({
-            // 等呼出菜单彻底收起、本页窗口画好再抓屏（Tools.fire 已经等过 220ms，这里再让一点）
-            runCatching { Thread.sleep(160L) }
             val out = try {
                 OupaoScreenOcr.scan(applicationContext)
             } catch (t: Throwable) {
                 SLog.e("OcrOverlay: 识屏异常", t)
                 OupaoScreenOcr.ScanOutcome.Failed("识屏失败：" + (t.message ?: t.toString()))
             }
+            // 结果页全屏背景：抓到的这一帧（PNG 一直留到 Activity onDestroy）
+            val shot: Bitmap? = runCatching { OupaoScreenOcr.frameBitmap(applicationContext) }.getOrNull()
             main.post {
-                if (isDestroyed || isFinishing || token != scanToken) return@post
+                if (isDestroyed || isFinishing || token != scanToken) {
+                    runCatching { shot?.let { if (!it.isRecycled) it.recycle() } }
+                    return@post
+                }
+                window.decorView.alpha = 1f
+                frame.value = shot
+                phase.value = 0
                 when (out) {
                     is OupaoScreenOcr.ScanOutcome.Ok -> {
                         val r = out.result
@@ -191,13 +219,21 @@ class OcrOverlayActivity : ComponentActivity() {
     }
 }
 
-// ---------------------------------------------------------------- 自绘界面（COUI 主题 + 自绘玻璃外框）
+// ---------------------------------------------------------------- 自绘界面（全屏：冻结的那一帧做背景 + 轻遮罩承载结果）
+
+/** 遮罩上的文字固定浅色：背景是任意截图，不能跟日/夜主题走 */
+private val OcrTitleColor = Color(0xFFFFFFFF)
+private val OcrSummaryColor = Color(0xCCFFFFFF)
+private val OcrAccentColor = Color(0xFF9CC8FF)
+private val OcrScrim = Color(0x99000000)
+private val OcrLine = Color(0x26FFFFFF)
 
 @Composable
 private fun OcrOverlayScreen(
     phase: Int,
     result: OupaoScreenOcr.Result?,
     failure: String,
+    frame: Bitmap?,
     onClose: () -> Unit,
     onCopy: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -206,19 +242,31 @@ private fun OcrOverlayScreen(
 ) {
     // 浮层不是页面、没有 Scaffold，但配色/文字样式仍然走同一套 COUI 主题（日夜一致）
     CouiShellTheme(dark = Dark.isNight()) {
-        val colors = rememberPageColors()
-        val outside = remember { MutableInteractionSource() }
-        Box(
-            // 点卡片外面空白处 = 关闭
-            Modifier.fillMaxSize().clickable(interactionSource = outside, indication = null) { onClose() },
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(Modifier.fillMaxSize()) {
+            // 背景：抓屏时留下的那一帧（冻结当前页面，不是实时画面）
+            if (frame != null && !frame.isRecycled) {
+                Image(
+                    bitmap = frame.asImageBitmap(),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
             when (phase) {
-                1 -> if (result != null) {
-                    OcrResultPanel(result, colors, onClose, onCopy, onOpenUrl, onDial)
+                1 -> if (result != null) OcrResultScreen(result, onClose, onCopy, onOpenUrl, onDial)
+                2 -> OcrMessageScreen(failure, onClose, onRetry)
+                else -> {
+                    val colors = rememberPageColors()
+                    val outside = remember { MutableInteractionSource() }
+                    Box(
+                        // 识别中：点空白处 = 关闭
+                        Modifier.fillMaxSize()
+                            .clickable(interactionSource = outside, indication = null) { onClose() },
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        Box(Modifier.padding(end = 8.dp)) { RecognizeCapsule(colors) }
+                    }
                 }
-                2 -> OcrMessagePanel(failure, colors, onClose, onRetry)
-                else -> Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { RecognizeCapsule(colors) }
             }
         }
     }
@@ -247,60 +295,68 @@ private fun RecognizeCapsule(colors: CouiPageColors) {
     }
 }
 
+/** 顶部一行：标题「欧泡识屏」+ 关闭。 */
 @Composable
-private fun OcrResultPanel(
+private fun OcrTitleBar(onClose: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CouiIcon(CouiIcons.Filled.ScanDocument, OcrAccentColor, 22.dp)
+        Spacer(Modifier.width(8.dp))
+        CouiText("欧泡识屏", kind = CouiTextKind.ItemTitle, color = OcrTitleColor, maxLines = 1)
+        Spacer(Modifier.weight(1f))
+        ActionText("关闭", OcrSummaryColor, onClose)
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(OcrLine))
+}
+
+/** 结果页：全屏轻遮罩 + 顶部标题栏 + 铺满屏幕的结果内容 + 底部「复制全部 / 关闭」。 */
+@Composable
+private fun OcrResultScreen(
     r: OupaoScreenOcr.Result,
-    colors: CouiPageColors,
     onClose: () -> Unit,
     onCopy: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
     onDial: (String) -> Unit,
 ) {
-    val shape = RoundedCornerShape(26.dp)
     val swallow = remember { MutableInteractionSource() }
     Column(
         Modifier
-            .padding(horizontal = 16.dp)
-            .widthIn(max = 420.dp)
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.card)
-            .border(1.dp, colors.divider, shape)
+            .fillMaxSize()
+            .background(OcrScrim)
             .clickable(interactionSource = swallow, indication = null) {}
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .systemBarsPadding(),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CouiIcon(CouiIcons.Filled.ScanDocument, colors.accent, 22.dp)
-            Spacer(Modifier.width(8.dp))
-            CouiText("欧泡识屏", kind = CouiTextKind.ItemTitle, color = colors.title, maxLines = 1)
-            Spacer(Modifier.weight(1f))
-            ActionText("关闭", colors.summary, onClose)
-        }
-        CouiDivider(0.dp)
+        OcrTitleBar(onClose)
 
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
         ) {
             // 识别文本
             if (r.text.isNotEmpty()) {
                 CouiText(
                     r.text,
-                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                    Modifier.fillMaxWidth().padding(top = 14.dp),
                     kind = CouiTextKind.ItemTitle,
-                    color = colors.title,
+                    color = OcrTitleColor,
                 )
             } else {
                 CouiText(
                     "没有识别到文字",
-                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                    Modifier.fillMaxWidth().padding(top = 14.dp),
                     kind = CouiTextKind.ItemSummary,
-                    color = colors.summary,
+                    color = OcrSummaryColor,
                 )
             }
 
             // 链接：点一下用系统浏览器打开
             if (r.links.isNotEmpty()) {
-                SectionLabel("链接", colors)
+                SectionLabel("链接")
                 r.links.forEach { link ->
                     CouiText(
                         link,
@@ -310,7 +366,7 @@ private fun OcrResultPanel(
                             .clickable { onOpenUrl(link) }
                             .padding(vertical = 6.dp),
                         kind = CouiTextKind.ItemSummary,
-                        color = colors.accent,
+                        color = OcrAccentColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -319,7 +375,7 @@ private fun OcrResultPanel(
 
             // 电话：点一下打开拨号盘
             if (r.phones.isNotEmpty()) {
-                SectionLabel("电话", colors)
+                SectionLabel("电话")
                 r.phones.forEach { phone ->
                     CouiText(
                         phone,
@@ -329,7 +385,7 @@ private fun OcrResultPanel(
                             .clickable { onDial(phone) }
                             .padding(vertical = 6.dp),
                         kind = CouiTextKind.ItemTitle,
-                        color = colors.accent,
+                        color = OcrAccentColor,
                         maxLines = 1,
                     )
                 }
@@ -337,83 +393,77 @@ private fun OcrResultPanel(
 
             // 二维码结果：内容 + 复制（是网址时还能直接打开）
             if (r.qrCodes.isNotEmpty()) {
-                SectionLabel("二维码", colors)
+                SectionLabel("二维码")
                 r.qrCodes.forEach { code ->
                     CouiText(
                         code,
                         Modifier.fillMaxWidth().padding(top = 2.dp),
                         kind = CouiTextKind.ItemSummary,
-                        color = colors.title,
+                        color = OcrTitleColor,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ActionText("复制", colors.accent) { onCopy(code) }
+                        ActionText("复制", OcrAccentColor) { onCopy(code) }
                         if (isWebUrl(code)) {
-                            ActionText("打开", colors.accent) { onOpenUrl(code) }
+                            ActionText("打开", OcrAccentColor) { onOpenUrl(code) }
                         }
                     }
                 }
             }
+            Spacer(Modifier.height(8.dp))
         }
 
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OcrButton("复制全部", true, colors, Modifier.weight(1f)) { onCopy(r.text) }
-            OcrButton("关闭", false, colors, Modifier.weight(1f), onClose)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OcrButton("复制全部", true, Modifier.weight(1f)) { onCopy(r.text) }
+            OcrButton("关闭", false, Modifier.weight(1f), onClose)
         }
     }
 }
 
+/** 失败页：同样全屏遮罩 + 标题栏，给「重试 / 关闭」。 */
 @Composable
-private fun OcrMessagePanel(
+private fun OcrMessageScreen(
     message: String,
-    colors: CouiPageColors,
     onClose: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(26.dp)
     val swallow = remember { MutableInteractionSource() }
     Column(
         Modifier
-            .padding(horizontal = 16.dp)
-            .widthIn(max = 420.dp)
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.card)
-            .border(1.dp, colors.divider, shape)
+            .fillMaxSize()
+            .background(OcrScrim)
             .clickable(interactionSource = swallow, indication = null) {}
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .systemBarsPadding(),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CouiIcon(CouiIcons.Filled.ScanDocument, colors.accent, 22.dp)
-            Spacer(Modifier.width(8.dp))
-            CouiText("欧泡识屏", kind = CouiTextKind.ItemTitle, color = colors.title, maxLines = 1)
-            Spacer(Modifier.weight(1f))
-            ActionText("关闭", colors.summary, onClose)
-        }
-        CouiDivider(0.dp)
+        OcrTitleBar(onClose)
         CouiText(
             message.ifBlank { "识屏失败，请稍后再试" },
-            Modifier.fillMaxWidth().padding(top = 12.dp),
-            kind = CouiTextKind.ItemSummary,
-            color = colors.summary,
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
+            kind = CouiTextKind.ItemTitle,
+            color = OcrTitleColor,
         )
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OcrButton("重试", true, colors, Modifier.weight(1f), onRetry)
-            OcrButton("关闭", false, colors, Modifier.weight(1f), onClose)
+        Spacer(Modifier.weight(1f))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OcrButton("重试", true, Modifier.weight(1f), onRetry)
+            OcrButton("关闭", false, Modifier.weight(1f), onClose)
         }
     }
 }
 
 @Composable
-private fun SectionLabel(text: String, colors: CouiPageColors) {
+private fun SectionLabel(text: String) {
     CouiText(
         text,
         Modifier.padding(top = 12.dp, bottom = 2.dp),
         kind = CouiTextKind.GroupTitle,
-        color = colors.summary,
+        color = OcrSummaryColor,
         maxLines = 1,
     )
 }
@@ -436,7 +486,6 @@ private fun ActionText(text: String, color: Color, onClick: () -> Unit) {
 private fun OcrButton(
     text: String,
     primary: Boolean,
-    colors: CouiPageColors,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -444,8 +493,8 @@ private fun OcrButton(
     Box(
         modifier
             .clip(shape)
-            .background(if (primary) colors.accent else Color.Transparent)
-            .border(1.dp, if (primary) colors.accent else colors.divider, shape)
+            .background(if (primary) Color(0xFF2F7BF6) else Color(0x33000000))
+            .border(1.dp, if (primary) Color(0xFF2F7BF6) else Color(0x66FFFFFF), shape)
             .clickable { onClick() }
             .padding(vertical = 11.dp),
         contentAlignment = Alignment.Center,
@@ -453,7 +502,7 @@ private fun OcrButton(
         CouiText(
             text,
             kind = CouiTextKind.ItemTitle,
-            color = if (primary) Color.White else colors.title,
+            color = Color.White,
             maxLines = 1,
         )
     }

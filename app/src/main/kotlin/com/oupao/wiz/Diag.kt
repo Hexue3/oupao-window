@@ -1,11 +1,13 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 /**
  * 名称：运行环境诊断
  *
  * 进程/调用方：system_server 侧收集，模块 App 通过广播 com.oupao.wiz.DIAG_REQ 请求
  * 关键点：把 ROM 版本、模块构建、关键类是否可达等写进 map，随 DIAG 广播回包，
- *   同时双份落盘（/data/system/oupao_diag 与 App 私有 files/diag），
+ *   同时双份落盘（/data/system/oupao_ocr_diag 与 App 私有 files/diag），
  *   回包 extra 丢失时 App 仍能从文件读回上次结果。
  */
 class Diag {
@@ -99,10 +101,10 @@ class Diag {
             }
             val v4 = v2_1.toString().toByteArray()
             try {
-                val v0_5 = java.io.FileOutputStream("/data/system/oupao_diag")
+                val v0_5 = java.io.FileOutputStream("/data/system/oupao_ocr_diag")
                 v0_5.write(v4)
                 v0_5.close()
-                android.system.Os.chmod("/data/system/oupao_diag", 420)
+                android.system.Os.chmod("/data/system/oupao_ocr_diag", 420)
                 val v0_8 = java.io.FileOutputStream("/data/data/" + BuildConfig.APPLICATION_ID + "/files/diag")
                 v0_8.write(v4)
                 v0_8.close()
@@ -150,9 +152,9 @@ class Diag {
                 v0_11.append(v1_4.value as String)
                 v0_11.append("\n")
             }
-            val v0_16 = android.content.Intent("io.github.hexue3.oupao.DIAG")
+            val v0_16 = android.content.Intent("io.github.hexue3.oupao.ocr.DIAG")
                 .setPackage(BuildConfig.APPLICATION_ID).putExtra("data", v0_11.toString())
-            // 先把诊断数据落盘：回包的 extra 一旦丢失，App 侧还能从 /data/system/oupao_diag 读到
+            // 先把诊断数据落盘：回包的 extra 一旦丢失，App 侧还能从 /data/system/oupao_ocr_diag 读到
             try {
                 flush()
             } catch (ignore: Throwable) {
@@ -213,7 +215,7 @@ class Diag {
                 return
             }
             if (p5.length <= 0) {
-                readOne(p5, "/data/system/oupao_diag")
+                readOne(p5, "/data/system/oupao_ocr_diag")
                 return
             } else {
                 return
@@ -264,7 +266,7 @@ class Diag {
         @JvmStatic
         fun sendReq(p3: android.content.Context) {
             try {
-                p3.sendBroadcast(Ev.it("io.github.hexue3.oupao.DIAG_REQ").putExtra("build", BUILD))
+                p3.sendBroadcast(Ev.it("io.github.hexue3.oupao.ocr.DIAG_REQ").putExtra("build", BUILD))
                 SLog.i("Diag: req sent")
                 return
             } catch (__ex: Throwable) {

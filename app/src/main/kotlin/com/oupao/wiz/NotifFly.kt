@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 import android.content.Intent
 import android.os.Bundle
 
@@ -243,7 +245,7 @@ object NotifFly {
                 // 没找到 heads-up 才退回 120ms。上限 600ms 防止配置写坏导致卡死。
                 val defWait = if (released) 0L else 120L
                 val wait = runCatching {
-                    (Cfg.getProp("persist.oupao.banner_delay", defWait.toString()).toLongOrNull() ?: defWait)
+                    (Cfg.getProp("persist.oupao_ocr.banner_delay", defWait.toString()).toLongOrNull() ?: defWait)
                         .coerceIn(0L, 600L)
                 }.getOrDefault(defWait)
                 SLog.r("NFly", "NFly: 横幅点击 → 先收横幅 released=" + released + " wait=" + wait + "ms 后再开小窗", 1500L)

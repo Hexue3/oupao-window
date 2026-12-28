@@ -549,7 +549,7 @@ class IdxBar private constructor() {
                 if ((now - recMtAt) >= 5000L) {
                     recMtAt = now
                     try {
-                        val mt = java.io.File("/data/system/oupao_cfg/recents").lastModified()
+                        val mt = java.io.File("/data/system/oupao_ocr_cfg/recents").lastModified()
                         if (mt != recMt) {
                             recMt = mt
                             dataAt = 0L

@@ -396,8 +396,8 @@ class FlyH {
                             if (UninstallClean.dead) return
                             Cfg.saveStr("clones", v13_1)
                             try {
-                                java.io.File("/data/system/oupao_cfg").mkdirs()
-                                val v12_5 = java.io.File("/data/system/oupao_cfg/clones")
+                                java.io.File("/data/system/oupao_ocr_cfg").mkdirs()
+                                val v12_5 = java.io.File("/data/system/oupao_ocr_cfg/clones")
                                 val v11_3 = java.io.FileOutputStream(v12_5)
                                 v11_3.write(v13_1.toByteArray())
                                 v11_3.close()
@@ -406,7 +406,7 @@ class FlyH {
                                 lg("Fly: 分身列表已写入 len=", v13_1.length, v13_1.length, v13_1.length)
                             } catch (__e_io: Throwable) {
                                 // 写不进系统通道 → 「更多应用/引索条」会看不到分身（2639 同款坑），不能再静默
-                                SLog.e("Fly: 分身列表写 /data/system/oupao_cfg/clones 失败", __e_io)
+                                SLog.e("Fly: 分身列表写 /data/system/oupao_ocr_cfg/clones 失败", __e_io)
                             }
                         }
                     }
@@ -1492,7 +1492,7 @@ class FlyH {
                 } else {
                     val c2 = Cfg.sysContext()
                     if (c2 != null) {
-                        c2.sendBroadcast(android.content.Intent("io.github.hexue3.oupao.SHOWMORE")
+                        c2.sendBroadcast(android.content.Intent("io.github.hexue3.oupao.ocr.SHOWMORE")
                             .setPackage("android"))
                         SLog.i("Fly: openMore -> 请求 system_server 弹面板")
                     }

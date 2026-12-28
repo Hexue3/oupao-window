@@ -169,8 +169,8 @@ internal object RecentsHide {
     private var dumpWindowLeft = 0
 
     private fun canDump(): Boolean {
-        // 默认不打全量 dump（每次开多任务会刷几十行）；排查时 setprop persist.oupao.recents_diag 1
-        if (Cfg.getProp("persist.oupao.recents_diag", "0") != "1") return false
+        // 默认不打全量 dump（每次开多任务会刷几十行）；排查时 setprop persist.oupao_ocr.recents_diag 1
+        if (Cfg.getProp("persist.oupao_ocr.recents_diag", "0") != "1") return false
         val now = android.os.SystemClock.uptimeMillis()
         if (now - dumpWindowAt > 15_000L) {
             dumpWindowAt = now
@@ -186,7 +186,7 @@ internal object RecentsHide {
     private var compactLeft = 0
 
     private fun canLogCompact(): Boolean {
-        if (Cfg.getProp("persist.oupao.recents_diag", "0") != "1") return false
+        if (Cfg.getProp("persist.oupao_ocr.recents_diag", "0") != "1") return false
         val now = android.os.SystemClock.uptimeMillis()
         if (now - compactAt > 15_000L) {
             compactAt = now

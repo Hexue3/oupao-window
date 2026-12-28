@@ -295,7 +295,7 @@ class FlyS {
                 }
                 var rpx = (Cfg.flyRange().toFloat() * den).toInt()
                 try {
-                    val tr = FlyState.raw("sys.oupao.fly.test_r").trim().toInt()
+                    val tr = FlyState.raw("sys.oupao_ocr.fly.test_r").trim().toInt()
                     if (tr > 0) rpx = tr
                 } catch (ignore: Throwable) {
                 }

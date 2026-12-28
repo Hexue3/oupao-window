@@ -32,10 +32,10 @@
 -keep class com.oupao.wiz.** { *; }
 -keep class io.github.libxposed.** { *; }
 
-# ---- 离线 OCR 原生内核：JNI 按类名/方法名查找 Java_com_oupao_wiz_ocr_NativeOcr_recognize ----
+# ---- 离线 OCR 原生内核：JNI 按类名/方法名查找 Java_com_oupao_wiz_ocrkit_NativeOcr_recognize ----
 # （上面的 com.oupao.wiz.** 已覆盖，这里显式钉住 native 契约，防以后收窄规则时误删）
--keep class com.oupao.wiz.ocr.NativeOcr { *; }
--keepclasseswithmembernames class com.oupao.wiz.ocr.** {
+-keep class com.oupao.wiz.ocrkit.NativeOcr { *; }
+-keepclasseswithmembernames class com.oupao.wiz.ocrkit.** {
     native <methods>;
 }
 

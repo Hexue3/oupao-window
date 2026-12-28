@@ -6,7 +6,7 @@ import android.os.SystemClock
  * 3518：开关「重启后清空多任务列表」的 system_server 侧。
  *
  * 两件事：
- *  1. 开机完成 + user 0 解锁 + 开关打开时，写 `sys.oupao.recents.clear_at = elapsedRealtime`，
+ *  1. 开机完成 + user 0 解锁 + 开关打开时，写 `sys.oupao_ocr.recents.clear_at = elapsedRealtime`，
  *     由 launcher 进程的 [RecentsBootClearLauncher] 清 user 0 的多任务；
  *  2. **分身用户（997/998/999）的多任务自己清**：原生 API 只清调用者所在用户（桌面 = user 0）。
  *     launcher 调 `removeAllVisibleRecentTasks()` 时会在 system_server 命中本类的钩子，
@@ -17,14 +17,14 @@ import android.os.SystemClock
  * 它只处理 `isVisibleRecentTask` 为真的条目，开机从磁盘恢复的旧记录 `hasTask=false` 会被整体跳过。
  *
  * 跨进程只走 `sys.` 属性：`Settings.Global` system_server 写会被 SELinux 拒
- * （实测 global=false），`/data/system/oupao_cfg` 桌面读不到（实测 at=0）。
+ * （实测 global=false），`/data/system/oupao_ocr_cfg` 桌面读不到（实测 at=0）。
  */
 internal object RecentsClearBoot {
 
     private const val TAG = "RecentsClearBoot"
-    private const val P_CLEAR_AT = "sys.oupao.recents.clear_at"
+    private const val P_CLEAR_AT = "sys.oupao_ocr.recents.clear_at"
     /** 3502~3508 用过的旧标记文件；现在不再需要，启动时清掉。 */
-    private const val OLD_MARKER = "/data/system/oupao_cfg/oupao_recents_clear_boot_id"
+    private const val OLD_MARKER = "/data/system/oupao_ocr_cfg/oupao_recents_clear_boot_id"
 
     /** 每个 system_server 进程只排一次；软重启/开机都是新进程，所以都会写一次。 */
     private val scheduled = java.util.concurrent.atomic.AtomicBoolean(false)

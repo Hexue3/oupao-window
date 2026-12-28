@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 /**
  * 全局字母引索（侧边呼出）。
  *

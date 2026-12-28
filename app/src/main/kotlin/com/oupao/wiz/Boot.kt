@@ -273,7 +273,7 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
 
         runCatching {
             // 把主开关值同步到系统侧，供 SystemUI/侧边栏进程读取
-            Cfg.writeStr("/data/system/oupao_cfg/" + Cfg.K_EGG_MASTER, Cfg.getStr(Cfg.K_EGG_MASTER, "1"))
+            Cfg.writeStr("/data/system/oupao_ocr_cfg/" + Cfg.K_EGG_MASTER, Cfg.getStr(Cfg.K_EGG_MASTER, "1"))
         }
         // 3288：一次性清掉已废弃的配置键文件（系统侧由 system_server 删，App 侧由 App 进程删）
         runCatching { LegacyPurge.run() }
@@ -392,7 +392,7 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
      * pilfer 抢流实现，窗口层拦不住，所以必须在它进程里挡。见 [FlyGate]。
      *
      * 注意：这里**只打 logcat**（不用 SLog）—— Launcher 是普通应用进程，
-     * 写不了 /data/system/oupao.log，而且它是常驻关键进程，绝不能因为日志抛异常。
+     * 写不了 /data/system/oupao_ocr.log，而且它是常驻关键进程，绝不能因为日志抛异常。
      */
     private fun installLauncher(cl: ClassLoader?) {
         raw("oupao: launcher 已加载 pid=" + Process.myPid())

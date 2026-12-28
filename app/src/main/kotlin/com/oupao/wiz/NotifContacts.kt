@@ -41,7 +41,7 @@ object NotifContacts {
     // 4786：不限数量（删掉 MAX_PER_PKG=5 的 trimLocked 裁剪；只按 TTL 7 天清理）
     const val TTL_MS = 7L * 24L * 60L * 60L * 1000L
     const val AVATAR_DP = 52
-    const val DIR = "/data/system/oupao_contacts"
+    const val DIR = "/data/system/oupao_ocr_contacts"
     const val LIST = DIR + "/list.tsv"
 
     class Rec(

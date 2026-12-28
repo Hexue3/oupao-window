@@ -1,4 +1,4 @@
-﻿package com.oupao.wiz
+package com.oupao.wiz
 
 import android.content.Context
 import android.content.Intent
@@ -26,7 +26,7 @@ object NotifBoxLauncher {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             // 让设置页打开后自动滚到我们的「通知收纳」卡片并闪一下。
             // ★ 用 Settings.Global 做一次性标记（intent extra 在 singleTop 复用实例时会丢）
-            runCatching { android.provider.Settings.Global.putInt(ctx.contentResolver, "oupao_notifbox_scroll", 1) }
+            runCatching { android.provider.Settings.Global.putInt(ctx.contentResolver, "oupao_ocr_notifbox_scroll", 1) }
             i.putExtra("oupao_scroll_to_notifbox", true)
             ctx.startActivity(i)
             SLog.i("NBX: 跳到 设置→通知与控制中心（带 scroll 标记）")

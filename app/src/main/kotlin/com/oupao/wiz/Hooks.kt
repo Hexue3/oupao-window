@@ -685,7 +685,7 @@ class Hooks private constructor() {
         internal fun imeShown(): Boolean {
             // 2824：验证用开关
             try {
-                if ("1" == Cfg.getProp("persist.oupao.force_ime", "")) {
+                if ("1" == Cfg.getProp("persist.oupao_ocr.force_ime", "")) {
                     return true
                 }
             } catch (ignore: Throwable) {
@@ -2649,7 +2649,7 @@ class Hooks private constructor() {
                 val v0_3 = v0_0[2]
                 if (v0_3 is String) {
                     val v0_4 = v0_3 as String
-                    if (v0_4.startsWith("oupao_")) {
+                    if (v0_4.startsWith("oupao_ocr_")) {
                         val v1_3 = StringBuilder()
                         v1_3.append("WriteFix: \u653e\u884c ")
                         v1_3.append(v0_4)

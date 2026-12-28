@@ -4,16 +4,16 @@ plugins {
 }
 
 android {
-    namespace = "com.oupao.wiz"
+    namespace = "com.oupao.wiz.ocr"
     // 设置界面用 COUI（ColorOS 17 凝光视效）；COUI 的 AAR 元数据要求 compileSdk 37.1。
     compileSdk = 37
     compileSdkMinor = 1
     buildToolsVersion = "37.0.0"
-    // 离线 OCR 原生内核（app/src/main/cpp，libaicy_ocr.so）用的 NDK
+    // 离线 OCR 原生内核（app/src/main/cpp，liboupao_screen_ocr.so）用的 NDK
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "io.github.hexue3.oupao"
+        applicationId = "io.github.hexue3.oupao.ocr"
         // COUI 组件运行门槛是 API 31；模块本身的目标机型是 ColorOS 16/17。
         minSdk = 31
         targetSdk = 29

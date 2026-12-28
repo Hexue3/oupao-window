@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 import android.content.Intent
 import android.os.Bundle
 import java.lang.reflect.Method
@@ -668,7 +670,7 @@ object CrossZoom {
     /** 是否处在「刚 fire 小窗」的宽限窗内（供拿不到组件的静态判据用） */
     @JvmStatic
     fun resizeGraceActive(): Boolean {
-        if (Cfg.getProp("persist.oupao.zoom_resize", "1") == "0") return false
+        if (Cfg.getProp("persist.oupao_ocr.zoom_resize", "1") == "0") return false
         if (rzCls.isNullOrEmpty()) return false
         val now = android.os.SystemClock.uptimeMillis()
         if (now - rzAt > RESIZE_GRACE_MS) {
@@ -756,7 +758,7 @@ object CrossZoom {
         "com.meizu.voiceassistant",
         // 模块自己（设置页 + 自创识屏的全屏透明浮层 OcrOverlayActivity）：由 system_server 的
         // 工具入口拉起，必须保持全屏，不能被注入小窗参数。
-        "io.github.hexue3.oupao"
+        "io.github.hexue3.oupao.ocr"
     )
 
     // ============ 2460：通用排除（治「不该小窗的也被小窗」）============
@@ -780,10 +782,10 @@ object CrossZoom {
     // SystemUI 发起的不受这些约束（控制中心磁贴长按 / 通知设置按钮要能小窗），
     // 它自己有一套更严的放行条件（[SYSTEMUI_ACTIONS] / [SETTINGS_PKGS]）。
     //
-    // 兜底开关：`setprop persist.oupao.xz_strict 0` → 退回 2459 的判据。
+    // 兜底开关：`setprop persist.oupao_ocr.xz_strict 0` → 退回 2459 的判据。
 
     private fun strictOn(): Boolean =
-        runCatching { Cfg.getProp("persist.oupao.xz_strict", "1") != "0" }.getOrDefault(true)
+        runCatching { Cfg.getProp("persist.oupao_ocr.xz_strict", "1") != "0" }.getOrDefault(true)
 
     /** 目标是不是「系统设置页」（含设置类包名 / 类名带 settings）。2937 给 HookIdle 用。 */
     @JvmStatic
@@ -1108,10 +1110,10 @@ object CrossZoom {
         if (caller.isNullOrEmpty()) return "noCaller"
         if (SKIP_CALLERS.contains(caller)) {
             // 自测用（默认关）：只有命中跳过集合时才去读属性，正常路径零开销
-            //   persist.oupao.xz_allow_shell=1 → 放行 com.android.shell
-            //   persist.oupao.xz_allow_self=1  → 放行本模块（XzTest / XzAct）
-            val allowShell = Cfg.getProp("persist.oupao.xz_allow_shell", "0") == "1"
-            val allowSelf = Cfg.getProp("persist.oupao.xz_allow_self", "0") == "1"
+            //   persist.oupao_ocr.xz_allow_shell=1 → 放行 com.android.shell
+            //   persist.oupao_ocr.xz_allow_self=1  → 放行本模块（XzTest / XzAct）
+            val allowShell = Cfg.getProp("persist.oupao_ocr.xz_allow_shell", "0") == "1"
+            val allowSelf = Cfg.getProp("persist.oupao_ocr.xz_allow_self", "0") == "1"
             val allowed = (allowShell && caller == "com.android.shell") ||
                 (allowSelf && caller == BuildConfig.APPLICATION_ID)
             // 2853：控制中心里的应用图标由桌面代理启动 → 不能当普通 launcher 跳转挡掉
@@ -1337,7 +1339,7 @@ object CrossZoom {
      */
     @JvmStatic
     fun bundleZoom(args: Array<Any?>?, optsIdx: Int, it: Intent?): Boolean = runCatching {
-        if (Cfg.getProp("persist.oupao.zoom_bundle", "1") == "0") return@runCatching false
+        if (Cfg.getProp("persist.oupao_ocr.zoom_bundle", "1") == "0") return@runCatching false
         if (args == null || it == null) return@runCatching false
         var idx = optsIdx
         if (idx < 0 || idx >= args.size || args[idx] !is Bundle) {
@@ -1415,18 +1417,18 @@ object CrossZoom {
     }.getOrNull()
 
     /**
-     * 诊断开关：`setprop persist.oupao.xz_diag 1` 才输出 XZ 系列详细日志与调用栈。
+     * 诊断开关：`setprop persist.oupao_ocr.xz_diag 1` 才输出 XZ 系列详细日志与调用栈。
      *
      * 默认关闭 —— `SLog` 是**写文件**的、`Thread.getStackTrace()` 也很贵，
      * 放在每次启动的热路径上会明显拖慢跳转（用户实测「打开很慢」）。
      */
     @JvmStatic
     fun diagOn(): Boolean = runCatching {
-        Cfg.getProp("persist.oupao.xz_diag", "0") == "1"
+        Cfg.getProp("persist.oupao_ocr.xz_diag", "0") == "1"
     }.getOrDefault(false)
 
     private fun grantsOn(): Boolean = runCatching {
-        Cfg.getProp("persist.oupao.xz_grants", "0") == "1"
+        Cfg.getProp("persist.oupao_ocr.xz_grants", "0") == "1"
     }.getOrDefault(false)
 
     /**
@@ -1461,11 +1463,11 @@ object CrossZoom {
      * `OplusSeparateQSPluginImpl.collapseQSPanel(anim,…)`，system_server 够不到 →
      * 改成发广播 `com.oupao.wiz.QS_COLLAPSE`，由 SystemUI 侧的 `QsCollapse` 去调。
      *
-     * `persist.oupao.qs_anim=0` 可退回老的无动画路径（对比用）。
+     * `persist.oupao_ocr.qs_anim=0` 可退回老的无动画路径（对比用）。
      */
     @JvmStatic
     fun collapsePanelsAnimated(): Boolean {
-        val mode = runCatching { Cfg.getProp("persist.oupao.qs_anim", "1") }.getOrDefault("1")
+        val mode = runCatching { Cfg.getProp("persist.oupao_ocr.qs_anim", "1") }.getOrDefault("1")
         if (mode == "0") return collapsePanels()
         if (QsCollapse.requestFromSystem()) {
             SLog.k("XZoom: 控制中心收面板 -> SystemUI(带动画)")

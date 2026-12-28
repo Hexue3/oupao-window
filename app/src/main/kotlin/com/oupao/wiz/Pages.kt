@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.R
+
 import android.content.Context
 import android.os.Build
 import android.widget.Toast
@@ -2066,7 +2068,7 @@ private fun saveSlider(key: String, value: Int) {
     runCatching {
         val v = value.toString()
         Cfg.saveStr(key, v)
-        Ev.send(Ev.it("io.github.hexue3.oupao.CFG").putExtra(key, v))
+        Ev.send(Ev.it("io.github.hexue3.oupao.ocr.CFG").putExtra(key, v))
         Cfg.push()
     }
 }

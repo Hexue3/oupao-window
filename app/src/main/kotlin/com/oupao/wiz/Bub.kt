@@ -46,7 +46,7 @@ object Bub {
 
     private const val POS_KEY = "oupao_bub2_pos"
     private const val POS_KEY_LAND = "oupao_bub2_pos_land"
-    private const val SYS_CFG_DIR = "/data/system/oupao_cfg"
+    private const val SYS_CFG_DIR = "/data/system/oupao_ocr_cfg"
 
     /** 双击判定窗口（ms）：两次点按间隔小于它 = 双击（= 关闭气泡） */
     private const val DOUBLE_TAP_MS = 200L

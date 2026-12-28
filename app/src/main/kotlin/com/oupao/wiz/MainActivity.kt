@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 /**
  * MainActivity：模块设置主界面。
  *
@@ -1461,7 +1463,7 @@ class MainActivity : androidx.activity.ComponentActivity() {
                 v1_4.setReadable(true, false)
                 v1_4.setWritable(true, false)
                 // 4519：修配置目录/系统侧文件属主。
-                //   原来这一步在 /data/system/oupao.log 的 setWritable 之后，App 进程改不了
+                //   原来这一步在 /data/system/oupao_ocr.log 的 setWritable 之后，App 进程改不了
                 //   那个文件会抛异常 → 直接 return → fixPerms 从来没跑过。
                 //   su 可能弹授权/失败，**必须放后台线程**，不能卡住主线程。
                 try {
@@ -1470,7 +1472,7 @@ class MainActivity : androidx.activity.ComponentActivity() {
                     }, "Oupao-FixPerms").also { it.isDaemon = true }.start()
                 } catch (ignore: Throwable) {
                 }
-                v0_2 = java.io.File("/data/system/oupao.log")
+                v0_2 = java.io.File("/data/system/oupao_ocr.log")
             } catch (__e_v0: Throwable) {
                 return
             }
@@ -2373,7 +2375,7 @@ class MainActivity : androidx.activity.ComponentActivity() {
         com.oupao.wiz.MainActivity.sSub = v2_22
         val v2_23 = com.oupao.wiz.Ui.card(this)
         com.oupao.wiz.MainActivity.sLog = v2_23
-        val v3_24 = com.oupao.wiz.Ui.t(this, "\u65e5\u5fd7\uff1a/data/system/oupao.log", 12.0f, com.oupao.wiz.Ui.textSub(), false)
+        val v3_24 = com.oupao.wiz.Ui.t(this, "\u65e5\u5fd7\uff1a/data/system/oupao_ocr.log", 12.0f, com.oupao.wiz.Ui.textSub(), false)
         com.oupao.wiz.Ui.pad(v3_24, 20, 4, 20, 0)
         v2_23.addView(v3_24)
         val v2_25 = com.oupao.wiz.Ui.t(this, "Flyme\u5c0f\u7a97", 22.0f, com.oupao.wiz.Ui.textMain(), true)

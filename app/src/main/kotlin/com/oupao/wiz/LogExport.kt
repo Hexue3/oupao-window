@@ -60,7 +60,7 @@ object LogExport {
         val script = """
             rm -rf "$d"
             mkdir -p "$d/anr" "$d/tombstone" "$d/dropbox"
-            cp -f /data/system/oupao.log "$d/" 2>/dev/null
+            cp -f /data/system/oupao_ocr.log "$d/" 2>/dev/null
             cp -f $(ls -t /data/adb/lspd/log/modules_*.log 2>/dev/null | head -2) "$d/" 2>/dev/null
             cp -f $(ls -t /data/adb/lspd/log/verbose_*.log 2>/dev/null | head -1) "$d/" 2>/dev/null
             logcat -b all -d -t 30000 > "$d/logcat.txt" 2>/dev/null
@@ -72,8 +72,8 @@ object LogExport {
             cp -f /data/tombstones/* "$d/tombstone/" 2>/dev/null
             for f in $(ls -t /data/system/dropbox/* 2>/dev/null | head -40); do cp -f "${'$'}f" "$d/dropbox/" 2>/dev/null; done
             getprop > "$d/props.txt" 2>/dev/null
-            dumpsys package com.oupao.wiz | grep versionName > "$d/version.txt" 2>/dev/null
-            settings list system | grep oupao_cfg_ > "$d/cfg.txt" 2>/dev/null
+            dumpsys package io.github.hexue3.oupao.ocr | grep versionName > "$d/version.txt" 2>/dev/null
+            settings list system | grep oupao_ocr_ > "$d/cfg.txt" 2>/dev/null
             chmod -R 777 "$d" 2>/dev/null
             ls -lR "$d" > "$d/_files.txt" 2>/dev/null
             echo EXPORT_OK $(find "$d" -type f | wc -l)

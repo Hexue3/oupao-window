@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 /**
  * Web：WebView.loadUrl 钩子安装器。
  *

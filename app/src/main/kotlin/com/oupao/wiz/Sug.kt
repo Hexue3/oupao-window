@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 data class NotificationSnapshot(
     val pkg: String?,
     val txt: String?,
@@ -454,11 +456,11 @@ class Sug {
                 c.drawBitmap(bmp, dx, (size - bs - m).toFloat(), null)
                 SLog.i("clone: 系统原生角标贴好了 u=" + user + " bs=" + bs
                         + " left=" + left + " size=" + size)
-                if ("1" == Cfg.getProp("persist.oupao.badge_dbg", "0")) {
+                if ("1" == Cfg.getProp("persist.oupao_ocr.badge_dbg", "0")) {
                     try {
                         val uu = if (user >= 100000) (user / 100000) else user
                         val fo = java.io.FileOutputStream(
-                                "/data/system/oupao_badge_dbg_" + uu + ".png")
+                                "/data/system/oupao_ocr_badge_dbg_" + uu + ".png")
                         out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, fo)
                         fo.close()
                     } catch (ignore: Throwable) {
@@ -714,7 +716,7 @@ class Sug {
         fun capLog() {
             var v0_1: java.io.File? = null
             try {
-                v0_1 = java.io.File("/data/system/oupao.log")
+                v0_1 = java.io.File("/data/system/oupao_ocr.log")
             } catch (__e_v0: Throwable) {
                 return
             }

@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 import android.content.Context
 import android.provider.Settings
 import android.system.Os
@@ -14,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * 存储双通道（与原实现保持一致，顺序不可调换）：
  *   1. /data/data/<本包>/files/cfg/<key>   —— 模块 App 侧写入（用户改设置）
- *   2. /data/system/oupao_cfg/<key>               —— 系统侧（SystemUI/sidebar 进程读取）
+ *   2. /data/system/oupao_ocr_cfg/<key>               —— 系统侧（SystemUI/sidebar 进程读取）
  * 布尔值以单字节 '0'/'1' 落盘；字符串值直接写文本。
  * 另有一条 Settings.Global 旁路（键名前缀 oupao_），用于跨进程即时下发。
  *
@@ -251,17 +253,17 @@ object Cfg {
     // 只有落到 SYS_DIR 的键还生效 → "开关有时生效有时不生效"。
     private const val OWN_DATA = "/data/data/" + BuildConfig.APPLICATION_ID
     private const val APP_DIR = OWN_DATA + "/files/cfg"
-    private const val SYS_DIR = "/data/system/oupao_cfg"
-    private const val LOG_PATH = "/data/system/oupao.log"
+    private const val SYS_DIR = "/data/system/oupao_ocr_cfg"
+    private const val LOG_PATH = "/data/system/oupao_ocr.log"
     private const val DBG_PATH = OWN_DATA + "/files/dbg.log"
 
-    private const val SETTINGS_PREFIX = "oupao_"
+    private const val SETTINGS_PREFIX = "oupao_ocr_"
 
     // ================= 3145：权威配置源 = SharedPreferences =================
     /**
      * 开关真值统一存进 SharedPreferences（**唯一权威源**）。
      *
-     * 为什么换：原来有 4 份读源（App 私有文件 / `/data/system/oupao_cfg` /
+     * 为什么换：原来有 4 份读源（App 私有文件 / `/data/system/oupao_ocr_cfg` /
      * `Settings.Global` / `persist.*` 属性）互相覆盖，"关了还生效"这类问题能长期存在
      * 就是因为 Global 优先盖过文件。现在：
      *
@@ -275,8 +277,8 @@ object Cfg {
      * 老框架不支持远程 prefs（无 `PROP_CAP_REMOTE`）时 `prefs()` 返回 null，
      * [rawInt]/[rawStr] 自动退回 3144 的文件读法 —— 不会把功能读没。
      */
-    const val PREFS_NAME = "oupao_cfg"
-    const val ACTION_SET = "io.github.hexue3.oupao.SET"
+    const val PREFS_NAME = "oupao_ocr_cfg"
+    const val ACTION_SET = "io.github.hexue3.oupao.ocr.SET"
     private const val P_MIGRATED = "_migrated_v1"
     private const val P_PROBE = "_probe"
     private const val P_REV = "_rev"
@@ -373,7 +375,7 @@ object Cfg {
         }.onFailure { SLog.e("Cfg: 远程 prefs 不可用，退回旧读法", it) }
     }
 
-    /** 配置层裸日志：App 进程写不了 /data/system/oupao.log，排查时看 logcat -s OupaoCfg */
+    /** 配置层裸日志：App 进程写不了 /data/system/oupao_ocr.log，排查时看 logcat -s OupaoCfg */
     private fun rawLog(msg: String) {
         runCatching { android.util.Log.i("OupaoCfg", msg) }
     }
@@ -1052,7 +1054,7 @@ object Cfg {
      *
      * 为什么 Global 只能垫底：3133–3140 那一串「开关关了还生效」全部是
      * Global 优先盖过用户刚写进文件的值造成的。现在它只服务一种情况——
-     * 目标进程既读不到模块私有文件、也读不到 /data/system/oupao_cfg
+     * 目标进程既读不到模块私有文件、也读不到 /data/system/oupao_ocr_cfg
      * （老框架 + 老版本的镜像仍然留着）。
      */
     @JvmStatic
@@ -1096,7 +1098,7 @@ object Cfg {
     fun applyHideIconState(on: Boolean) {
         runCatching {
             val ctx = Ui.appCtx ?: sysContext() ?: return
-            val cn = android.content.ComponentName(ctx.packageName, ctx.packageName + ".LauncherAlias")
+            val cn = android.content.ComponentName(ctx.packageName, "com.oupao.wiz.LauncherAlias")
             val state = if (on)
                 android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
             else
@@ -1180,7 +1182,7 @@ object Cfg {
      * 通知点击 → 小窗打开。**固定常开**。
      *
      * 试过并**全部失败**的「开关」方案（别再重复，结论都在这里）：
-     *  1) 系统侧文件 `/data/system/oupao_cfg/<key>` → SystemUI(uid 10249)
+     *  1) 系统侧文件 `/data/system/oupao_ocr_cfg/<key>` → SystemUI(uid 10249)
      *     读 `File.exists()` 恒 false（SELinux 静默拒）；
      *  2) `Settings.Global.getString(...)` → 恒 null（`Package android does not
      *     belong to 10249`，换正确包名的 Context 也不行）；
@@ -1188,7 +1190,7 @@ object Cfg {
      *  4) 属性 `persist.oupao.oupao_notif_fly`（root setprop 已被验证可读可用，
      *     SystemUI 每次点击现读），但**写入端断了**：
      *     App `Cfg.save()` → `push()` 的 CFG 广播实测没到 system_server
-     *     （`Ev: io.github.hexue3.oupao.CFG` 停在 03:50，之后系统侧文件 mtime 不再更新），
+     *     （`Ev: io.github.hexue3.oupao.ocr.CFG` 停在 03:50，之后系统侧文件 mtime 不再更新），
      *     所以 `apply()` 里的 setprop 从来跑不到。
      *  5) 「重启作用域」也救不了 —— 问题不是时机，是这个进程压根没读权限。
      *
@@ -1445,7 +1447,7 @@ object Cfg {
         //   → 发 MODE 广播，由 system_server 代写 Global（Ev 里已有接收分支）。
         runCatching {
             com.oupao.wiz.Ev.send(
-                com.oupao.wiz.Ev.it("io.github.hexue3.oupao.MODE").putExtra("mode", v)
+                com.oupao.wiz.Ev.it("io.github.hexue3.oupao.ocr.MODE").putExtra("mode", v)
             )
         }
         // 双文件通道：App 侧写 APP_DIR（自己的 data 目录，能写、且 writeStr 会 chmod 0644 可读），
@@ -1474,7 +1476,7 @@ object Cfg {
         // 3145+：prefs 与文件按写入时间取较新的那份。
         // 之所以先前"面板 +/- 没反应"：系统侧 `oupao_fly_pins` 被 su 写成了 root:root 0640，
         // system_server 根本写不进去（mtime 一直停在 11-03）→ 写入丢失。
-        // 3145+ 已用 su 把 /data/system/oupao_cfg 属主改回 system，写入能落地后，
+        // 3145+ 已用 su 把 /data/system/oupao_ocr_cfg 属主改回 system，写入能落地后，
         // 这里按时间取新值即可（不再需要"只读文件"）。
         val v = runCatching { rawStr(key, "") }.getOrNull() ?: ""
         if (v.isEmpty()) return ""
@@ -1497,10 +1499,10 @@ object Cfg {
         runCatching { writeStr("$SYS_DIR/$key", store) }
         runCatching {
             com.oupao.wiz.Ev.send(
-                com.oupao.wiz.Ev.it("io.github.hexue3.oupao.CFG").putExtra(key, store)
+                com.oupao.wiz.Ev.it("io.github.hexue3.oupao.ocr.CFG").putExtra(key, store)
             )
         }
-        runCatching { com.oupao.wiz.Ev.send(com.oupao.wiz.Ev.it("io.github.hexue3.oupao.PINS_CHANGED")) }
+        runCatching { com.oupao.wiz.Ev.send(com.oupao.wiz.Ev.it("io.github.hexue3.oupao.ocr.PINS_CHANGED")) }
         runCatching { push() }
         // 3149 诊断：确认"写了"和"回头读到的"是不是同一份（面板 +/- 没反应时看这条）
         runCatching {
@@ -1820,7 +1822,7 @@ object Cfg {
      * 直接探测系统侧配置文件的原始值（不做 App 侧回退）。
      *
      * 与 [rawInt] 的区别：rawInt 会先查 App 侧目录，而这里只读
-     * `/data/system/oupao_cfg/<key>`，用于「确认系统侧文件到底有没有落盘」。
+     * `/data/system/oupao_ocr_cfg/<key>`，用于「确认系统侧文件到底有没有落盘」。
      * 读不到返回 -2（原实现用的是 -2 而不是 -1）。
      */
     @JvmStatic
@@ -2071,7 +2073,7 @@ object Cfg {
     private fun saveStrImpl(key: String, value: String, bcast: Boolean) {
         runCatching {
             // 空串不落盘：否则会把已有的 App 侧配置（如扇形菜单固定应用 oupao_fly_pins）
-            // 清成 0 字节文件，而 App 进程又读不到 /data/system/oupao_cfg（目录 0770 system），
+            // 清成 0 字节文件，而 App 进程又读不到 /data/system/oupao_ocr_cfg（目录 0770 system），
             // 结果就是"加了固定应用但页面/扇形菜单一直是空的"。
             if (value.isEmpty()) return@runCatching
             chmod(OWN_DATA, 0x1ED)      // 0755
@@ -2080,7 +2082,7 @@ object Cfg {
             // 4519：文件先写、prefs 后写（理由见 save()）
             writeStr("$APP_DIR/$key", value)
             // 3147：**hook 进程（system_server / SystemUI / 侧边栏）写不了 App 私有目录**，
-            // 但能写 /data/system/oupao_cfg。以前这里写完就算了，于是面板改固定应用、
+            // 但能写 /data/system/oupao_ocr_cfg。以前这里写完就算了，于是面板改固定应用、
             // 气泡拖位置、切换更多应用模式在别的进程里全都没落地（用户报的三个"没反应"）。
             if (readStr("$APP_DIR/$key") == null) {
                 writeStr("$SYS_DIR/$key", value)
@@ -2098,7 +2100,7 @@ object Cfg {
     private fun pushStr(key: String, value: String) {
         runCatching {
             val c = sysContext() ?: ctx ?: return
-            val i = com.oupao.wiz.Ev.it("io.github.hexue3.oupao.CFG")
+            val i = com.oupao.wiz.Ev.it("io.github.hexue3.oupao.ocr.CFG")
             i.putExtra(key, value)
             c.sendBroadcast(i)
         }
@@ -2143,7 +2145,7 @@ object Cfg {
      * 彻底清空一个键：删 App 侧与系统侧两份文件 + 清缓存 + 清 Global。
      *
      * 不能只 delete App 侧文件：getStr() 会读两侧较新的那份，
-     * /data/system/oupao_cfg 里的旧值会继续生效（导致「恢复内置应用」无效）。
+     * /data/system/oupao_ocr_cfg 里的旧值会继续生效（导致「恢复内置应用」无效）。
      * 又因为 saveStr() 拒绝空串，所以只能直接删文件。
      */
     @JvmStatic
@@ -2401,7 +2403,7 @@ object Cfg {
     /**
      * 3145+：**系统侧配置目录必须归 system**，否则 system_server / SystemUI 写不进去。
      *
-     * 实机踩到的：`/data/system/oupao_cfg/oupao_fly_pins` 是 `root:root 0640`（历史上被
+     * 实机踩到的：`/data/system/oupao_ocr_cfg/oupao_fly_pins` 是 `root:root 0640`（历史上被
      * su 写出来的），于是面板里 +/- 的所有写入都静默失败 —— 引索条/小窗模式那两套
      * 文件属主正常，所以"只有面板模式不生效"。这里用一次 su 把属主改回 system，
      * 并把 0640 放宽到 0664。
@@ -2441,7 +2443,7 @@ object Cfg {
     }
 
     /**
-     * 【接收方】把广播里带来的开关值落到 /data/system/oupao_cfg/。
+     * 【接收方】把广播里带来的开关值落到 /data/system/oupao_ocr_cfg/。
      *
      * 与原实现逐条对齐（54 个键）：
      *   putOne(intent, key)    —— 布尔量：getIntExtra(key, -1)，<0 忽略，
@@ -2554,7 +2556,7 @@ object Cfg {
         runCatching {
             val c = sysContext() ?: return
             // 原版用 Ev.it(action)：setPackage("android") 定向给 system_server
-            val i = com.oupao.wiz.Ev.it("io.github.hexue3.oupao.CFG")
+            val i = com.oupao.wiz.Ev.it("io.github.hexue3.oupao.ocr.CFG")
             // —— 主开关类：语义取值（默认开）——
             putB(i, K_EGG_MASTER, eggMaster())
             putB(i, K_FLYOP_MASTER, flyopMaster())
@@ -2632,7 +2634,7 @@ object Cfg {
     private fun pushOne(key: String, value: Boolean) {
         runCatching {
             val c = sysContext() ?: return
-            val i = com.oupao.wiz.Ev.it("io.github.hexue3.oupao.CFG")
+            val i = com.oupao.wiz.Ev.it("io.github.hexue3.oupao.ocr.CFG")
             putB(i, key, value)
             c.sendBroadcast(i)
         }

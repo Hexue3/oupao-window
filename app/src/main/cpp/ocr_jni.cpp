@@ -122,7 +122,7 @@ struct Engine {
         // OpenCV's OpenMP backend aborts during affinity setup on this kernel; run its fast
         // paths serially. ONNX Runtime manages its own worker threads.
         cv::setNumThreads(0);
-        check(api->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "aicy_ocr", &env), "ORT environment");
+        check(api->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "oupao_screen_ocr", &env), "ORT environment");
         check(api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memory),
               "ORT memory info");
         det = createSession(assets, "ocr/det.ort", 4);
@@ -563,7 +563,7 @@ void throwIo(JNIEnv* env, const char* message) {
 } // namespace
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_oupao_wiz_ocr_NativeOcr_recognize(JNIEnv* env, jclass, jobject bitmap,
+Java_com_oupao_wiz_ocrkit_NativeOcr_recognize(JNIEnv* env, jclass, jobject bitmap,
                                              jobject assetManager, jlong deadline) {
     try {
         std::unique_lock<std::mutex> lock(engineMutex, std::try_to_lock);

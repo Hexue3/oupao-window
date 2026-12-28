@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
@@ -40,7 +42,7 @@ object Tools {
     /** 呼出系统「中转站」（TransferDock）。 */
     private fun dock(p4: Context): Boolean {
         try {
-            val v0 = Intent("io.github.hexue3.oupao.DOCK")
+            val v0 = Intent("io.github.hexue3.oupao.ocr.DOCK")
             v0.addFlags(16777216)
             p4.sendBroadcast(v0)
             SLog.i("Tools: 已请求呼出中转站")
@@ -202,7 +204,7 @@ object Tools {
             if (a != id) continue
             try {
                 c.sendBroadcast(
-                    Intent("io.github.hexue3.oupao.TOOLRUN")
+                    Intent("io.github.hexue3.oupao.ocr.TOOLRUN")
                         .putExtra("alias", a).setPackage("com.coloros.smartsidebar")
                 )
                 SLog.i("Tools: 转交侧边栏启动 " + a)
@@ -857,9 +859,9 @@ object Tools {
                 val s = sb.toString()
                 Cfg.saveStr("recents", s)
                 try {
-                    Cfg.writeStr("/data/system/oupao_cfg/recents", s)
+                    Cfg.writeStr("/data/system/oupao_ocr_cfg/recents", s)
                 } catch (t2: Throwable) {
-                    SLog.e("Tools: 写 /data/system/oupao_cfg/recents 失败(引索条/面板会拿到旧数据)", t2)
+                    SLog.e("Tools: 写 /data/system/oupao_ocr_cfg/recents 失败(引索条/面板会拿到旧数据)", t2)
                 }
                 try {
                     Cfg.gset("recents", s)

@@ -607,9 +607,9 @@ object Idle {
                     if (XBridge.hookMethod(m, HookXzPath()) != null) n++
                     // ⚠️ HookXzTake 默认停用（取消会让调用方 App 闪退，见 MEMORY 补记 14）。
                     //    但「选择器转发」这类启动只有这一层看得到 → 做成属性开关，
-                    //    `setprop persist.oupao.xz_starter 1` 才启用（实验）。
+                    //    `setprop persist.oupao_ocr.xz_starter 1` 才启用（实验）。
                     if (m.name == "startActivityInner" &&
-                        Cfg.getProp("persist.oupao.xz_starter", "1") != "0" &&   // 默认开启；设为 0 可关
+                        Cfg.getProp("persist.oupao_ocr.xz_starter", "1") != "0" &&   // 默认开启；设为 0 可关
                         XBridge.hookMethod(m, HookXzTake()) != null
                     ) {
                         n++

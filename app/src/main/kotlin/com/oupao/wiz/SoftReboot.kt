@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 import android.content.Context
 import android.content.Intent
 
@@ -18,7 +20,7 @@ import android.content.Intent
  */
 object SoftReboot {
 
-    const val ACTION = "io.github.hexue3.oupao.SOFT_REBOOT"
+    const val ACTION = "io.github.hexue3.oupao.ocr.SOFT_REBOOT"
 
     /** SystemUI 侧调用：广播给模块 App，由 App 用 root 跑 ksud soft-reboot */
     @JvmStatic

@@ -1,5 +1,7 @@
 package com.oupao.wiz
 
+import com.oupao.wiz.ocr.BuildConfig
+
 import android.content.Context
 import android.provider.Settings
 import android.util.Log
@@ -41,7 +43,7 @@ object UninstallClean {
         val dir = File("/data/system")
         var n = 0
         for (f in dir.listFiles() ?: return 0) {
-            if (!f.name.startsWith("oupao")) continue
+            if (!f.name.startsWith("oupao_ocr")) continue
             if (deleteTree(f)) n++
         }
         return n
@@ -75,7 +77,7 @@ object UninstallClean {
                 cr.query(uri, arrayOf("name"), null, null, null)?.use { c ->
                     while (c.moveToNext()) {
                         val name = c.getString(0) ?: continue
-                        if (name.startsWith("oupao_")) names.add(name)
+                        if (name.startsWith("oupao_ocr_")) names.add(name)
                     }
                 }
             } catch (t: Throwable) {
@@ -107,7 +109,7 @@ object UninstallClean {
             p.waitFor()
             t
         }.getOrDefault("")
-        val re = Regex("\\[(?:persist|sys)\\.oupao\\.[^\\]]+\\]")
+        val re = Regex("\\[(?:persist|sys)\\.oupao_ocr\\.[^\\]]+\\]")
         for (m in re.findAll(out)) {
             val name = m.value.trim('[', ']')
             val ok = runCatching {

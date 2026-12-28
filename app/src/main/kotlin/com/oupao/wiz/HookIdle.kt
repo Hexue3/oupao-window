@@ -238,7 +238,7 @@ class HookIdle(
                         // 2026-12-02：默认改为 **关** —— 实测开启后 SystemUI 发起的启动
                         //   （悬浮横幅下滑展开等原生动作）会被取消并延时 320ms 重发，
                         //   表现为遮罩末尾卡白屏。需要旧行为的机器再置 1。
-                        if (Cfg.getProp("persist.oupao.zoom_intercept", "0") == "0") return@runCatching
+                        if (Cfg.getProp("persist.oupao_ocr.zoom_intercept", "0") == "0") return@runCatching
                         // 做法：先收面板，拦住这次立即启动，延时 ~280ms（面板收起动画时长）后再自己启动，
                         // 这样就不会出现「小窗先出来、面板后收」。
                         // 2954：收面板改走**带动画**那条（system_server 的 IStatusBarService 只有无动画的
@@ -273,7 +273,7 @@ class HookIdle(
                             //   原来 160/180ms 时，ROM 的收起动画才播到一半，小窗就压上来了，
                             //   用户体感就是「长按磁贴没有动画」（同一台机器上滑/返回关闭是有动画的）。
                             //   分离模式不走这里（它的收起由 smartsidebar 自己完成），不受影响。
-                            (Cfg.getProp("persist.oupao.zoom_delay_sysui", "320").toLongOrNull() ?: 320L)
+                            (Cfg.getProp("persist.oupao_ocr.zoom_delay_sysui", "320").toLongOrNull() ?: 320L)
                                 .coerceIn(0L, 800L)
                         }.getOrDefault(320L))
                         return@runCatching
