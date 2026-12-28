@@ -79,7 +79,7 @@ object OupaoScreenOcr {
                         Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                 )
             c.startActivity(it)
-            SLog.i("OupaoScreenOcr: 已请求自创识屏")
+            SLog.i("OupaoScreenOcr: 已请求欧泡识屏")
             true
         } catch (t: Throwable) {
             SLog.e("OupaoScreenOcr: 请求失败", t)

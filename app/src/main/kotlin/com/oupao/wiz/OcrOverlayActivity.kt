@@ -116,7 +116,7 @@ class OcrOverlayActivity : ComponentActivity() {
         runCatching { if (Cfg.ctx == null) Cfg.ctx = applicationContext }
         if (!Cfg.ownScreenOcr()) {
             // 总开关关闭：只弹提示，不抓屏
-            Toast.makeText(this, "请先开启欧泡自创识屏", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "请先开启欧泡识屏", Toast.LENGTH_SHORT).show()
             finish()
             return
         }

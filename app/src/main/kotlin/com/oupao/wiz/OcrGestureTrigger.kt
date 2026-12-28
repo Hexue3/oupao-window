@@ -726,7 +726,7 @@ object OcrGestureTrigger {
     private fun doFire() {
         val t0 = SystemClock.uptimeMillis()
         if (!Cfg.ownScreenOcr()) {
-            SLog.i("OcrGesture: 欧泡自创识屏开关关着，不触发")
+            SLog.i("OcrGesture: 欧泡识屏开关关着，不触发")
             recyclePending()
             return
         }

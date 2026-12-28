@@ -96,6 +96,7 @@ class PageActivity : ComponentActivity() {
 
                     page == 3 -> MusicPickerPage(onBack = back)
                     page == 6 -> AppWhitelistPage(onBack = back)
+                    page == SCREEN_OCR_PAGE -> ScreenOcrSettingsPage(onBack = back)
                     else -> Unit
                 }
             }

@@ -52,15 +52,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.itos.coui.dialog.LoadingDialog
 import com.itos.coui.icons.CouiIcons
 import com.itos.coui.layout.CouiPageDefaults
@@ -825,21 +821,6 @@ private fun AnimatedWebP(id: Int, modifier: Modifier = Modifier) {
 private fun FeatureDirectory() {
     val colors = rememberPageColors()
     val scroll = PageScroll.of("features")
-    // 自创识屏总开关（页面最底部）：本地 state + Cfg.save + push，写法同主页「系统集成」
-    var ownScreenOcr by remember { mutableStateOf(Cfg.ownScreenOcr()) }
-    var ocrSingleFinger by remember { mutableStateOf(Cfg.ocrSingleFinger()) }
-    // 精确图片框（无障碍）状态：服务开关在系统「无障碍」设置里，用户从设置返回本页（ON_RESUME）时重读一次
-    val a11yCtx = LocalContext.current
-    val owner = LocalLifecycleOwner.current
-    var a11yRev by remember { mutableIntStateOf(0) }
-    DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) a11yRev++
-        }
-        owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
-    }
-    val a11yOn = remember(a11yRev) { AccessibilityImageBounds.isEnabled(a11yCtx) }
     // 四个分组（沿用用户指定的分组）：呼出菜单相关设置不放进模块界面。
     // COUI 图标是 @Composable getter，只能在组合期取，不能放进 remember。
     val groups = listOf(
@@ -887,60 +868,26 @@ private fun FeatureDirectory() {
             }
         }
 
-        // 自创识屏：功能根页最底部总开关（不属于任何 PageSpec 子页，关了入口只提示不抓屏）
+        // 识屏：功能根页最底部的入口行（点进去是识屏设置子页：总开关、长按手势、精确图片框）
         CouiCard(
-            title = "自创识屏",
-            footer = "开启后，「更多应用」面板里的「欧泡识屏」会抓取当前屏幕，识别文字、链接与二维码并给出结果面板。",
+            title = "识屏",
+            footer = "「更多应用」面板里的「欧泡识屏」会抓取当前屏幕，识别文字、链接与二维码并给出结果面板。",
         ) {
-            CouiSwitchRow(
-                title = "欧泡自创识屏",
-                summary = "抓屏识别当前页面的文字、链接与二维码",
-                checked = ownScreenOcr,
-                onCheckedChange = {
-                    ownScreenOcr = it
-                    Cfg.save(Cfg.K_OWN_SCREEN_OCR, it)
-                    Cfg.push()
+            Item(
+                icon = { CouiIcon(CouiIcons.Filled.ScanDocument, colors.accent, 26.dp) },
+                iconSize = 30.dp,
+                summary = {
+                    CouiText(
+                        "抓屏识别文字、链接与二维码；总开关、长按手势（单指 / 双指）、精确图片框（无障碍）",
+                        kind = CouiTextKind.ItemSummary,
+                        color = colors.summary,
+                        maxLines = 2,
+                    )
                 },
-            )
-            // 单指长按弹识别胶囊（和 Aicy 识屏一样）：总开关开着才显示
-            if (ownScreenOcr) {
-                Divider(startIndent = 16.dp + 30.dp + 16.dp, endIndent = 0.dp, color = colors.divider)
-                CouiSwitchRow(
-                    title = "长按识别手势：单指 / 双指",
-                    summary = if (ocrSingleFinger) {
-                        "当前：单指长按 → 弹出 识屏 / 识曲 / 识图 / 识视频 胶囊"
-                    } else {
-                        "当前：双指长按 → 直接识屏；打开本项切换为单指长按弹胶囊"
-                    },
-                    checked = ocrSingleFinger,
-                    onCheckedChange = {
-                        ocrSingleFinger = it
-                        Cfg.save(Cfg.K_OCR_ONE_FINGER, it)
-                        Cfg.push()
-                    },
-                )
-            }
-            // 精确图片框：总开关开着才显示（关着时这行没有意义）。整行点击 → 系统「无障碍」设置页，
-            // 用户在那里打开「欧泡识屏图片坐标」后返回，ON_RESUME 让摘要里的状态跟着变。
-            if (ownScreenOcr) {
-                Divider(startIndent = 16.dp + 30.dp + 16.dp, endIndent = 0.dp, color = colors.divider)
-                Item(
-                    icon = { CouiIcon(CouiIcons.Filled.Accessibility, colors.accent, 26.dp) },
-                    iconSize = 30.dp,
-                    summary = {
-                        CouiText(
-                            if (a11yOn) "已开启：按 ImageView 真坐标框选"
-                            else "未开启：点此去系统无障碍开启，未开时用像素检测",
-                            kind = CouiTextKind.ItemSummary,
-                            color = colors.summary,
-                            maxLines = 2,
-                        )
-                    },
-                    trailing = { CouiIcon(CouiIcons.Filled.Next, colors.disabled, 18.dp) },
-                    onClick = { AccessibilityImageBounds.openSettings(a11yCtx) },
-                ) {
-                    CouiText("精确图片框（无障碍）", kind = CouiTextKind.ItemTitle, color = colors.title)
-                }
+                trailing = { CouiIcon(CouiIcons.Filled.Next, colors.disabled, 18.dp) },
+                onClick = { MainActivity.navTo(SCREEN_OCR_PAGE) },
+            ) {
+                CouiText("欧泡识屏", kind = CouiTextKind.ItemTitle, color = colors.title)
             }
         }
     }

@@ -1071,7 +1071,7 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
 )
 
 /** 需要专门 Composable 的页面（应用名单 / 选择音乐 App）。 */
-internal val CUSTOM_PAGES: Set<Int> = setOf(3, 6)
+internal val CUSTOM_PAGES: Set<Int> = setOf(3, 6, 17)
 
 // ---------------------------------------------------------------- 选择音乐 App（page 3）
 
