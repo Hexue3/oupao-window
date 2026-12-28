@@ -6,7 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Rect
 import android.os.SystemClock
+import com.oupao.wiz.ocrkit.Entity
+import com.oupao.wiz.ocrkit.EntityRules
+import com.oupao.wiz.ocrkit.ImageDetect
+import com.oupao.wiz.ocrkit.OcrLine
 import com.oupao.wiz.ocrkit.LinkClassifier
 import com.oupao.wiz.ocrkit.OcrEngine
 import com.oupao.wiz.ocrkit.QrCodes
@@ -35,6 +40,11 @@ object OupaoScreenOcr {
         val links: List<String>,
         val phones: List<String>,
         val qrCodes: List<String>,
+        val entities: List<Entity> = emptyList(),
+        val imageRects: List<Rect> = emptyList(),
+        val ocrLines: List<OcrLine> = emptyList(),
+        val captureMs: Long = 0L,
+        val ocrMs: Long = 0L,
     )
 
     sealed class ScanOutcome {
@@ -85,30 +95,40 @@ object OupaoScreenOcr {
     fun scan(context: Context): ScanOutcome {
         val app = context.applicationContext
         val started = SystemClock.elapsedRealtime()
-        val file = capture(app)
-            ?: return ScanOutcome.Failed("抓屏失败，请确认已在 SukiSU 给本模块授权 ROOT")
-        val bitmap = decode(file)
-        if (bitmap == null) {
-            runCatching { file.delete() }
-            return ScanOutcome.Failed("截图解码失败")
-        }
-        // 这一帧保留在缓存里：结果页拿它当全屏背景（冻结当前画面），Activity onDestroy 时由 cleanup() 清掉。
-        try {
-            if (!OcrEngine.available(app)) {
+            // 直接把 su screencap 的 PNG 写进缓存文件，结果页拿它当全屏背景；
+            // 识别用的 bitmap 单独解码，返回前 recycle，不影响缓存 PNG。
+            val file = capture(app)
+                ?: return ScanOutcome.Failed("抓屏失败，请确认已在 SukiSU 给本模块授权 ROOT")
+            val bitmap = decode(file)
+            val captureMs = SystemClock.elapsedRealtime() - started
+            if (bitmap == null) {
+                runCatching { file.delete() }
+                return ScanOutcome.Failed("截图解码失败")
+            }
+            try {
+                if (!OcrEngine.available(app)) {
                 SLog.i("OupaoScreenOcr: OCR 引擎不可用（缺 so 或 ocr 模型资产）")
                 return ScanOutcome.Failed("OCR 引擎不可用（缺少离线识别模型）")
             }
+            val ocrStarted = SystemClock.elapsedRealtime()
             val ocr = OcrEngine.recognize(app, bitmap)
+            val ocrMs = SystemClock.elapsedRealtime() - ocrStarted
             val text = ocr?.text?.trim().orEmpty()
             val codes = QrCodes.decode(bitmap).map { it.content.trim() }.filter { it.isNotEmpty() }.distinct()
             val links = LinkClassifier.findLinks(text).distinct()
             val phones = phonesIn(text)
+            val entities = EntityRules.extract(text)
+            val imageRects = runCatching { ImageDetect.find(bitmap, ocr) }.getOrDefault(emptyList())
             SLog.i(
                 "OupaoScreenOcr: 识别完成 " + (SystemClock.elapsedRealtime() - started) +
+                    "ms 抓屏=" + captureMs + "ms OCR=" + ocrMs +
                     "ms 行=" + (ocr?.lines?.size ?: 0) + " 字=" + text.length +
-                    " 链=" + links.size + " 电话=" + phones.size + " 码=" + codes.size
+                    " 链=" + links.size + " 电话=" + phones.size + " 码=" + codes.size +
+                    " 实体=" + entities.size + " 图片区=" + imageRects.size
             )
-            return ScanOutcome.Ok(Result(text, links, phones, codes))
+            return ScanOutcome.Ok(
+                Result(text, links, phones, codes, entities, imageRects, ocr?.lines.orEmpty(), captureMs, ocrMs)
+            )
         } finally {
             if (!bitmap.isRecycled) bitmap.recycle()
         }

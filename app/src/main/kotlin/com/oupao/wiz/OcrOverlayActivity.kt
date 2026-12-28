@@ -25,9 +25,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
@@ -35,8 +38,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -225,7 +230,7 @@ class OcrOverlayActivity : ComponentActivity() {
 private val OcrTitleColor = Color(0xFFFFFFFF)
 private val OcrSummaryColor = Color(0xCCFFFFFF)
 private val OcrAccentColor = Color(0xFF9CC8FF)
-private val OcrScrim = Color(0x99000000)
+private val OcrScrim = Color(0xD9000000)
 private val OcrLine = Color(0x26FFFFFF)
 
 @Composable
@@ -245,15 +250,54 @@ private fun OcrOverlayScreen(
         Box(Modifier.fillMaxSize()) {
             // 背景：抓屏时留下的那一帧（冻结当前页面，不是实时画面）
             if (frame != null && !frame.isRecycled) {
-                Image(
-                    bitmap = frame.asImageBitmap(),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val scale = maxWidth.value / frame.width.coerceAtLeast(1).toFloat()
+                    val scaleDp = scale
+                    Image(
+                        bitmap = frame.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                    if (phase == 1 && result != null) {
+                        // 原地标注：文字行按原帧坐标叠加，点一下复制该行；
+                        // 图片区域按原帧坐标画框，点一下复制「图片区域」提示。
+                        val ox = (maxWidth.value - frame.width * scale) / 2f
+                        val oy = (maxHeight.value - frame.height * scale) / 2f
+                        result.ocrLines.forEach { line ->
+                            if (line.text.isBlank()) return@forEach
+                            val r = line.rect
+                            Box(
+                                Modifier
+                                    .offset(
+                                        (ox + r.left * scaleDp).dp,
+                                        (oy + r.top * scaleDp).dp,
+                                    )
+                                    .width((r.width() * scaleDp).dp.coerceAtLeast(12.dp))
+                                    .height((r.height() * scaleDp).dp.coerceAtLeast(14.dp))
+                                    .background(Color(0x66000000), RoundedCornerShape(4.dp))
+                                    .border(1.dp, Color(0x669CC8FF), RoundedCornerShape(4.dp))
+                                    .clickable { onCopy(line.text) }
+                            )
+                        }
+                        result.imageRects.forEach { rect ->
+                            Box(
+                                Modifier
+                                    .offset(
+                                        (ox + rect.left * scaleDp).dp,
+                                        (oy + rect.top * scaleDp).dp,
+                                    )
+                                    .width((rect.width() * scaleDp).dp)
+                                    .height((rect.height() * scaleDp).dp)
+                                    .border(2.dp, OcrAccentColor, RoundedCornerShape(10.dp))
+                                    .clickable { onCopy("图片区域 (" + rect.width() + "x" + rect.height() + ")") }
+                            )
+                        }
+                    }
+                }
             }
             when (phase) {
-                1 -> if (result != null) OcrResultScreen(result, onClose, onCopy, onOpenUrl, onDial)
+                1 -> if (result != null) OcrInPlaceScreen(result, frame, onClose, onCopy, onOpenUrl, onDial)
                 2 -> OcrMessageScreen(failure, onClose, onRetry)
                 else -> {
                     val colors = rememberPageColors()
@@ -311,118 +355,100 @@ private fun OcrTitleBar(onClose: () -> Unit) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(OcrLine))
 }
 
-/** 结果页：全屏轻遮罩 + 顶部标题栏 + 铺满屏幕的结果内容 + 底部「复制全部 / 关闭」。 */
+/**
+ * 原地识屏：冻结帧上直接按原坐标显示文字行/图片区域；底部可展开「文字与资料」辅助抽屉
+ * （复制全部、点链接/电话、结构化资料），默认折叠，不覆盖画面主体。
+ */
 @Composable
-private fun OcrResultScreen(
+private fun OcrInPlaceScreen(
     r: OupaoScreenOcr.Result,
+    frame: Bitmap?,
     onClose: () -> Unit,
     onCopy: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
     onDial: (String) -> Unit,
 ) {
-    val swallow = remember { MutableInteractionSource() }
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(OcrScrim)
-            .clickable(interactionSource = swallow, indication = null) {}
-            .systemBarsPadding(),
-    ) {
+    var showDetails by remember { mutableStateOf(false) }
+    val drawer = rememberScrollState()
+    Column(Modifier.fillMaxSize().systemBarsPadding()) {
         OcrTitleBar(onClose)
-
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-        ) {
-            // 识别文本
-            if (r.text.isNotEmpty()) {
-                CouiText(
-                    r.text,
-                    Modifier.fillMaxWidth().padding(top = 14.dp),
-                    kind = CouiTextKind.ItemTitle,
-                    color = OcrTitleColor,
-                )
-            } else {
-                CouiText(
-                    "没有识别到文字",
-                    Modifier.fillMaxWidth().padding(top = 14.dp),
-                    kind = CouiTextKind.ItemSummary,
-                    color = OcrSummaryColor,
-                )
-            }
-
-            // 链接：点一下用系统浏览器打开
-            if (r.links.isNotEmpty()) {
-                SectionLabel("链接")
-                r.links.forEach { link ->
-                    CouiText(
-                        link,
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onOpenUrl(link) }
-                            .padding(vertical = 6.dp),
-                        kind = CouiTextKind.ItemSummary,
-                        color = OcrAccentColor,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+        Spacer(Modifier.weight(1f))
+        if (showDetails) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.48f)
+                    .background(Color(0xEE1B1B1B))
+                    .verticalScroll(drawer)
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            ) {
+                if (r.text.isNotEmpty()) {
+                    CouiText(r.text, Modifier.fillMaxWidth(), kind = CouiTextKind.ItemTitle, color = OcrTitleColor)
                 }
-            }
-
-            // 电话：点一下打开拨号盘
-            if (r.phones.isNotEmpty()) {
-                SectionLabel("电话")
-                r.phones.forEach { phone ->
-                    CouiText(
-                        phone,
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onDial(phone) }
-                            .padding(vertical = 6.dp),
-                        kind = CouiTextKind.ItemTitle,
-                        color = OcrAccentColor,
-                        maxLines = 1,
+                if (r.entities.isNotEmpty()) {
+                    SectionLabel("识别到的资料")
+                    val priority = setOf(
+                        com.oupao.wiz.ocrkit.Type.URL, com.oupao.wiz.ocrkit.Type.PHONE,
+                        com.oupao.wiz.ocrkit.Type.EXPRESS, com.oupao.wiz.ocrkit.Type.FLIGHT,
+                        com.oupao.wiz.ocrkit.Type.TRAIN, com.oupao.wiz.ocrkit.Type.ID_CARD,
+                        com.oupao.wiz.ocrkit.Type.BANK_CARD, com.oupao.wiz.ocrkit.Type.ADDRESS,
+                        com.oupao.wiz.ocrkit.Type.MONEY, com.oupao.wiz.ocrkit.Type.TOKEN,
                     )
-                }
-            }
-
-            // 二维码结果：内容 + 复制（是网址时还能直接打开）
-            if (r.qrCodes.isNotEmpty()) {
-                SectionLabel("二维码")
-                r.qrCodes.forEach { code ->
-                    CouiText(
-                        code,
-                        Modifier.fillMaxWidth().padding(top = 2.dp),
-                        kind = CouiTextKind.ItemSummary,
-                        color = OcrTitleColor,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ActionText("复制", OcrAccentColor) { onCopy(code) }
-                        if (isWebUrl(code)) {
-                            ActionText("打开", OcrAccentColor) { onOpenUrl(code) }
+                    r.entities.sortedByDescending { it.type in priority }.take(12).forEach { e ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                when (e.type) {
+                                    com.oupao.wiz.ocrkit.Type.URL -> onOpenUrl(e.text)
+                                    com.oupao.wiz.ocrkit.Type.PHONE -> onDial(e.text)
+                                    else -> onCopy(e.text)
+                                }
+                            }.padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CouiText(e.label, Modifier.padding(end = 10.dp), kind = CouiTextKind.ItemSummary, color = OcrAccentColor, maxLines = 1)
+                            CouiText(e.text, Modifier.weight(1f), kind = CouiTextKind.ItemTitle, color = OcrTitleColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
+                if (r.links.isNotEmpty()) {
+                    SectionLabel("链接")
+                    r.links.forEach { link ->
+                        CouiText(link, Modifier.fillMaxWidth().clickable { onOpenUrl(link) }.padding(vertical = 5.dp),
+                            kind = CouiTextKind.ItemSummary, color = OcrAccentColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (r.phones.isNotEmpty()) {
+                    SectionLabel("电话")
+                    r.phones.forEach { phone ->
+                        CouiText(phone, Modifier.fillMaxWidth().clickable { onDial(phone) }.padding(vertical = 5.dp),
+                            kind = CouiTextKind.ItemTitle, color = OcrAccentColor, maxLines = 1)
+                    }
+                }
+                if (r.qrCodes.isNotEmpty()) {
+                    SectionLabel("二维码")
+                    r.qrCodes.forEach { code ->
+                        CouiText(code, Modifier.fillMaxWidth().padding(top = 2.dp), kind = CouiTextKind.ItemSummary,
+                            color = OcrTitleColor, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ActionText("复制", OcrAccentColor) { onCopy(code) }
+                            if (isWebUrl(code)) ActionText("打开", OcrAccentColor) { onOpenUrl(code) }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
             }
-            Spacer(Modifier.height(8.dp))
         }
-
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            OcrButton(if (showDetails) "收起文字" else "文字与资料", false, Modifier.weight(1f)) { showDetails = !showDetails }
             OcrButton("复制全部", true, Modifier.weight(1f)) { onCopy(r.text) }
             OcrButton("关闭", false, Modifier.weight(1f), onClose)
         }
     }
 }
+
 
 /** 失败页：同样全屏遮罩 + 标题栏，给「重试 / 关闭」。 */
 @Composable
