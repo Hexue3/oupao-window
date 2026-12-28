@@ -141,20 +141,48 @@ object OupaoScreenOcr {
     private fun phonesIn(text: String): List<String> =
         PHONE.findAll(text).map { it.value.trim() }.distinct().toList()
 
-    /** 把 system_server 两指长按预抓的那一帧拷进 App 缓存、删掉原文件；只接受 10 秒内的新鲜帧。 */
+    /**
+     * 把 system_server 预抓的那一帧读进 App 缓存、删掉原文件；只接受 10 秒内的新鲜帧。
+     * 不能用 su cp 直接写进 App 自己的 cache 目录：root(ksu) 写入其他 App 的 data 目录会被 SELinux 拒；
+     * 改成 su 读字节到 stdout，由 App 自己写文件。
+     */
     private fun consumePreCapture(app: Context): File? {
         val dst = captureFile(app)
+        val nowSec = System.currentTimeMillis() / 1000
+        val maxAgeSec = OcrGestureTrigger.PRE_MAX_AGE_MS / 1000
         val cmd = "f=\$(ls -t " + OcrGestureTrigger.PRE_GLOB + " 2>/dev/null | head -1); " +
-            "[ -n \"\$f\" ] && [ \$((" + System.currentTimeMillis() + "/1000 - \$(stat -c %Y \"\$f\" 2>/dev/null || echo 0))) -le " +
-            (OcrGestureTrigger.PRE_MAX_AGE_MS / 1000) + " ] && cp \"\$f\" " + dst.absolutePath + " && rm -f \"\$f\" && echo OK"
-        val out = runCatching {
+            "if [ -n \"\$f\" ] && [ \$(( " + nowSec + " - \$(stat -c %Y \"\$f\" 2>/dev/null || echo 0) )) -le " +
+            maxAgeSec + " ]; then cat \"\$f\"; rm -f \"\$f\"; fi"
+        var process: Process? = null
+        try {
+            runCatching {
+                dst.parentFile?.mkdirs()
+                dst.delete()
+            }
             val p = ProcessBuilder("/system/bin/su", "-c", cmd).start()
-            val text = p.inputStream.bufferedReader().use { it.readText() }.trim()
-            p.waitFor(3, TimeUnit.SECONDS)
-            text
-        }.getOrNull()
-        if (out != "OK") return null
-        return if (dst.exists() && dst.length() > PNG_MAGIC.size && hasPngMagic(dst)) dst else null
+            process = p
+            runCatching { p.outputStream.close() }
+            FileOutputStream(dst).use { fos ->
+                p.inputStream.use { input -> input.copyTo(fos, 64 * 1024) }
+            }
+            val code = if (p.waitFor(2, TimeUnit.SECONDS)) p.exitValue() else {
+                p.destroyForcibly()
+                -1
+            }
+            if (code != 0 || dst.length() <= PNG_MAGIC.size.toLong() || !hasPngMagic(dst)) {
+                SLog.i("OupaoScreenOcr: 无可用预抓帧（exit=" + code + " size=" + dst.length() + "），改用现抓")
+                runCatching { dst.delete() }
+                return null
+            }
+            SLog.i("OupaoScreenOcr: 使用预抓帧 " + dst.length() + " bytes")
+            return dst
+        } catch (t: Throwable) {
+            SLog.i("OupaoScreenOcr: 读取预抓帧失败 " + t.javaClass.simpleName)
+            runCatching { dst.delete() }
+            return null
+        } finally {
+            runCatching { process?.destroyForcibly() }
+        }
     }
 
     private fun captureFile(c: Context): File = File(c.cacheDir, "oupao_screen_ocr/frame.png")
