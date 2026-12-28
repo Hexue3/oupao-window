@@ -77,10 +77,9 @@ internal object PlayingVideoAdapter {
                     }
                 }
             })
-            val pause = Activity::class.java.getDeclaredMethod("onPause")
-            XBridge.hookMethod(pause, XMH.before { p ->
-                if (activity.get() === p.thisObject) activity.clear()
-            })
+            // 注意：不能在 onPause 清 activity 引用 —— 识屏浮层是一整个 Activity，拉起时会先 onPause
+            // 抖音页面，清掉后就永远取不到当前播放页的数据了。onResume 会持续更新引用；
+            // WeakReference 本身也会在 Activity 销毁后自然失效。
         }.onFailure { SLog.e("${VideoSourceBridge.TAG}: PlayingVideoAdapter.install 失败", it) }
     }
 
