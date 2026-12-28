@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
@@ -18,7 +19,10 @@ import android.widget.Toast
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,9 +52,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -272,26 +279,11 @@ private fun OcrOverlayScreen(
                         contentScale = ContentScale.Crop,
                     )
                     if (phase == 1 && result != null) {
-                        // 原地标注：文字行按原帧坐标叠加，点一下复制该行；
-                        // 图片区域按原帧坐标画框，点一下复制「图片区域」提示。
+                        // 原地选择：文字平时不画任何底色/描边（保留原画面）；手指拖过的文字才高亮，
+                        // 松手自动复制选中的那一段。图片区域仍按原帧坐标画框（点击复制区域信息）。
                         val ox = (maxWidth.value - frame.width * scale) / 2f
                         val oy = (maxHeight.value - frame.height * scale) / 2f
-                        result.ocrLines.forEach { line ->
-                            if (line.text.isBlank()) return@forEach
-                            val r = line.rect
-                            Box(
-                                Modifier
-                                    .offset(
-                                        (ox + r.left * scaleDp).dp,
-                                        (oy + r.top * scaleDp).dp,
-                                    )
-                                    .width((r.width() * scaleDp).dp.coerceAtLeast(12.dp))
-                                    .height((r.height() * scaleDp).dp.coerceAtLeast(14.dp))
-                                    .background(Color(0x66000000), RoundedCornerShape(4.dp))
-                                    .border(1.dp, Color(0x669CC8FF), RoundedCornerShape(4.dp))
-                                    .clickable { onCopy(line.text) }
-                            )
-                        }
+                        OcrSelectionOverlay(result, frame, onCopy)
                         result.imageRects.forEach { rect ->
                             Box(
                                 Modifier
@@ -326,6 +318,142 @@ private fun OcrOverlayScreen(
             }
         }
     }
+}
+
+/**
+ * 冻结帧上的文字拖选层：平时完全透明（不改变文字颜色/底色）；
+ * 手指按下拖动时，选框覆盖到的文字高亮，松手自动复制选中的文字；
+ * 单击某一行则选中整行并复制。全部按抓屏帧的原像素坐标计算，与画面缩放对齐。
+ */
+@Composable
+private fun OcrSelectionOverlay(
+    result: OupaoScreenOcr.Result,
+    frame: Bitmap,
+    onCopy: (String) -> Unit,
+) {
+    var selection by remember(result, frame) { mutableStateOf<Pair<List<Rect>, String>?>(null) }
+    val boxes = selection?.first.orEmpty()
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(result, frame) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val start = down.position
+                    var dragging = false
+                    var current = start
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val ch = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        if (!dragging && (ch.position - start).getDistance() > viewConfiguration.touchSlop) {
+                            dragging = true
+                        }
+                        if (dragging) {
+                            current = ch.position
+                            val fw = size.width.toFloat()
+                            val fh = size.height.toFloat()
+                            val sc = fw / frame.width.coerceAtLeast(1)
+                            val ox = (fw - frame.width * sc) / 2f
+                            val oy = (fh - frame.height * sc) / 2f
+                            selection = selectOcrChars(
+                                result,
+                                (start.x - ox) / sc, (start.y - oy) / sc,
+                                (current.x - ox) / sc, (current.y - oy) / sc,
+                            )
+                        }
+                        ch.consume()
+                    }
+                    if (dragging) {
+                        selection?.let { if (it.second.isNotEmpty()) onCopy(it.second) }
+                    } else {
+                        val fw = size.width.toFloat()
+                        val fh = size.height.toFloat()
+                        val sc = fw / frame.width.coerceAtLeast(1)
+                        val ox = (fw - frame.width * sc) / 2f
+                        val oy = (fh - frame.height * sc) / 2f
+                        val fx = ((start.x - ox) / sc).toInt()
+                        val fy = ((start.y - oy) / sc).toInt()
+                        val line = result.ocrLines.firstOrNull {
+                            it.text.isNotBlank() && it.rect.contains(fx, fy)
+                        }
+                        if (line != null) {
+                            val rects = if (line.charBoxes.size == line.text.length) {
+                                line.charBoxes.map { charRect(it) }
+                            } else listOf(line.rect)
+                            selection = rects to line.text
+                            onCopy(line.text)
+                        } else {
+                            selection = null
+                        }
+                    }
+                }
+            }
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val fw = size.width
+            val fh = size.height
+            val sc = fw / frame.width.coerceAtLeast(1)
+            val ox = (fw - frame.width * sc) / 2f
+            val oy = (fh - frame.height * sc) / 2f
+            boxes.forEach { r ->
+                // 只有被选中的文字才显示高亮
+                drawRect(
+                    color = Color(0x889CC8FF),
+                    topLeft = Offset(ox + r.left * sc, oy + r.top * sc),
+                    size = Size(r.width() * sc, r.height() * sc),
+                )
+            }
+        }
+    }
+}
+
+/** 单个字符的四边形（[x0,y0,x1,y1,x2,y2,x3,y3]）转外接矩形。 */
+private fun charRect(q: IntArray): Rect {
+    if (q.size < 8) return Rect()
+    val xs = intArrayOf(q[0], q[2], q[4], q[6]).sorted()
+    val ys = intArrayOf(q[1], q[3], q[5], q[7]).sorted()
+    return Rect(xs[0], ys[0], xs[3], ys[3])
+}
+
+/**
+ * 按抓屏帧像素坐标的矩形选区，选中与选区相交的字符；返回（高亮框列表，选中文本）。
+ * 有逐字框时按字符级选（文字可只选一小段）；没有逐字框时回落到整行。
+ */
+private fun selectOcrChars(
+    result: OupaoScreenOcr.Result,
+    x0: Float, y0: Float, x1: Float, y1: Float,
+): Pair<List<Rect>, String> {
+    val l = minOf(x0, x1).toInt()
+    val r = maxOf(x0, x1).toInt()
+    val t = minOf(y0, y1).toInt()
+    val b = maxOf(y0, y1).toInt()
+    val outBoxes = ArrayList<Rect>()
+    val sb = StringBuilder()
+    for (line in result.ocrLines) {
+        if (line.text.isBlank()) continue
+        val lineSb = StringBuilder()
+        if (line.charBoxes.size == line.text.length) {
+            line.charBoxes.forEachIndexed { i, q ->
+                val rc = charRect(q)
+                if (rc.right > l && rc.left < r && rc.bottom > t && rc.top < b) {
+                    outBoxes.add(rc)
+                    lineSb.append(line.text[i])
+                }
+            }
+        } else {
+            val rc = line.rect
+            if (rc.right > l && rc.left < r && rc.bottom > t && rc.top < b) {
+                outBoxes.add(rc)
+                lineSb.append(line.text)
+            }
+        }
+        if (lineSb.isNotEmpty()) {
+            if (sb.isNotEmpty()) sb.append('\n')
+            sb.append(lineSb)
+        }
+    }
+    return outBoxes.toList() to sb.toString()
 }
 
 /** 识别中的玻璃胶囊（贴右中；竖向渐变 + 高光描边，玻璃质感照 Aicy 的 GlassBackground）。 */
