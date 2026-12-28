@@ -109,6 +109,9 @@ private const val PKG_NCM = "com.oplus.notificationmanager"
         Hooks.CL = cl
         val pid = Process.myPid().toString()
         SLog.i("oupao: system_server 已加载 b" + Diag.BUILD + " pid=" + pid)
+        // 两指长按预抓触发：兜底拿 WMS（晚于 systemReady 装载时也能挂上）
+        runCatching { OcrGestureTrigger.onSystemServerLoaded(cl) }
+            .onFailure { SLog.e("oupao: OcrGestureTrigger.onSystemServerLoaded 失败", it) }
 
         // 3792：**先把热区几何发布出去**。launcher 进程比 SystemUI 的 FlyS 同步更早拿到触摸，
         //   以前要等 FlyS 第一次 sync 才写 sys.oupao.fly.r/.lr，开机头几秒 FlyGate 读到 0

@@ -165,9 +165,22 @@ object OcrGestureTrigger {
                 .onFailure { SLog.e("OcrGesture: systemReady 回调异常", it) }
         })
         SLog.i("OcrGesture: WMS.systemReady 钩子=" + (h != null))
-        // 模块若晚于 systemReady 装载：FlyH 已经在 WMS 构造/addWindow 上抓到了本体，直接拿
+        // 模块若晚于 systemReady 装载：XInit 兜底把 system_server 的 ClassLoader 送进来再试一次
         runCatching { FlyH.wms?.let { bindWms(it) } }
             .onFailure { SLog.e("OcrGesture: FlyH.wms 复用失败", it) }
+    }
+
+    /** XInit 在 system_server 每次装载时兜底（晚于 systemReady 也能拿到 WMS）。 */
+    @JvmStatic
+    fun onSystemServerLoaded(cl: ClassLoader?) {
+        if (registered && wmsRef.get() != null) return
+        runCatching { FlyH.wms?.let { bindWms(it) } }
+        if (wmsRef.get() != null) return
+        runCatching {
+            val wmsCls = Class.forName("com.android.server.wm.WindowManagerService", false, cl)
+            val inst = wmsCls.getDeclaredField("mThis").apply { isAccessible = true }.get(null)
+            bindWms(inst)
+        }.onFailure { SLog.i("OcrGesture: 兜底拿 WMS 失败 " + it.javaClass.simpleName) }
     }
 
     /** systemReady 之后拿到 WMS 实例 → 延迟到主线程注册指针监听（钩子里不能同步注册，怕死锁）。 */
