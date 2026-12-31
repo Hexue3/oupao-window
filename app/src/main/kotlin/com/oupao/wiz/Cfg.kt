@@ -1227,7 +1227,7 @@ object Cfg {
     // 3146：propFlag / setProp（persist.oupao.* 读写）已删除。
 
     @JvmStatic
-    fun wordOn(): Boolean = runCatching { getInt(K_SUG_WORD, 0) == 1 }.getOrDefault(false)
+    fun wordOn(): Boolean = sugGate(K_SUG_WORD)
 
     /// 4061：屏蔽悬浮通知与消息气泡共用「消息提醒」总开关；逐应用名单控制
     @JvmStatic

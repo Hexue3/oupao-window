@@ -3105,7 +3105,7 @@ class Sug {
         fun onClipOld(p8: String) {
             try {
                 if (!p8.contains("http")) {
-                    if (p8.contains("抖音")) {
+                    if (p8.contains("抖音") && Cfg.wordOn()) {
                         var v1_0 = ctx
                         if (v1_0 != null) {
                             v1_0 = Ctx.get()

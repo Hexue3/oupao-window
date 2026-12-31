@@ -37,8 +37,8 @@ import java.util.concurrent.Executors
  * - `tb.cn` 短链 → **先异步解析出真实地址**，再按真实域名判归属。
  * - 短链解析失败 → 交给淘宝（它就是原行为，也不会误伤淘宝商品）。
  *
- * **没有开关**：只在「闲鱼自己的域名」和「淘宝短链解析结果落在闲鱼域名」时动手，
- * 其余链接一律不碰，恒开不会误伤。
+ * **开关**：剪贴板弹泡受「Aicy建议」总开关 +「打开链接」子开关约束（[Cfg.sugLink]，走 sugGate），
+ * 关闭时不认领、不解析短链弹泡。「改道闲鱼」的点击定向（retarget/takeOverShortClick）不受该开关影响。
  *
  * ## 为什么短链要「拦下来再自己开」
  *
@@ -104,6 +104,8 @@ object Idle {
      */
     @JvmStatic
     fun onClip(text: String?, src: String?): Boolean {
+        // 剪贴板弹泡开关门控：关闭时不认领（交回 Sug.onClip），也不浪费短链解析请求
+        if (!Cfg.sugLink()) return false
         val url = urlOf(text) ?: return false
         val host = hostOf(url) ?: return false
         val all = Sug.extUrls(text)
@@ -231,6 +233,11 @@ object Idle {
             return
         }
         val post = Runnable {
+            // 短链解析是异步的（最长数秒），真正弹泡前再查一次开关，防解析期间用户关掉开关仍弹
+            if (!Cfg.sugLink()) {
+                log("Idle: 链接建议开关已关，不弹剪贴板气泡 pkg=$pkg")
+                return@Runnable
+            }
             runCatching {
                 var bmp: android.graphics.Bitmap? = null
                 runCatching {

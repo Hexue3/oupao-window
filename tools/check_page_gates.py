@@ -63,7 +63,6 @@ WHITELIST = {
     "oupao_icon_size": "数值键：只在菜单已打开（flyMaster）的路径里读取",
     "oupao_fly_scale": "数值键：只在菜单已打开（flyMaster）的路径里读取",
     "oupao_fly_stay_off": "开关：只在菜单已打开（flyMaster）的路径里读取",
-    "oupao_sug_word": "模板开关：Sug 内部在 sugMaster 通过的路径里读取",
     "oupao_fly_ui_bar": "访问器是 plainGate，但消费端 FlyBar.java:26 已判 Cfg.flyUi()",
     "oupao_fly_border_off": "访问器是 plainGate，但消费端 FlyB$C1 已判 Cfg.flyUi()",
     "oupao_light_open": "NAV_SWITCH 入口，功能的独立页面（轻量打开）没有总开关",
