@@ -1402,7 +1402,7 @@ private fun zoomState(t: Any?): Int {
             if (synchronized(bars) { bars[bar.caption] } !== bar) return@onUi
             // 只是"暂时不可见"（转迷你/贴边），不能拆 —— 否则回到小窗就没了。
             // 真正的关闭走 onFlexibleTaskDestroyed → detach（带墓碑）。
-            runCatching { bar.hideNow() }
+            runCatching { bar.hideNow("leashHidden") }
         }
     }
 
@@ -1881,12 +1881,13 @@ private fun zoomState(t: Any?): Int {
         fun notifySize(w: Int, h: Int) {
             if (w <= 0 || h <= 0) return
             if (lastCvH != 0 && (lastCvH != h || lastCvW != w)) {
+                if (visible) SLog.i("HandBarHide: notifySize " + lastCvW + "x" + lastCvH + " -> " + w + "x" + h)
                 visible = false
                 animPlayed = false
                 animAt = 0L
                 firstSeenAt = 0L
                 cvHStable = 0
-                hideNow()
+                hideNow("notifySize")
             }
             lastCvH = h
             lastCvW = w
@@ -1916,6 +1917,7 @@ private fun zoomState(t: Any?): Int {
                         if (n - lastBeat > 2000L) {
                             lastBeat = n
                             SLog.i("HandBarBeat: n=" + tickCount + " b=" + lastB + " vis=" + supposedVisible +
+                                " shown=" + visible +
                                 " land=" + land + " sideR=" + sideRight + " lastS=" + lastS +
                                 " ime=" + runCatching { Hooks.imeShown() }.getOrDefault(false))
                         }
@@ -2129,7 +2131,7 @@ private fun zoomState(t: Any?): Int {
 
 
         fun update(sysTx: Any?, sysRect: Rect?) {
-            if (!ownsSession()) { hideNow(); return }
+            if (!ownsSession()) { hideNow("ownsSession"); return }
             val t = task
             if (t == null) { diag("R1 没有 task"); return }
             // ★ 3959e：存 sysRect 供 ContactBar 跟手（顶部拖动时 leash 事务不发）
@@ -2178,7 +2180,13 @@ private fun zoomState(t: Any?): Int {
             // 转迷你时系统会先把 state 翻掉、窗口 shrink 动画随后才走完；这里如果排在
             // 320ms 实时矩形空窗期后面，白条会带着迷你窗的尺寸多停一会儿才消失。
             if (!supposedVisible) {
-                hideNow()
+                if (visible) {
+                    val cvv = caption as? View
+                    SLog.i("HandBarHide: supposedVisible=false live=" + isLiveFlexibleTask(t) +
+                        " zs=" + zoomState(t) + " cv=" + (cvv?.width ?: -1) + "x" + (cvv?.height ?: -1) +
+                        " lastB=" + lastB + " sleeping=" + Cfg.sleepingNow())
+                }
+                hideNow("supposedVisible=false")
                 return
             }
 
@@ -2201,11 +2209,12 @@ private fun zoomState(t: Any?): Int {
                 holdVis = null
             }
             if (holdGeom) {
+                if (visible) SLog.i("HandBarHide: holdGeom cvH=" + cvH + " holdCvH=" + holdCvH)
                 visible = false
                 animPlayed = false
                 animAt = 0L
                 firstSeenAt = 0L
-                hideNow()
+                hideNow("holdGeom")
                 return
             }
 
@@ -2218,11 +2227,12 @@ private fun zoomState(t: Any?): Int {
                 cvHStable++
             }
             if (cvHStable < 3) {
+                if (visible) SLog.i("HandBarHide: cvHStable=" + cvHStable + " cvH=" + cvH + " lastCvH=" + lastCvH)
                 visible = false
                 animPlayed = false
                 animAt = 0L
                 firstSeenAt = 0L
-                hideNow()
+                hideNow("cvHStable<3")
                 return
             }
 
@@ -2421,7 +2431,7 @@ private fun zoomState(t: Any?): Int {
             // 600ms 是兜底：bounds 一直取不到的话别把白条永久藏掉。
             if (!live2 && b == null && (firstSeenAt == 0L || now - firstSeenAt < 600L)) {
                 SLog.r("HandBarDiag", "R11 无 leash 也无 bounds，先不显示", 500L)
-                hideNow()
+                hideNow("R11")
                 return
             }
             if (live2) {
@@ -2453,7 +2463,7 @@ private fun zoomState(t: Any?): Int {
             if (coveredAbove(t, barRect)) {
                 if (!coveredHide) {
                     coveredHide = true
-                    hideNow()
+                    hideNow("coveredAbove")
                 }
                 return
             }
@@ -2467,7 +2477,7 @@ private fun zoomState(t: Any?): Int {
                     SLog.i("HandBar: 键盘弹出，交回原生小白条")
                 }
                 runCatching { showNative(caption) }
-                hideNow()
+                hideNow("inner")
                 return
             } else if (passthrough.remove(caption)) {
                 runCatching { hideNative(caption) }
@@ -2479,7 +2489,7 @@ private fun zoomState(t: Any?): Int {
                 // 这时候用 scale=1 兜底算出来的位置是"未缩放的窗口底"（屏幕靠下），
                 // 下一帧再被真实缩放纠正 —— 视觉上就是从别处闪过来。宁可先不显示。
                 if (!sKnown) diag("R10 缩放未知，先不显示")
-                hideNow()
+                hideNow("R10 sKnown=" + sKnown + " cvH=" + cvH)
                 return
             }
             // 打开动画期间 bounds、scaleOf、leash 矩形三者都是"动画起点"（整屏宽 + scale 1.0），
@@ -2490,14 +2500,14 @@ private fun zoomState(t: Any?): Int {
             // 白条要等小窗接近完全打开才出现（原生就是这个时机），随后播放"从中间向两端"的展开动画
             if (!visible) {
                 if (cvW <= 0 || cvH <= 0) {
-                    hideNow()
+                    hideNow("cvSize=" + cvW + "x" + cvH)
                     return
                 }
                 if (firstSeenAt == 0L) firstSeenAt = now
                 // 打开动画约 300ms，200ms 时窗口已展开约 8 成 ——
                 // 比原生"接近完全打开"略早一点点，观感上更跟手。
                 if (now - firstSeenAt < 150L) {
-                    hideNow()
+                    hideNow("entryWait")
                     return
                 }
                 // 到点了：触发一次展开动画
@@ -2512,7 +2522,7 @@ private fun zoomState(t: Any?): Int {
                 (Math.abs(prev.left - vis.left) > 40 || Math.abs(prev.top - vis.top) > 40)
             ) {
                 // 位置刚发生大跳（动画还在修正），再等一帧
-                hideNow()
+                hideNow("bigJump")
                 return
             }
 
@@ -2617,7 +2627,7 @@ private fun zoomState(t: Any?): Int {
             animPlayed = false
             animAt = 0L
             lastVis = null
-            hideNow()
+            hideNow("holdForIme")
         }
 
         /**
@@ -2645,7 +2655,12 @@ private fun zoomState(t: Any?): Int {
             hideNow()
         }
 
-        fun hideNow() {
+        fun hideNow(why: String = "") {
+            // 4795 埋点：只在「由显示变隐藏」那一下打一条，看是哪条分支把白条撤掉的。
+            if (visible) {
+                SLog.i("HandBarHide: " + (if (why.isEmpty()) "?(无原因)" else why) + " task=" +
+                    runCatching { Win.taskId(task) }.getOrDefault(-1))
+            }
             visible = false
             dirty = true
             val scObj = sc ?: return
@@ -2936,7 +2951,10 @@ private fun zoomState(t: Any?): Int {
                 val vb = HandBar.visibleRect(c)
                     ?: (runCatching { Rt.callNoArg(c, "getBounds") as? Rect }.getOrNull())
                     ?: continue
-                if (!vb.isEmpty && Rect.intersects(vb, rect)) return true
+                if (!vb.isEmpty && Rect.intersects(vb, rect)) {
+                    SLog.r("HandBarDiag", "coveredAbove 命中 c=" + c + " vb=" + vb + " rect=" + rect, 1000L)
+                    return true
+                }
             }
             return false
         }

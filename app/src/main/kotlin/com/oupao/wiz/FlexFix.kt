@@ -90,6 +90,7 @@ object FlexFix {
         n += hookMaxWinNum(cl)
         n += hookMaxFlexibleTaskNum(cl)
         n += hookTasksNumber(cl)
+        n += hookPanoramicFull(cl)
         try {
             NoDock.install(cl)
         } catch (t: Throwable) {
@@ -217,6 +218,53 @@ object FlexFix {
         }
     } catch (t: Throwable) {
         SLog.e("FlexFix: hookTasksNumber 失败", t)
+        0
+    }
+
+    /**
+     * 4797：修「点击底层全屏 app → 小窗的独立小白条消失」。真因是「全屏 app 被算进了小窗数量」。
+     *
+     * 「限制小窗数量」开着时 [hookMaxWinNum] 让 getMaxWinNum()=1；系统
+     * `updateTaskMaxNumWhenFocusChangedInPanoramic` 算 `allVisibleWindowSize` 时：
+     *   `lambda$…$26` 的 isFull = isFullWindowInPanoramic(task) && adjustFullWindowInPanoramic(task,currentTask)
+     *   → 全屏 app（QQ）进了 fullScreenList → `fullScreenSize = min(1, fullScreenList.size())` = 1
+     *   → allVisibleWindowSize = 小窗1 + 全屏1 = 2 → shouldChangeToFloatSize = 2−1 = 1
+     *   → handleExceedLimitFlexibleTask → ExitFlexibleTaskToFloatStrategy（"to float task … state = 1"）
+     *   → exitFlexibleTaskWindowInnerLocked exitTo:5 → caption 被释放 → HandBar.detach → 白条释放。
+     *
+     * 用户设的「小窗数量上限」只该数小窗，不该把全屏 app 也算进去。
+     * adjustFullWindowInPanoramic 只有那个计数 lambda 一个调用点 → zoomMaxOn 时让它返回 false，
+     * 全屏 app 就不再计入 allVisibleWindowSize（小窗数量=1 时 1−1=0，不触发超限）。
+     */
+    private fun hookPanoramicFull(cl: ClassLoader?): Int = try {
+        val c = Rt.cls(cl, "com.android.server.wm.FlexibleTaskController")
+        if (c == null) {
+            0
+        } else {
+            var n = 0
+            for (m in c.declaredMethods) {
+                if (m.name != "adjustFullWindowInPanoramic" || m.parameterTypes.size != 2) continue
+                try {
+                    m.isAccessible = true
+                } catch (ignore: Throwable) {
+                }
+                if (XBridge.hookMethod(m, object : XMH() {
+                    override fun beforeHookedMethod(p: XMP) {
+                        try {
+                            if (!Cfg.zoomMaxOn()) return
+                            p.result = false
+                            p.returnEarly = true
+                            SLog.r("XZmax", "adjustFullWindowInPanoramic -> false（全屏app不计入小窗数量）", 2000L)
+                        } catch (ignore: Throwable) {
+                        }
+                    }
+                }) != null) n++
+            }
+            SLog.i("FlexFix: adjustFullWindowInPanoramic 挂上 $n 个")
+            n
+        }
+    } catch (t: Throwable) {
+        SLog.e("FlexFix: hookPanoramicFull 失败", t)
         0
     }
 

@@ -106,6 +106,60 @@ object AppList {
         return out
     }
 
+    /**
+     * 4.0-4795：「按应用设置」名单页专用 —— 桌面应用 + 系统应用。
+     *
+     * [current] 只查 MAIN/LAUNCHER，没有桌面入口的系统应用在名单页里根本搜不到。
+     * 这里在 current() 之外再并一份系统自带的「应用」，按包名去重，同样过 [AppVis.avail]。
+     *
+     * 4.0-4796 收窄：不能再无脑 `getInstalledApplications(0)` —— 那会把一大票没有界面的
+     * 系统服务（provider/service 包）也列进名单页（用户反馈「一堆系统服务」）。现在只收：
+     *   - 系统自带：FLAG_SYSTEM / FLAG_UPDATED_SYSTEM_APP
+     *   - 有 ACTION_MAIN 入口（有界面、能打开；纯服务包没有 Activity）
+     *
+     * 只给名单页用：其它页面（如「添加自定义应用」）仍走 [current]，不要越过权限扩大列表。
+     */
+    @JvmStatic
+    fun withSystem(ctx: Context): ArrayList<E> {
+        val out = current(ctx)
+        val seen = java.util.HashSet<String>()
+        for (e in out) seen.add(e.pkg)
+        var added = 0
+        try {
+            val pm = ctx.packageManager
+            // 有 ACTION_MAIN 入口的包集合：只认「能打开的界面」，筛掉纯系统服务包
+            val mainPkgs = java.util.HashSet<String>()
+            val mains = pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN), 0)
+            if (mains != null) {
+                for (i in mains.indices) {
+                    val ai2 = mains[i].activityInfo ?: continue
+                    mainPkgs.add(ai2.packageName)
+                }
+            }
+            val sysFlags = android.content.pm.ApplicationInfo.FLAG_SYSTEM or
+                android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+            val list = pm.getInstalledApplications(0)
+            if (list != null) {
+                for (i in list.indices) {
+                    val ai = list[i] as? android.content.pm.ApplicationInfo ?: continue
+                    val pkg = ai.packageName ?: continue
+                    if (pkg.isEmpty() || !seen.add(pkg)) continue
+                    if ((ai.flags and sysFlags) == 0) continue   // 只要系统自带
+                    if (!mainPkgs.contains(pkg)) continue          // 只要「有界面的应用」，不要系统服务
+                    if (!AppVis.avail(pkg)) continue
+                    val label = runCatching { java.lang.String.valueOf(pm.getApplicationLabel(ai)) }.getOrDefault(pkg)
+                    out.add(E(label, pkg, "", 0))
+                    added++
+                }
+            }
+        } catch (t: Throwable) {
+            SLog.e("AppList: withSystem 枚举失败", t)
+        }
+        sortByLabel(out)
+        SLog.i("AppList: withSystem n=" + out.size + " +" + added)
+        return out
+    }
+
     /** 当前用户 + 分身（分身来自 cloneScan 写下的列表，App 进程没有 QUERY_USERS）。 */
     @JvmStatic
     fun all(ctx: Context): ArrayList<E> {

@@ -30,11 +30,30 @@ object SoftReboot {
             ctx?.sendBroadcast(i)
             SLog.i("SoftReboot: 已请求软重启(ksud soft-reboot)")
         }.onFailure { SLog.e("SoftReboot: request 失败", it) }
+        // 模块 App 在后台会被 ColorOS「应用速冻」冻住：冻结后上面的广播会被 BroadcastQueue
+        // defer（setDeferPolicy … defer:true），点了没反应。OplusHansManager 的 unfreeze 现场
+        // 只有 `reason: Activity` —— 用透明 Activity 先把 App 进程唤起来（onCreate 里同样
+        // 调 runFromApp，runFromApp 有去重），广播通道保留当兜底。
+        runCatching {
+            val a = Intent()
+                .setClassName(BuildConfig.APPLICATION_ID, "com.oupao.wiz.SoftRebootActivity")
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+                        or Intent.FLAG_ACTIVITY_NO_ANIMATION
+                        or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                )
+            ctx?.startActivity(a)
+            SLog.i("SoftReboot: 已 startActivity 唤醒 App")
+        }.onFailure { SLog.e("SoftReboot: 唤醒 Activity 失败", it) }
     }
 
-    /** App 侧执行（WarmK 收到广播后调用；不能在主线程跑） */
+    /** 去重：广播和 Activity 可能同时到达（App 解冻后 defer 的广播会补送），只执行一次 */
+    private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** App 侧执行（WarmK 收到广播 / SoftRebootActivity 唤醒后调用；不能在主线程跑） */
     @JvmStatic
     fun runFromApp() {
+        if (!busy.compareAndSet(false, true)) return
         Thread {
             val code = runCatching {
                 SLog.i("SoftReboot: 执行 ksud soft-reboot")
@@ -50,6 +69,8 @@ object SoftReboot {
                     val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "setprop ctl.restart zygote"))
                     SLog.i("SoftReboot: setprop 退出码=" + p.waitFor())
                 }.onFailure { SLog.e("SoftReboot: 执行失败", it) }
+                // 失败才允许再点一次（成功的话系统马上软重启，不用重置）
+                busy.set(false)
             }
         }.start()
     }

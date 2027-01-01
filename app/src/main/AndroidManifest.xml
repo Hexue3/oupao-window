@@ -120,6 +120,17 @@
             android:resizeableActivity="true"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 
+        <!-- 软重启唤醒入口：SystemUI 直接 startActivity 进来（App 被「应用速冻」时广播会被 defer，
+             Activity 启动会先 unfreeze）。透明、无动画、不进最近任务；onCreate 里跑 ksud 后立刻 finish。 -->
+        <activity
+            android:name=".SoftRebootActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance" />
+
         <!-- 桌面图标入口：隐藏桌面图标时禁用这一个组件即可 -->
         <activity-alias
             android:name=".LauncherAlias"

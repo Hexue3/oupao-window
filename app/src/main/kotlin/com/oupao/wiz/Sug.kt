@@ -2728,15 +2728,6 @@ class Sug {
             } catch (t: Throwable) {
                 SLog.e("Sug: FlyH.go 异常", t)
             }
-            try {
-                lastAt = 0L
-                val h = Hooks.main()
-                if (h != null) {
-                    h.postDelayed(`Sug$ZFb`(v1_1!!, p15!!), 1200)
-                }
-            } catch (tz2: Throwable) {
-                SLog.e("Sug: 调度 ZFb 异常", tz2)
-            }
         }
 
         @JvmStatic

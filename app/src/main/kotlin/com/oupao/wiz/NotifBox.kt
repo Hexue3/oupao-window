@@ -443,12 +443,17 @@ object NotifBox {
         }
         val a = keys.remove(key)
         // 3356：宽松身份也跟着清（通知真没了）
-        val lo = looseByKey.remove(key)
-        if (lo != null) looseIds.remove(lo)
+        dropLoose(key)
         if (!a) return
         save()
         dbg("原通知已消失，清 key=" + shortKey(key))
         refreshBadge()
+    }
+
+    /** 清掉该 key 的宽松身份：还有别的 key 引用同一个宽松身份时不能把 looseIds 里的删掉 */
+    private fun dropLoose(key: String) {
+        val lo = looseByKey.remove(key) ?: return
+        if (!looseByKey.containsValue(lo)) looseIds.remove(lo)
     }
 
     /** 该 key 的通知此刻是否还在系统里（还在就别清集合） */
@@ -562,8 +567,7 @@ object NotifBox {
         if (key.isNullOrEmpty()) return
         val removed = keys.remove(key)
         // 3356：宽松身份一起清（否则恢复后仍会被宽松规则挡住）
-        val lo = looseByKey.remove(key)
-        if (lo != null) looseIds.remove(lo)
+        dropLoose(key)
         save()
         rebuild("restore")
         refreshBadge()
@@ -778,6 +782,9 @@ object NotifBox {
                 if (i > 0 && i < line.length - 1) {
                     val k = line.substring(0, i)
                     val v = line.substring(i + 1)
+                    // 只认带 tag 的新格式 pkg|id|tag|user；旧的三段式（pkg|id|user）会让
+                    // 短信这类 id 恒为 0 的通知永久被命中，读到就丢。
+                    if (v.split('|').size != 4) return@forEach
                     looseByKey[k] = v
                     looseIds.add(v)
                 }
@@ -881,8 +888,13 @@ object NotifBox {
     private fun shortKey(k: String): String = if (k.length <= 42) k else k.substring(0, 42) + "…"
 
     /**
-     * 3356：entry 的**宽松身份** `包名|通知id|用户id`。
+     * 3356：entry 的**宽松身份** `包名|通知id|tag|用户id`。
      * 直接从 SBN 取，不依赖 key 的字符串格式 —— 这就是它比 exact key 稳的原因。
+     *
+     * ★ 一定要带 tag：短信（com.android.mms）每条会话的通知 id 都是 0（靠 tag 如
+     *   `com.android.mms:sms::14` 分会话）。原来只有 pkg|id|user → 收纳过任意一条短信后
+     *   `com.android.mms|0|0` 永久命中全部短信（日志：`已隐藏 … [宽松收纳]`）→ 新短信
+     *   连横幅/状态栏/通知栏都不显示。
      */
     private fun looseOf(entry: Any?): String? {
         if (entry == null) return null
@@ -891,11 +903,12 @@ object NotifBox {
             .getOrNull() ?: return null
         val id = runCatching { sbn.javaClass.getMethod("getId").invoke(sbn) as? Int }.getOrNull()
             ?: return null
+        val tag = runCatching { sbn.javaClass.getMethod("getTag").invoke(sbn) as? String }.getOrNull() ?: ""
         val u = runCatching {
             val uh = sbn.javaClass.getMethod("getUser").invoke(sbn)
             uh.javaClass.getMethod("getIdentifier").invoke(uh) as? Int
         }.getOrNull() ?: 0
-        return "$pkg|$id|$u"
+        return "$pkg|$id|$tag|$u"
     }
 
     /**

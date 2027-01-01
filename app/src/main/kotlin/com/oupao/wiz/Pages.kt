@@ -1083,6 +1083,14 @@ internal fun loadLauncherApps(ctx: Context): List<AppEntry> = runCatching {
         .sortedBy { it.label }
 }.getOrDefault(emptyList())
 
+/** 4.0-4795：「按应用设置」名单页——桌面应用 + 系统应用（AppList.withSystem）。 */
+internal fun loadWhitelistApps(ctx: Context): List<AppEntry> = runCatching {
+    AppList.withSystem(ctx)
+        .distinctBy { it.pkg }
+        .map { AppEntry(it.label, it.pkg) }
+        .sortedBy { it.label }
+}.getOrDefault(emptyList())
+
 /**
  * 「选择音乐 App」。
  *
@@ -1382,7 +1390,7 @@ internal fun AppWhitelistPage(onBack: () -> Unit) {
         }
     }
     var query by remember { mutableStateOf("") }
-    val apps = remember { loadLauncherApps(ctx) }
+    val apps = remember { loadWhitelistApps(ctx) }
     fun letterOf(label: String): String = runCatching {
         val l = PinUI.firstLetter(label).uppercase()
         if (l.length == 1 && l[0] in 'A'..'Z') l else "#"
