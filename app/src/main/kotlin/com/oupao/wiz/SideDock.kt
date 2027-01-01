@@ -216,6 +216,7 @@ object SideDock {
                 }
             }
             SLog.i("SideDock: 已挂捕获点 " + n + " 个 show=" + (show != null))
+            installTransferDockHooks(cl)
 
             // 面板容器 PanelMainView：开机后第一次呼出时，面板窗口还没建出来，
             // 只切页面是没用的（实测：调用了但屏幕无变化）。先让它把面板展开。
@@ -526,8 +527,15 @@ object SideDock {
                         }
                         return
                     }
-                    SLog.i("SideDock: 收到广播，准备呼出中转站")
-                    fire("broadcast")
+                    // 只在 :ui 进程（中转站面板所在进程）呼出，避免 :edgepanel / :setting 也收到广播刷错误日志
+                    if (!isSidebarUiProcess()) {
+                        SLog.i("SideDock: 非 :ui 进程忽略中转站广播 proc=" + currentProcessName())
+                        return
+                    }
+                    val hasExtra = intent?.hasExtra("fromLeft") == true
+                    val fromLeft = if (hasExtra) intent.getBooleanExtra("fromLeft", false) else null
+                    SLog.i("SideDock: 收到广播，准备呼出中转站 fromLeft=" + fromLeft)
+                    fire("broadcast", fromLeft)
                 }
             }
             val f = IntentFilter(ACTION)
@@ -581,21 +589,211 @@ object SideDock {
         return null
     }
 
-    /** 真正呼出中转站面板 —— 4760：自建窗口 + 原生 TransferDockPanel（照 Hoerire/Free 架构） */
+    /** 当前进程名（优先 Application/ActivityThread 的 processName，回退 /proc） */
+    private fun currentProcessName(): String {
+        runCatching {
+            val p = android.app.Application::class.java.getMethod("getProcessName").invoke(null) as? String
+            if (!p.isNullOrEmpty()) return p
+        }
+        runCatching {
+            val f = java.io.File("/proc/self/cmdline").readBytes()
+            val s = String(f, Charsets.UTF_8).substringBefore('\u0000')
+            if (s.isNotEmpty()) return s
+        }
+        return ""
+    }
+
+    private fun isSidebarUiProcess(): Boolean {
+        val p = currentProcessName()
+        // 进程名为空（极端情况读不到）时不拦截，保持原有行为
+        if (p.isEmpty()) return true
+        return p == "com.coloros.smartsidebar:ui"
+    }
+
+    /**
+     * 真正呼出中转站 —— 4801 起改回使用「系统原生侧边栏窗口（PanelMainView）」，
+     * 不再自建 overlay 窗口单独 new 一个 TransferDockPanel。
+     *
+     * 原因：拖拽时原卡片变暗、拖出后整个面板缩小贴边、以及面板原生上下长度，全部依赖
+     * ROM 自己的 PanelMainView + UserListPanel 状态机和高度计算，自建窗口拿不到。
+     * 全部入口均用 public 类名 / public 方法名 / 参数个数匹配，兼容 R8 混淆版侧边栏。
+     */
     @JvmStatic
-    fun fire(from: String) {
-        val view = panel as? android.view.View
-        if (view == null) {
-            SLog.i("SideDock: 面板实例缺失 from=" + from)
+    @JvmOverloads
+    fun fire(from: String, fromLeft: Boolean? = null) {
+        if (!isSidebarUiProcess()) {
+            SLog.i("SideDock: 非 :ui 进程不呼出中转站 from=" + from + " proc=" + currentProcessName())
             return
         }
+        if (fromLeft != null) lastExplicitSide = if (fromLeft) 1 else 2
+        val effLeft = fromLeft ?: (lastExplicitSide == 1)
         Handler(Looper.getMainLooper()).post {
-            if (TransferDockWindow.show(view.context, view)) {
-                SLog.i("SideDock: 自建窗口已呼出中转站 from=" + from)
-            } else {
-                SLog.i("SideDock: 自建窗口呼出失败 from=" + from)
-            }
+            val ok = runCatching { openNativeTransferDock(effLeft) }
+                .onFailure { SLog.e("SideDock: 原生呼出中转站异常", it) }
+                .getOrDefault(false)
+            SLog.i("SideDock: 原生中转站呼出已发起=$ok from=$from left=$effLeft")
+            // 注意：不做任何「延时补发重开」——用户呼出后立刻关闭时绝不能把它再拉起来。
         }
+    }
+
+    @Volatile private var lastExplicitSide: Int = 0
+
+    private const val CLS_VIEW_DATA_HANDLER =
+        "com.oplus.smartsidebar.panelview.edgepanel.data.viewdatahandlers.ViewDataHandlerImpl"
+
+    /** 从 ViewDataHandlerImpl 单例拿原生 PanelMainView（public 方法，不依赖被混淆的 hook 点） */
+    private fun nativePanelShowing(): Boolean {
+        val pm = nativeMainView(clRef) ?: return false
+        return runCatching { pm.javaClass.getMethod("isPanelToShow").invoke(pm) as? Boolean ?: false }
+            .getOrDefault(false)
+    }
+
+    private fun nativeMainView(cl: ClassLoader?): Any? {
+        val c = Rt.cls(cl, CLS_VIEW_DATA_HANDLER) ?: return null
+        val inst = runCatching {
+            c.getField("INSTANCE").get(null)
+        }.getOrNull() ?: return null
+        return runCatching {
+            inst.javaClass.getMethod("getMPanelMainView").invoke(inst)
+        }.getOrNull()
+    }
+
+    /** 我方呼出中转站的时间戳：在此之后的一段时间内屏蔽系统的「自动退回主列表」检查 */
+    @Volatile private var selfOpenUntil = 0L
+
+    /** 纯内存展开侧别：在此时间戳之前，原生读取悬浮条侧别时返回目标侧（不写任何 Settings） */
+    @Volatile private var openSideUntil = 0L
+    @Volatile private var openSideLeft = false
+
+    /**
+     * 中转站页内行为定制（hook 的均为 public 类 / public 方法，R8 混淆版同样保留原名）：
+     * 1. checkAutoCloseTransferPanel(Z)：拦截系统「5 分钟内关闭过中转站就自动退回上一级」。
+     * 2. TransferDockPanel.exit()：非多选态下改调 closePanel() 直接关闭整个中转站。
+     * 3. 纯内存展开侧别（不写 Settings、不事后平移）：
+     *    原生展开时通过 EdgePanelSettingsValueProxy.getFloatBarIsLeft(ctx)（t.j() 内部调它）
+     *    读取「展开对齐侧」。在我方发起展开后的 1.5s 窗口内，让该方法返回目标侧 openSideLeft，
+     *    同时把展开期间外部同步进来的 mIsLeft 也保持为 openSideLeft —— 这样原生 sourceRect、
+     *    弹簧起点/终点从第一帧起就在目标侧计算，原生展开动画直接在目标侧播放。
+     */
+    private fun installTransferDockHooks(cl: ClassLoader?) {
+        runCatching {
+            val ulpCls = Rt.cls(cl, "com.oplus.smartsidebar.panelview.edgepanel.mainpanel.UserListPanel")
+            val m = ulpCls?.methods?.firstOrNull {
+                it.name == "checkAutoCloseTransferPanel" && it.parameterTypes.size == 1
+            }
+            if (m != null) {
+                XBridge.hookMethod(m, object : XMH() {
+                    override fun beforeHookedMethod(param: XMP) {
+                        if (android.os.SystemClock.uptimeMillis() < selfOpenUntil) {
+                            param.returnEarly = true
+                        }
+                    }
+                })
+                SLog.i("SideDock: 已挂 checkAutoCloseTransferPanel 防退回 hook")
+            }
+        }.onFailure { SLog.e("SideDock: 挂 checkAutoCloseTransferPanel hook 失败", it) }
+
+        runCatching {
+            val tdpCls = Rt.cls(cl, "com.oplus.smartsidebar.panelview.transferdock.view.TransferDockPanel")
+            if (tdpCls != null) {
+                val exitM = tdpCls.getMethod("exit")
+                val closeM = tdpCls.getMethod("closePanel")
+                XBridge.hookMethod(exitM, object : XMH() {
+                    override fun beforeHookedMethod(param: XMP) {
+                        val tdp = param.thisObject ?: return
+                        val inEdit = runCatching {
+                            tdp.javaClass.getMethod("checkInEditState").invoke(tdp) as? Boolean ?: false
+                        }.getOrDefault(false)
+                        if (inEdit) return
+                        param.returnEarly = true
+                        runCatching { closeM.invoke(tdp) }
+                    }
+                })
+            }
+        }.onFailure { SLog.e("SideDock: 挂 exit() hook 失败", it) }
+
+        runCatching {
+            // 内存读侧别的方法：getFloatBarIsLeft(Context) -> boolean（t.j() 展开对齐侧读它）
+            val proxyCls = Class.forName(
+                "com.coloros.edgepanel.utils.EdgePanelSettingsValueProxy", false, cl
+            )
+            val getLeftM = proxyCls.getMethod("getFloatBarIsLeft", android.content.Context::class.java)
+            XBridge.hookMethod(getLeftM, object : XMH() {
+                override fun afterHookedMethod(param: XMP) {
+                    if (android.os.SystemClock.uptimeMillis() < openSideUntil) {
+                        param.setResult(openSideLeft)
+                    }
+                }
+            })
+
+            // 展开期间防止 :edgepanel 的 AIDL 或系统回调把 mIsLeft 改回悬浮条所在侧
+            val pmCls = Rt.cls(cl, CLS_MAIN)
+            if (pmCls != null) {
+                for (nm in arrayOf("updatePanelLeftOrRight", "setMIsLeft")) {
+                    val m = pmCls.methods.firstOrNull {
+                        it.name == nm && it.parameterTypes.size == 1 &&
+                            it.parameterTypes[0] == java.lang.Boolean.TYPE
+                    } ?: continue
+                    XBridge.hookMethod(m, object : XMH() {
+                        override fun beforeHookedMethod(param: XMP) {
+                            if (android.os.SystemClock.uptimeMillis() < openSideUntil) {
+                                param.setArg(0, openSideLeft)
+                            }
+                        }
+                    })
+                }
+            }
+            SLog.i("SideDock: 已挂纯内存展开侧别 hook")
+        }.onFailure { SLog.e("SideDock: 挂纯内存侧别 hook 失败", it) }
+    }
+
+    private fun openNativeTransferDock(effLeft: Boolean): Boolean {
+        val cl = clRef
+        val vdhCls = Rt.cls(cl, CLS_VIEW_DATA_HANDLER) ?: return false
+        val vdh = runCatching { vdhCls.getField("INSTANCE").get(null) }.getOrNull() ?: return false
+        val stCls = Class.forName("com.oplus.smartsidebar.aidl.SingleStateType", false, cl)
+        val fileDockState = stCls.getField("FILE_DOCK_SHOW_STATE").get(null)
+
+        val sg = vdhCls.methods.firstOrNull {
+            it.name == "showScalePanelFromGesture" && it.parameterTypes.size == 9
+        } ?: return false
+
+        val now = android.os.SystemClock.uptimeMillis()
+        selfOpenUntil = now + 3500L
+        openSideLeft = effLeft
+        openSideUntil = now + 1500L
+
+        val pm = nativeMainView(cl) ?: (main as? Any?)
+        val pmCls = pm?.javaClass
+        val showing = runCatching { pmCls?.getMethod("isPanelToShow")?.invoke(pm) as? Boolean ?: false }.getOrDefault(false)
+
+        if (showing) {
+            // 面板已在显示：直接原地切入中转站（不延时重开、不平移，用户立即关闭也不会被拉起）
+            runCatching {
+                val userPanel = pmCls!!.getMethod("getMPanel").invoke(pm)
+                val ulp = userPanel.javaClass.getMethod("getUserListPanel").invoke(userPanel)
+                val enter = ulp.javaClass.methods.firstOrNull {
+                    it.name == "enterTransferDockPanel" && it.parameterTypes.size == 3
+                }
+                enter?.isAccessible = true
+                enter?.invoke(ulp, true, null, true)
+                SLog.i("SideDock: 面板已在显示，原地切入中转站页")
+            }.onFailure { SLog.e("SideDock: 原地切入失败", it) }
+            return true
+        }
+
+        // 先把 mIsLeft 设为目标侧（openSideUntil 锁定期内不会被外部改回），
+        // 再调 showScalePanelFromGesture（rect 传 null，让原生 updateFloatBarRect 按 mIsLeft 计算 sourceRect）。
+        if (pm != null && pmCls != null) {
+            runCatching { pmCls.getMethod("updatePanelLeftOrRight", java.lang.Boolean.TYPE).invoke(pm, effLeft) }
+        }
+        selfShow = true
+        runCatching {
+            sg.invoke(vdh, true, null, 0, 0f, 0, 0f, if (effLeft) -1200f else 1200f, fileDockState, 0L)
+            SLog.i("SideDock: 原生展开已发起（纯内存目标侧 effLeft=$effLeft）")
+        }.onFailure { SLog.e("SideDock: showScalePanelFromGesture 调用失败", it) }
+        selfShow = false
+        return true
     }
 
     /** 诊断：当前捕获状态 */

@@ -1470,7 +1470,7 @@ class FlyH {
                     }
                     return
                 } else {
-                    Tools.fire(Cfg.sysContext(), p7.substring(5))
+                    Tools.fireFromSide(Cfg.sysContext(), p7.substring(5), sd == 1)
                     return
                 }
             } catch (__e_v0_7: Throwable) {

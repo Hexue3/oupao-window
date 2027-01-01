@@ -38,12 +38,25 @@ object Tools {
     }
 
     /** 呼出系统「中转站」（TransferDock）。 */
-    private fun dock(p4: Context): Boolean {
+    private fun dock(p4: Context): Boolean = dock(p4, null)
+
+    /**
+     * @param fromLeft 显式指定左侧/右侧；null 时依次取最近角落菜单侧、当前菜单侧
+     */
+    private fun dock(p4: Context, fromLeft: Boolean?): Boolean {
         try {
+            val left = fromLeft ?: run {
+                val side = if (com.oupao.wiz.CornerGesture.lastCornerSide == 1 ||
+                    com.oupao.wiz.CornerGesture.lastCornerSide == 2
+                ) com.oupao.wiz.CornerGesture.lastCornerSide else com.oupao.wiz.Pins.curSide
+                side == 1
+            }
             val v0 = Intent("io.github.hexue3.oupao.DOCK")
             v0.addFlags(16777216)
+            v0.putExtra("fromLeft", left)
+            v0.setPackage("com.coloros.smartsidebar")
             p4.sendBroadcast(v0)
-            SLog.i("Tools: 已请求呼出中转站")
+            SLog.i("Tools: 已请求呼出中转站 fromLeft=" + left)
             return true
         } catch (__e_dock: Throwable) {
             SLog.e("Tools: 呼出中转站失败", __e_dock)
@@ -176,7 +189,14 @@ object Tools {
                 "translation" == p1 || "aicy_screen_identify" == p1
 
     @JvmStatic
-    fun fire(p4: Context?, p5: String?): Boolean {
+    fun fire(p4: Context?, p5: String?): Boolean = fire(p4, p5, null)
+
+    /** @param fromLeft 显式指定是否从左侧菜单呼出；未知传 null 自动取最近菜单侧 */
+    @JvmStatic
+    fun fireFromSide(p4: Context?, p5: String?, fromLeft: Boolean?): Boolean = fire(p4, p5, fromLeft)
+
+    /** @param fromLeft 菜单呼出侧（true=左、false=右；null 自动取最近侧） */
+    private fun fire(p4: Context?, p5: String?, fromLeft: Boolean?): Boolean {
         if (p4 == null || p5 == null) return false
         val v2_2 = StringBuilder()
         v2_2.append("fire ")
@@ -187,12 +207,12 @@ object Tools {
             val v1_1 = p5
             val v2_3 = Runnable {
                 SLog.i("fire 延后触发（等菜单窗口消失）" + v1_1)
-                fireNow(v0_1, v1_1)
+                fireNow(v0_1, v1_1, fromLeft)
             }
             Handler(Looper.getMainLooper()).postDelayed(v2_3, 220L)
             return true
         }
-        return fireNow(p4, p5)
+        return fireNow(p4, p5, fromLeft)
     }
 
     /** 3221：这些工具交回侧边栏自己启动。 */
@@ -239,7 +259,7 @@ object Tools {
         }
     }
 
-    private fun fireNow(p4: Context, p5: String): Boolean {
+    private fun fireNow(p4: Context, p5: String, fromLeft: Boolean? = null): Boolean {
         // 4.0-4300：系统「动态按键」功能
         if ("flashlight" == p5) return toolTorch(p4)
         if ("timer" == p5) return toolTimer(p4)
@@ -279,7 +299,7 @@ object Tools {
         // 4.0-4745：Aicy 识屏（Aicy Bridge 的 RelayActivity → CaptureService → 原版识屏面板）
         if ("aicy_screen_identify" == p5) return aicyScreen(p4)
         if (runViaSidebar(p4, p5)) return true
-        if ("transfer_dock" == p5) return dock(p4)
+        if ("transfer_dock" == p5) return dock(p4, fromLeft)
         if ("screen_shot" != p5) {
             if ("screen_shot_area" != p5) {
                 if ("screen_record" != p5) {
@@ -412,10 +432,13 @@ object Tools {
             return
         }
         if (v0_2 != null) {
+            pendFromLeft = if (p3.hasExtra("fromLeft")) p3.getBooleanExtra("fromLeft", false) else null
             pend = v0_2
             Thread(ToolR()).start()
         }
     }
+
+    private var pendFromLeft: Boolean? = null
 
     @JvmStatic
     fun firePend() {
@@ -427,9 +450,11 @@ object Tools {
             return
         }
         if (v0_0 != null) {
+            val fromLeft = pendFromLeft
+            pendFromLeft = null
             val v1_1 = Cfg.sysContext()
             if (v1_1 != null) {
-                val v2 = fire(v1_1, v0_0)
+                val v2 = fire(v1_1, v0_0, fromLeft)
                 val v3_2 = StringBuilder()
                 v3_2.append("Fly: 工具 ")
                 v3_2.append(v0_0)

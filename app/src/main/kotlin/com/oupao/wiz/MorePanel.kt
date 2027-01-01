@@ -1697,7 +1697,7 @@ object MorePanel {
                         val tid = tag.substring(5)
                         try {
                             val c = Cfg.sysContext()
-                            val ok = c != null && Tools.fire(c, tid)
+                            val ok = c != null && Tools.fireFromSide(c, tid, panelFromLeft)
                             if (!ok && c != null) {
                                 c.sendBroadcast(
                                     android.content.Intent("io.github.hexue3.oupao.TOOL")

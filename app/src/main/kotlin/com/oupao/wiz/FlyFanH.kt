@@ -2024,7 +2024,15 @@ class FlyFanH private constructor() {
                 }
                 return
             }
-            com.oupao.wiz.FlyH.launch(entry)
+            if (entry.startsWith("tool#")) {
+                com.oupao.wiz.Tools.fireFromSide(
+                    com.oupao.wiz.Cfg.sysContext(),
+                    entry.substring(5),
+                    if (v.side == 1 || v.side == 2) v.side == 1 else null
+                )
+            } else {
+                com.oupao.wiz.FlyH.launch(entry)
+            }
             com.oupao.wiz.SLog.i("FlyFanH: FlyH.launch " + entry)
         }
 

@@ -1278,7 +1278,7 @@ class IdxBar private constructor() {
                     return
                 }
                 if (tag.startsWith("tool#")) {
-                    com.oupao.wiz.Tools.fire(ctx, tag.substring(5))
+                    com.oupao.wiz.Tools.fireFromSide(ctx, tag.substring(5), side <= 0)
                     return
                 }
                 val parts = tag.split("#".toRegex()).toTypedArray()
