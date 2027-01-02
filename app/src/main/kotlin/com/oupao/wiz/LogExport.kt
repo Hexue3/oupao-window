@@ -73,7 +73,7 @@ object LogExport {
             cp -f /data/tombstones/* "$d/tombstone/" 2>/dev/null
             for f in $(ls -t /data/system/dropbox/* 2>/dev/null | head -40); do cp -f "${'$'}f" "$d/dropbox/" 2>/dev/null; done
             getprop > "$d/props.txt" 2>/dev/null
-            dumpsys package ${'$'}pkg | grep -E 'versionName|versionCode' > "$d/version.txt" 2>/dev/null
+            dumpsys package ${'$'}pkg | awk '/versionCode=/{print; getline; print}' | head -4 > "$d/version.txt" 2>/dev/null
             echo '== GLOBAL ==' > "$d/cfg.txt"
             settings list global | grep oupao_ >> "$d/cfg.txt" 2>/dev/null
             echo '== SYS_DIR ==' >> "$d/cfg.txt"
@@ -103,7 +103,8 @@ object LogExport {
             FileOutputStream(zip).use { fos ->
                 ZipOutputStream(fos).use { zos ->
                     base.walkTopDown().filter { it.isFile }.sortedBy { it.absolutePath }.forEach { f ->
-                        val name = f.absolutePath.removePrefix(base.absolutePath).trimStart('/')
+                        // LSPosed 日志文件名带 HH:mm:ss 冒号，Windows 直接解压会失败，统一替换为 '-'
+                        val name = f.absolutePath.removePrefix(base.absolutePath).trimStart('/').replace(':', '-')
                         zos.putNextEntry(ZipEntry(name))
                         f.inputStream().use { it.copyTo(zos) }
                         zos.closeEntry()

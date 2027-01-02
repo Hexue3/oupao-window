@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -84,7 +82,8 @@ internal fun FanAdvPage(onBack: () -> Unit) {
     }
 
     val snap = liveSnap ?: remember(rev) { FanAdv.loadSnapshot() }
-    val items = remember(rev, side, liveSnap) { FlyFanH.menuListsFor(ctx, side) }
+    // 只在影响环数量/内容来源的参数变化时重算三环列表（避免拖动尺寸/间距时每帧读 prefs 掉帧）
+    val items = remember(rev, side, snap.contentIn, snap.contentOut, snap.angleDeg) { FlyFanH.menuListsFor(ctx, side) }
     val (inList, mainList, outList) = items
 
     val topInset = with(LocalDensity.current) { WindowInsets.statusBars.getTop(LocalDensity.current).toDp() }
@@ -188,15 +187,16 @@ internal fun FanAdvPage(onBack: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                // 选项内容区（紧凑横排滑条，面板内部有限滚动兜底横屏/小屏，竖屏一屏全放下）
+                // 选项内容区：固定高度无滚动 Column（所有分类最多 5 行，240dp 一屏全放下）。
+                // 不用 verticalScroll：避免纵向滚动手势与横向滑条争夺 touch slop（Pages.kt 好滑的滑条同样不在 verticalScroll 里）。
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 232.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().height(248.dp),
                 ) {
                     when (tab) {
                         0 -> {
                             val sk = selectedKey
                             if (sk != null) {
-                                SlotPanelContent(sk, snap, onPreview = { p ->
+                                SlotPanelContent(sk, snap, rev, onPreview = { p ->
                                     val cur = liveSnap ?: FanAdv.loadSnapshot()
                                     val m = LinkedHashMap(cur.poses)
                                     m[sk] = p
@@ -216,37 +216,37 @@ internal fun FanAdvPage(onBack: () -> Unit) {
                         1 -> {
                             val p1: (String, Int) -> Unit = { k, v -> liveSnap = FanAdv.withField(liveSnap ?: FanAdv.loadSnapshot(), k, v) }
                             val c1: (String, Int) -> Unit = { k, v -> commitStr(k, v.toString()) }
-                            PanelSlider("扇区大小", Cfg.K_FAN_ADV_SCALE, snap.scalePct, 60, 160, "%", p1, c1)
-                            PanelSlider("图标大小", Cfg.K_FAN_ADV_ICON, snap.iconPct, 50, 200, "%", p1, c1)
-                            PanelSlider("触发范围", Cfg.K_FAN_ADV_RANGE, snap.rangeDp, 24, 120, "dp", p1, c1)
-                            PanelSlider("选中放大", Cfg.K_FAN_ADV_SEL_BOOST, snap.selBoostPct, 100, 160, "%", p1, c1)
-                            PanelSlider("背景压暗", Cfg.K_FAN_ADV_DIM, snap.dimPct, 0, 60, "%", p1, c1)
+                            PanelSlider("扇区大小", Cfg.K_FAN_ADV_SCALE, snap.scalePct, 60, 160, "%", rev, p1, c1)
+                            PanelSlider("图标大小", Cfg.K_FAN_ADV_ICON, snap.iconPct, 50, 200, "%", rev, p1, c1)
+                            PanelSlider("触发范围", Cfg.K_FAN_ADV_RANGE, snap.rangeDp, 24, 120, "dp", rev, p1, c1)
+                            PanelSlider("选中放大", Cfg.K_FAN_ADV_SEL_BOOST, snap.selBoostPct, 100, 160, "%", rev, p1, c1)
+                            PanelSlider("背景压暗", Cfg.K_FAN_ADV_DIM, snap.dimPct, 0, 60, "%", rev, p1, c1)
                         }
                         2 -> {
                             val p2: (String, Int) -> Unit = { k, v -> liveSnap = FanAdv.withField(liveSnap ?: FanAdv.loadSnapshot(), k, v) }
                             val c2: (String, Int) -> Unit = { k, v -> commitStr(k, v.toString()) }
-                            PanelSlider("扇形张角", Cfg.K_FAN_ADV_ANGLE, snap.angleDeg, 20, 110, "°", p2, c2)
-                            PanelSlider("展开朝向", Cfg.K_FAN_ADV_DIR, snap.dirDeg, -25, 25, "°", p2, c2)
-                            PanelSlider("圆心内缩", Cfg.K_FAN_ADV_ORIGIN_IN, snap.originInDp, -40, 120, "dp", p2, c2)
-                            PanelSlider("圆心抬高", Cfg.K_FAN_ADV_ORIGIN_UP, snap.originUpDp, -40, 120, "dp", p2, c2)
+                            PanelSlider("扇形张角", Cfg.K_FAN_ADV_ANGLE, snap.angleDeg, 20, 110, "°", rev, p2, c2)
+                            PanelSlider("展开朝向", Cfg.K_FAN_ADV_DIR, snap.dirDeg, -25, 25, "°", rev, p2, c2)
+                            PanelSlider("圆心内缩", Cfg.K_FAN_ADV_ORIGIN_IN, snap.originInDp, -40, 120, "dp", rev, p2, c2)
+                            PanelSlider("圆心抬高", Cfg.K_FAN_ADV_ORIGIN_UP, snap.originUpDp, -40, 120, "dp", rev, p2, c2)
                         }
                         3 -> {
                             val p3: (String, Int) -> Unit = { k, v -> liveSnap = FanAdv.withField(liveSnap ?: FanAdv.loadSnapshot(), k, v) }
                             val c3: (String, Int) -> Unit = { k, v -> commitStr(k, v.toString()) }
                             PanelChoice("内容来源", listOf("面板" to "pins", "最近" to "recent", "隐藏" to "off"), snap.contentIn) { v -> commitStr(Cfg.K_FAN_ADV_CONTENT_IN, v) }
-                            PanelSlider("内环间距", Cfg.K_FAN_ADV_GAP_IN, snap.gapInPct, 0, 80, "%", p3, c3)
-                            PanelSlider("角度偏转", Cfg.K_FAN_ADV_SHIFT_IN, snap.shiftInDeg.toInt(), -30, 30, "°", p3, c3)
-                            PanelSlider("张角系数", Cfg.K_FAN_ADV_FACTOR_IN, snap.factorInPct, 40, 160, "%", p3, c3)
-                            PanelSlider("图标倍率", Cfg.K_FAN_ADV_ISIZE_IN, snap.iconMulInPct, 40, 200, "%", p3, c3)
+                            PanelSlider("内环间距", Cfg.K_FAN_ADV_GAP_IN, snap.gapInPct, 0, 80, "%", rev, p3, c3)
+                            PanelSlider("角度偏转", Cfg.K_FAN_ADV_SHIFT_IN, snap.shiftInDeg.toInt(), -30, 30, "°", rev, p3, c3)
+                            PanelSlider("张角系数", Cfg.K_FAN_ADV_FACTOR_IN, snap.factorInPct, 40, 160, "%", rev, p3, c3)
+                            PanelSlider("图标倍率", Cfg.K_FAN_ADV_ISIZE_IN, snap.iconMulInPct, 40, 200, "%", rev, p3, c3)
                         }
                         4 -> {
                             val p4: (String, Int) -> Unit = { k, v -> liveSnap = FanAdv.withField(liveSnap ?: FanAdv.loadSnapshot(), k, v) }
                             val c4: (String, Int) -> Unit = { k, v -> commitStr(k, v.toString()) }
                             PanelChoice("内容来源", listOf("面板" to "pins", "最近" to "recent", "隐藏" to "off"), snap.contentOut) { v -> commitStr(Cfg.K_FAN_ADV_CONTENT_OUT, v) }
-                            PanelSlider("外环间距", Cfg.K_FAN_ADV_GAP_OUT, snap.gapOutPct, 0, 80, "%", p4, c4)
-                            PanelSlider("角度偏转", Cfg.K_FAN_ADV_SHIFT_OUT, snap.shiftOutDeg.toInt(), -30, 30, "°", p4, c4)
-                            PanelSlider("张角系数", Cfg.K_FAN_ADV_FACTOR_OUT, snap.factorOutPct, 40, 160, "%", p4, c4)
-                            PanelSlider("图标倍率", Cfg.K_FAN_ADV_ISIZE_OUT, snap.iconMulOutPct, 40, 200, "%", p4, c4)
+                            PanelSlider("外环间距", Cfg.K_FAN_ADV_GAP_OUT, snap.gapOutPct, 0, 80, "%", rev, p4, c4)
+                            PanelSlider("角度偏转", Cfg.K_FAN_ADV_SHIFT_OUT, snap.shiftOutDeg.toInt(), -30, 30, "°", rev, p4, c4)
+                            PanelSlider("张角系数", Cfg.K_FAN_ADV_FACTOR_OUT, snap.factorOutPct, 40, 160, "%", rev, p4, c4)
+                            PanelSlider("图标倍率", Cfg.K_FAN_ADV_ISIZE_OUT, snap.iconMulOutPct, 40, 200, "%", rev, p4, c4)
                         }
                         5 -> {
                             val tpls = listOf("classic" to "经典", "compact" to "紧凑", "wide" to "宽屏", "ladder" to "阶梯", "trumpet" to "喇叭")
@@ -328,14 +328,19 @@ private fun PanelSlider(
     min: Int,
     max: Int,
     unit: String,
+    rev: Int,
     onPreview: (String, Int) -> Unit,
     onCommit: (String, Int) -> Unit,
 ) {
     val colors = rememberPageColors()
-    var cur by remember(key, value) { mutableStateOf(value.toFloat()) }
+    // 与 Pages.kt 好滑的 SliderRow 一致：记住本地状态只跟 key/rev 走。
+    // 绝不用 remember(key, value)：拖动 onValueChange 会改外部 value（四舍五入整数），
+    // 若 value 作 key 重建 cur，COUI Slider 内部浮点拖动值每帧被外部整数拽回 → 滑不动/弹回。
+    var cur by remember(key, rev) { mutableStateOf(value.toFloat()) }
     var showInput by remember { mutableStateOf(false) }
     val def = ADV_DEFAULTS[key] ?: min
-    Row(Modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically) {
+    // 行高必须 >= 48.dp：COUI Slider 内置 defaultMinSize(minHeight = 48.dp)，行高 < 48 会挤压触发 resize() → cancelGesture()
+    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         SmallText(label, color = colors.title, modifier = Modifier.width(66.dp), sp = 12f)
         Box(Modifier.weight(1f)) {
             SliderWithDefaultDot(
@@ -396,6 +401,7 @@ private fun PanelChoice(label: String, options: List<Pair<String, String>>, curr
 private fun SlotPanelContent(
     poseKey: String,
     snap: FanAdv.Snapshot,
+    rev: Int,
     onPreview: (FanAdv.SlotPose) -> Unit,
     onCommit: (FanAdv.SlotPose?) -> Unit,
 ) {
@@ -426,18 +432,18 @@ private fun SlotPanelContent(
             SmallText(title + (if (curPose != null) "（已固定）" else "（跟随环）"), color = colors.accent, modifier = Modifier.weight(1f), sp = 12f)
             PanelChip("吸附回环", false, Modifier.width(80.dp)) { onCommit(null) }
         }
-        SlotMiniSlider("方向角度", effA, -40, 130, defaultAng.roundToInt(), "°", { onPreview(FanAdv.SlotPose(it.toFloat(), effR.toFloat(), effS)) }) { onCommit(FanAdv.SlotPose(it.toFloat(), effR.toFloat(), effS)) }
-        SlotMiniSlider("半径距离", effR, 15, 200, defaultR.roundToInt(), "%", { onPreview(FanAdv.SlotPose(effA.toFloat(), it.toFloat(), effS)) }) { onCommit(FanAdv.SlotPose(effA.toFloat(), it.toFloat(), effS)) }
-        SlotMiniSlider("独立大小", effS, 40, 200, defaultS, "%", { onPreview(FanAdv.SlotPose(effA.toFloat(), effR.toFloat(), it)) }) { onCommit(FanAdv.SlotPose(effA.toFloat(), effR.toFloat(), it)) }
+        SlotMiniSlider("方向角度", effA, -40, 130, defaultAng.roundToInt(), "°", rev, { onPreview(FanAdv.SlotPose(it.toFloat(), effR.toFloat(), effS)) }) { onCommit(FanAdv.SlotPose(it.toFloat(), effR.toFloat(), effS)) }
+        SlotMiniSlider("半径距离", effR, 15, 200, defaultR.roundToInt(), "%", rev, { onPreview(FanAdv.SlotPose(effA.toFloat(), it.toFloat(), effS)) }) { onCommit(FanAdv.SlotPose(effA.toFloat(), it.toFloat(), effS)) }
+        SlotMiniSlider("独立大小", effS, 40, 200, defaultS, "%", rev, { onPreview(FanAdv.SlotPose(effA.toFloat(), effR.toFloat(), it)) }) { onCommit(FanAdv.SlotPose(effA.toFloat(), effR.toFloat(), it)) }
     }
 }
 
 @Composable
-private fun SlotMiniSlider(label: String, value: Int, min: Int, max: Int, def: Int, unit: String, onPreview: (Int) -> Unit, onDone: (Int) -> Unit) {
+private fun SlotMiniSlider(label: String, value: Int, min: Int, max: Int, def: Int, unit: String, rev: Int, onPreview: (Int) -> Unit, onDone: (Int) -> Unit) {
     val colors = rememberPageColors()
-    var v by remember(value) { mutableStateOf(value.toFloat()) }
+    var v by remember(label, rev) { mutableStateOf(value.toFloat()) }
     var showInput by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         SmallText(label, color = colors.title, modifier = Modifier.width(66.dp), sp = 12f)
         Box(Modifier.weight(1f)) {
             SliderWithDefaultDot(v, min, max, def, 0, { v = it; onPreview(it.roundToInt()) }, { onDone(v.roundToInt()) })

@@ -716,17 +716,28 @@ object HandBar {
         // 2. 拿 FlexibleTaskController 并注册小窗信息监听（每帧跟随的关键）
         runCatching { hookController(cl) }.onFailure { SLog.e("HandBar: 挂 controller 失败", it) }
 
+        // 保留「caption 未 relayout 时把停掉的逐帧轮询拉活」的兜底扫描，但：
+        // 1) finally 续帧：绝不让单次异常中断回调链（原实现异常时 postFrameCallback 不再执行，回调链断掉）；
+        // 2) 3 秒节流 + 仅 handBar 开启时执行，避免空窗期每帧白跑。
         runCatching {
             val ch = android.view.Choreographer.getInstance()
             val cb = object : android.view.Choreographer.FrameCallback {
+                private var lastScanAt = 0L
                 override fun doFrame(t: Long) {
-                    runCatching { scanOnce() }
-                    runCatching { ch.postFrameCallback(this) }
+                    try {
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (now - lastScanAt >= 3000L && Cfg.handBar()) {
+                            lastScanAt = now
+                            runCatching { scanOnce() }
+                        }
+                    } catch (_: Throwable) {
+                    } finally {
+                        runCatching { ch.postFrameCallback(this) }
+                    }
                 }
             }
             ch.postFrameCallback(cb)
-            SLog.i("HandBar: 已启动 caption 扫描")
-        }.onFailure { SLog.e("HandBar: 启动扫描失败", it) }
+        }.onFailure { SLog.i("HandBar: 拉活扫描未启动 " + it.javaClass.simpleName) }
 
         SLog.i("HandBar: 反射 bCtor=" + (Rf.bCtor != null) + " bContainer=" + (Rf.bContainer != null) +
             " txPos=" + (Rf.txPos != null) + " txMatrix=" + (Rf.txMatrix != null) +
