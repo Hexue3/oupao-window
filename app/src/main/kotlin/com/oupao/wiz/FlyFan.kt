@@ -207,11 +207,10 @@ class FlyFan(c: android.content.Context) : android.view.View(c) {
             val basePx = Math.max(24, (iconPx.toInt() + 15) / 16 * 16)
             val pt = FloatArray(2)
             val adv = if (forceAdvPreview || FanAdv.enabled()) FanAdv.loadSnapshot() else null
-            val dimFactor = if (adv != null) (adv.dimPct / 25f) else 1f
-            val dimUse = (dim * dimFactor).coerceIn(0f, 1f)
-            if (dimUse > 0.001f) {
-                val a = (dimUse * 0.25f * 255.0f).toInt()
-                cv.drawColor(a shl 24 or 0x000000)
+            // 背景效果二选一：blur=模糊（窗口 FLAG_BLUR_BEHIND 负责，不画遮罩）；否则压暗
+            if (adv == null || adv.bgEffect != "blur") {
+                val a = FanAdv.dimAlpha(if (adv != null) adv.dimPct else 25, dim)
+                if (a > 0) cv.drawColor(a shl 24 or 0x000000)
             }
             for (i in 0 until n) {
                 val ia = if (alphas != null && i < alphas.size) alphas[i] else 1.0f

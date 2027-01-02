@@ -9,7 +9,8 @@ import kotlin.math.sin
  *
  * 约定：
  *  - 高级设置开启（[enabled]）后，Flyme菜单页的常规调节项对扇形菜单不再生效（UI 置灰锁定 + 这里 override 读取），
- *    原配置值完整保留，关闭高级设置立即恢复原状。
+ *    原配置值完整保留，关闭高级设置立即恢复原状。高级层另存一份副本（不改常规键），
+ *    但它的初始基线来自常规键当前值（首次开启/「恢复默认」时整份拷贝，见 resetToCurrentBaseConfig）。
  *  - 单个气泡位置覆盖存 [Cfg.K_FAN_ADV_SLOTS]（JSON）：
  *      key = "0:i"(主环) / "1:i"(内环) / "2:i"(外环) / "moreIn" / "moreOut"
  *      value = {"a": 角度(0=水平内侧,90=正上), "r": 半径占主环满展开半径 rMax 的百分比(0.5f 倍率存储见下), "s": 独立大小倍率(100=100%)}
@@ -47,6 +48,8 @@ object FanAdv {
         val originUpDp: Int,
         val selBoostPct: Int,
         val dimPct: Int,
+        /** 背景效果：dim=压暗（默认）/ blur=模糊；二选一 */
+        val bgEffect: String,
         val poses: Map<String, SlotPose>,
     ) {
         val jsonStr: String
@@ -60,7 +63,7 @@ object FanAdv {
                     .put("factorIn", factorInPct).put("factorOut", factorOutPct)
                     .put("isizeIn", iconMulInPct).put("isizeOut", iconMulOutPct)
                     .put("originIn", originInDp).put("originUp", originUpDp)
-                    .put("selBoost", selBoostPct).put("dim", dimPct)
+                    .put("selBoost", selBoostPct).put("dim", dimPct).put("bgEffect", bgEffect)
                 val po = JSONObject()
                 for ((k, p) in poses) {
                     po.put(k, JSONObject().put("a", p.angDeg.toDouble()).put("r", p.rPct.toDouble()).put("s", p.sizeMul))
@@ -69,6 +72,13 @@ object FanAdv {
                 return root.toString()
             }
     }
+
+    /**
+     * 「背景压暗」遮罩的黑度（0..255）：真菜单 FlyFan.drawFan 与高级设置预览共用这一条公式。
+     * dimPct 就是黑度百分比（25 → 25% 黑）；dim 是展开动画进度（预览固定 1）。
+     */
+    fun dimAlpha(dimPct: Int, dim: Float): Int =
+        ((dim * (dimPct / 100f)).coerceIn(0f, 1f) * 255f).toInt()
 
     fun enabled(): Boolean = Cfg.fanAdvOn()
 
@@ -111,7 +121,7 @@ object FanAdv {
     fun snapshotNow(): Snapshot = loadSnapshot()
 
     fun withField(s: Snapshot, key: String, v: Int): Snapshot {
-        leaveBaseLayoutMode()
+        materializeBaseLayout()
         return when (key) {
             Cfg.K_FAN_ADV_SCALE -> s.copy(scalePct = v)
             Cfg.K_FAN_ADV_ICON -> s.copy(iconPct = v)
@@ -135,11 +145,13 @@ object FanAdv {
     }
 
     fun withContent(s: Snapshot, ring: Int, content: String): Snapshot {
-        leaveBaseLayoutMode()
+        materializeBaseLayout()
         return if (ring == 1) s.copy(contentIn = content) else s.copy(contentOut = content)
     }
 
     fun loadSnapshot(basePoses: Map<String, SlotPose>? = null): Snapshot {
+        // 首次开启高级设置：把 Flyme菜单页当前生效的常规值整份拷成高级层基线（不是写死的 ADV_DEFAULTS）
+        if (enabled()) seedIfNeeded()
         // 「恢复默认（以未开启高级为准）」状态：直接按当前 Flyme菜单页常规项实时生成，保证滑条与排布同非高级完全一致
         if (isBaseLayoutMode()) return baseConfigSnapshot()
         val poses = if (basePoses != null) LinkedHashMap(basePoses) else LinkedHashMap()
@@ -175,12 +187,14 @@ object FanAdv {
             shiftOutDeg = sFloat(Cfg.K_FAN_ADV_SHIFT_OUT, 0f, -30f, 30f),
             factorInPct = sNum(Cfg.K_FAN_ADV_FACTOR_IN, 100, 40, 160),
             factorOutPct = sNum(Cfg.K_FAN_ADV_FACTOR_OUT, 100, 40, 160),
-            iconMulInPct = sNum(Cfg.K_FAN_ADV_ISIZE_IN, 115, 40, 200),
-            iconMulOutPct = sNum(Cfg.K_FAN_ADV_ISIZE_OUT, 118, 40, 200),
+            iconMulInPct = sNum(Cfg.K_FAN_ADV_ISIZE_IN, 100, 40, 200),
+            iconMulOutPct = sNum(Cfg.K_FAN_ADV_ISIZE_OUT, 100, 40, 200),
             originInDp = sNum(Cfg.K_FAN_ADV_ORIGIN_IN, 0, -40, 120),
             originUpDp = sNum(Cfg.K_FAN_ADV_ORIGIN_UP, 0, -40, 120),
             selBoostPct = sNum(Cfg.K_FAN_ADV_SEL_BOOST, 128, 100, 160),
             dimPct = sNum(Cfg.K_FAN_ADV_DIM, 25, 0, 60),
+            bgEffect = runCatching { Cfg.getStrFresh(Cfg.K_FAN_ADV_BG_EFFECT, "dim") }.getOrDefault("dim")
+                .let { if (it == "blur") "blur" else "dim" },
             poses = poses,
         )
     }
@@ -197,37 +211,30 @@ object FanAdv {
     fun ringContentIn(): String = if (enabled()) snapshot().contentIn else Cfg.flyRingContentIn()
     fun ringContentOut(): String = if (enabled()) snapshot().contentOut else Cfg.flyRingContentOut()
 
-    /** 高级模式下每环槽位数上限：主环最多 8，内最多 6，外最多 8（仍可受用户隐藏限制） */
-    fun ringCap(ring: Int, spanDeg: Int): Int {
-        if (!enabled()) return Cfg.fanRingCap(ring, spanDeg)
-        return ringCap(ring, spanDeg, snapshot(), true)
-    }
+    /** 每环槽位数上限：高级与非高级同一套公式（只随张角变，见 Cfg.fanRingCap） */
+    fun ringCap(ring: Int, spanDeg: Int): Int = Cfg.fanRingCap(ring, spanDeg)
 
-    /** 当前是否处于「对齐未开启高级」的恢复默认排布模式（使用非高级的环容量与主环列表规则） */
+    /** 当前是否处于「对齐未开启高级」的实时基线状态（此时快照直接读常规键的值） */
     fun isBaseLayoutMode(): Boolean = Cfg.getInt(K_BASE_LAYOUT, 0) == 1
     const val K_BASE_LAYOUT = "oupao_fan_adv_base_layout"
 
-    fun leaveBaseLayoutModePublic() { leaveBaseLayoutMode() }
+    fun materializeBaseLayoutPublic() { materializeBaseLayout() }
 
-    private fun leaveBaseLayoutMode() {
-        if (isBaseLayoutMode()) {
-            Cfg.save(K_BASE_LAYOUT, false)
-        }
+    /**
+     * 离开「以未开启高级为准」的实时基线：先把整份基线快照写进高级层自己的键，再清标记。
+     * 这样用户只改一项时，其它项仍是基线值，不会跳回高级层里以前的旧数值。
+     */
+    private fun materializeBaseLayout() {
+        if (!isBaseLayoutMode()) return
+        writeAdvancedKeys(baseConfigSnapshot())
+        Cfg.save(K_BASE_LAYOUT, false)
+        invalidate()
     }
 
-    fun ringCap(ring: Int, spanDeg: Int, s: Snapshot, forceAdv: Boolean = true): Int {
-        if (!forceAdv || isBaseLayoutMode()) return Cfg.fanRingCap(ring, spanDeg)
-        val content = when (ring) {
-            1 -> s.contentIn
-            2 -> s.contentOut
-            else -> "pins"
-        }
-        if (content == "off") return 0
-        return when (ring) {
-            1 -> 6
-            2 -> 8
-            else -> if (spanDeg >= 40) 8 else 6
-        }
+    /** 首次开启高级设置：把 Flyme菜单页当前生效的常规值整份拷成高级层基线 */
+    private fun seedIfNeeded() {
+        if (!enabled() || Cfg.getInt(Cfg.K_FAN_ADV_SEEDED, 0) == 1) return
+        resetToCurrentBaseConfig()
     }
 
     /**
@@ -240,8 +247,12 @@ object FanAdv {
      * 唯一菜单排布数据源：根据给定 [s] 快照构建所有真实存在的气泡列表。
      * 三方（真菜单 FlyFanH.show、试看 applyPreviewContent、画布 NativeFanPad）必须全部用这里的结果，
      * 保证每颗图标的 key / ring / idx / n / fullR 一模一样，绝不出现画布与真机位置不符。
+     *
+     * 环容量与主环列表统一走非高级同一套规则（Cfg.fanRingCap / FlyFanH.pins）：
+     * 高级设置不再另开一套硬编码容量（内6/外8/主8），否则「恢复默认（以未开启高级为准）」后
+     * 一改参数就会整组跳变。
      */
-    fun buildMenuItems(c: android.content.Context, side: Int, s: Snapshot, forceAdv: Boolean = true): List<MenuItem> {
+    fun buildMenuItems(c: android.content.Context, side: Int, s: Snapshot): List<MenuItem> {
         val prevSide = Pins.curSide
         if (side == 1 || side == 2) Pins.curSide = side
         try {
@@ -249,43 +260,25 @@ object FanAdv {
             val rMin = FlyFanH.R_MIN_DP * density * (s.scalePct / 100f)
             val rMax = FlyFanH.fanRadiusPx(c, s.scalePct)
             val spanDyn = s.angleDeg
-            var mainCap = ringCap(0, spanDyn, s, forceAdv)
-            val mainList0 = if (!forceAdv || isBaseLayoutMode()) {
-                // 非高级模式（或恢复默认对齐非高级模式）：与 FlyFanH.menuListsFor 非高级分支完全一致
-                FlyFanH.pins(c).toMutableList()
-            } else {
-                val payForFan = Cfg.getBoolRaw(Cfg.K_PAY_ON, true)
-                val raw = java.util.ArrayList<String>(Pins.parse(Cfg.fanPins()))
-                if (!payForFan) raw.remove("tool#aggregate_payment")
-                val hasAgg = raw.contains("tool#aggregate_payment")
-                val l = raw.take(7).toMutableList()
-                if (hasAgg && !l.contains("tool#aggregate_payment") && l.isNotEmpty()) {
-                    l[l.size - 1] = "tool#aggregate_payment"
-                }
-                val ml = ArrayList<String>()
-                ml.add("@more")
-                ml.addAll(l)
-                ml
-            }
+            var mainCap = Cfg.fanRingCap(0, spanDyn)
+            val mainList0 = FlyFanH.pins(c).toMutableList()
             if (spanDyn >= 70 && mainList0.contains("tool#aggregate_payment")) {
                 mainCap = maxOf(mainCap, 7)
             }
             val mainList = mainList0.take(mainCap)
 
-            val effInContent: String = if (!forceAdv || isBaseLayoutMode()) Cfg.flyRingContentIn() else s.contentIn
-            val effOutContent: String = if (!forceAdv || isBaseLayoutMode()) Cfg.flyRingContentOut() else s.contentOut
-            val inSrc = when (effInContent) {
+            val inSrc = when (s.contentIn) {
                 "off" -> emptyList()
                 "recent" -> Pins.recents(c)
                 else -> Pins.parse(Cfg.ringPins(1, side))
             }
-            val outSrc = when (effOutContent) {
+            val outSrc = when (s.contentOut) {
                 "off" -> emptyList()
                 "recent" -> Pins.recents(c)
                 else -> Pins.parse(Cfg.ringPins(2, side))
             }
-            val inList = inSrc.take(ringCap(1, spanDyn, s, forceAdv))
-            val outList = outSrc.take(ringCap(2, spanDyn, s, forceAdv))
+            val inList = inSrc.take(Cfg.fanRingCap(1, spanDyn))
+            val outList = outSrc.take(Cfg.fanRingCap(2, spanDyn))
 
             val out = ArrayList<MenuItem>(inList.size + mainList.size + outList.size)
             for (j in inList.indices) {
@@ -395,7 +388,7 @@ object FanAdv {
     // ---------- 覆盖表读写 ----------
 
     fun saveSlotPose(poseKey: String, pose: SlotPose?) {
-        if (pose != null) leaveBaseLayoutMode()
+        if (pose != null) materializeBaseLayout()
         val raw = sStr(Cfg.K_FAN_ADV_SLOTS, "")
         val root = runCatching { if (raw.isBlank()) JSONObject() else JSONObject(raw) }.getOrElse { JSONObject() }
         if (pose == null) root.remove(poseKey)
@@ -411,40 +404,37 @@ object FanAdv {
 
     /**
      * 以「未开启高级设置」时的实际生效参数生成高级快照：
-     * 所有参数直接读取 Flyme菜单页常规项（flyScale / iconSize / flyRange / flyAngleDeg / flyDirDeg /
-     * flyGapInPct / flyGapOutPct / flyRingContentIn / flyRingContentOut），关闭高级的内/外环倍率与偏转，
-     * 并清空全部单颗位置覆盖 —— 排布、半径、角度、图标大小与不开高级时完全一致。
+     * 直接读取 Flyme菜单页常规项（flyScale / iconSize / flyRangeBase / flyAngleDeg / flyDirDeg /
+     * flyGapInPct / flyGapOutPct / flyRingContentIn / flyRingContentOut）；
+     * 高级独有的扩展参数取中性值（= 未开启高级时的效果），并清空全部单颗位置覆盖。
      */
-    fun baseConfigSnapshot(): Snapshot {
-        val prevPinsSide = Pins.curSide
-        return Snapshot(
-            scalePct = Cfg.flyScale(),
-            iconPct = Cfg.iconSize(),
-            rangeDp = Cfg.flyRange(),
-            angleDeg = Cfg.flyAngleDeg(),
-            dirDeg = Cfg.flyDirDeg(),
-            gapInPct = Cfg.flyGapInPct(),
-            gapOutPct = Cfg.flyGapOutPct(),
-            contentIn = Cfg.flyRingContentIn(),
-            contentOut = Cfg.flyRingContentOut(),
-            shiftInDeg = 0f,
-            shiftOutDeg = 0f,
-            factorInPct = 100,
-            factorOutPct = 100,
-            // 非高级绘制已用 iconScaleOf 按半径缩放图标（内环小外环大），高级在此基础上不再额外乘倍率
-            iconMulInPct = 100,
-            iconMulOutPct = 100,
-            originInDp = 0,
-            originUpDp = 0,
-            selBoostPct = 128,
-            dimPct = 25,
-            poses = emptyMap(),
-        )
-    }
+    fun baseConfigSnapshot(): Snapshot = Snapshot(
+        scalePct = Cfg.flyScale(),
+        iconPct = Cfg.iconSize(),
+        rangeDp = Cfg.flyRangeBase(),
+        angleDeg = Cfg.flyAngleDeg(),
+        dirDeg = Cfg.flyDirDeg(),
+        gapInPct = Cfg.flyGapInPct(),
+        gapOutPct = Cfg.flyGapOutPct(),
+        contentIn = Cfg.flyRingContentIn(),
+        contentOut = Cfg.flyRingContentOut(),
+        shiftInDeg = 0f,
+        shiftOutDeg = 0f,
+        factorInPct = 100,
+        factorOutPct = 100,
+        // 非高级绘制已用 iconScaleOf 按半径缩放图标（内环小外环大），高级在此基础上不再额外乘倍率
+        iconMulInPct = 100,
+        iconMulOutPct = 100,
+        originInDp = 0,
+        originUpDp = 0,
+        selBoostPct = 128,
+        dimPct = 25,
+        bgEffect = "dim",
+        poses = emptyMap(),
+    )
 
-    /** 恢复为「未开启高级设置」时的状态（写入全部高级参数并清空单颗位置覆盖） */
-    fun resetToCurrentBaseConfig() {
-        val s = baseConfigSnapshot()
+    /** 把整份快照写进高级层自己的键（不碰 Flyme菜单页的常规键） */
+    private fun writeAdvancedKeys(s: Snapshot) {
         fun setNum(k: String, v: Any) { Cfg.saveStr(k, v.toString()) }
         setNum(Cfg.K_FAN_ADV_SCALE, s.scalePct)
         setNum(Cfg.K_FAN_ADV_ICON, s.iconPct)
@@ -455,18 +445,25 @@ object FanAdv {
         setNum(Cfg.K_FAN_ADV_GAP_OUT, s.gapOutPct)
         setNum(Cfg.K_FAN_ADV_CONTENT_IN, s.contentIn)
         setNum(Cfg.K_FAN_ADV_CONTENT_OUT, s.contentOut)
-        setNum(Cfg.K_FAN_ADV_SHIFT_IN, 0)
-        setNum(Cfg.K_FAN_ADV_SHIFT_OUT, 0)
-        setNum(Cfg.K_FAN_ADV_FACTOR_IN, 100)
-        setNum(Cfg.K_FAN_ADV_FACTOR_OUT, 100)
-        setNum(Cfg.K_FAN_ADV_ISIZE_IN, 100)
-        setNum(Cfg.K_FAN_ADV_ISIZE_OUT, 100)
-        setNum(Cfg.K_FAN_ADV_ORIGIN_IN, 0)
-        setNum(Cfg.K_FAN_ADV_ORIGIN_UP, 0)
-        setNum(Cfg.K_FAN_ADV_SEL_BOOST, 128)
-        setNum(Cfg.K_FAN_ADV_DIM, 25)
+        setNum(Cfg.K_FAN_ADV_SHIFT_IN, s.shiftInDeg)
+        setNum(Cfg.K_FAN_ADV_SHIFT_OUT, s.shiftOutDeg)
+        setNum(Cfg.K_FAN_ADV_FACTOR_IN, s.factorInPct)
+        setNum(Cfg.K_FAN_ADV_FACTOR_OUT, s.factorOutPct)
+        setNum(Cfg.K_FAN_ADV_ISIZE_IN, s.iconMulInPct)
+        setNum(Cfg.K_FAN_ADV_ISIZE_OUT, s.iconMulOutPct)
+        setNum(Cfg.K_FAN_ADV_ORIGIN_IN, s.originInDp)
+        setNum(Cfg.K_FAN_ADV_ORIGIN_UP, s.originUpDp)
+        setNum(Cfg.K_FAN_ADV_SEL_BOOST, s.selBoostPct)
+        setNum(Cfg.K_FAN_ADV_DIM, s.dimPct)
+        setNum(Cfg.K_FAN_ADV_BG_EFFECT, s.bgEffect)
+    }
+
+    /** 恢复为「未开启高级设置」时的状态（写入全部高级参数并清空单颗位置覆盖，置回实时基线） */
+    fun resetToCurrentBaseConfig() {
+        writeAdvancedKeys(baseConfigSnapshot())
         Cfg.saveStr(Cfg.K_FAN_ADV_SLOTS, "{}")
         Cfg.save(K_BASE_LAYOUT, true)
+        Cfg.save(Cfg.K_FAN_ADV_SEEDED, true)
         invalidate()
     }
 }

@@ -99,6 +99,7 @@ class PageActivity : ComponentActivity() {
                     page == 17 -> BubColorPage(onBack = back)
                     page == 18 -> LightBlacklistPage(onBack = back)
                     page == 19 -> FanAdvPage(onBack = back)
+                    page == 20 -> GameBlacklistPage(onBack = back)
                     else -> Unit
                 }
             }

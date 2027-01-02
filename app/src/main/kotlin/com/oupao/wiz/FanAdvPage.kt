@@ -42,7 +42,8 @@ import kotlin.math.roundToInt
 /**
  * 扇形菜单「高级设置」面板（page 19）。
  *
- * 单屏一体面板：画布 + 内置底部控制区全部封装在同一张面板卡片里，页面本身不滚动。
+ * 全屏真菜单编辑：不再用半屏画布。整页按屏幕 1:1 的真实坐标画着扇形菜单（与真机几何/位置一致），
+ * 直接在菜单上点选、拖动气泡；开关、左/右角、复位和 5 个 Tab 滑条浮在页面上方。
  * 松手收起、聚合支付、斜滑呼出位置均不接管，仍由 Flyme菜单页控制。
  */
 @Composable
@@ -50,7 +51,6 @@ internal fun FanAdvPage(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val colors = rememberPageColors()
     var enabled by remember { mutableStateOf(Cfg.fanAdvOn()) }
-    var previewOn by remember { mutableStateOf(false) }
     // 离开高级设置页时自动收起屏幕上的试看窗，避免残留
     DisposableEffect(Unit) {
         onDispose {
@@ -79,15 +79,18 @@ internal fun FanAdvPage(onBack: () -> Unit) {
     fun commitStr(key: String, value: String) {
         // 面板滑条/选择项一旦手动修改，就退出「对齐未开启高级」恢复默认模式（K_FAN_ADV_SLOTS 与偏转由用户接管）
         if (key.startsWith("oupao_fan_adv_") && key != FanAdv.K_BASE_LAYOUT && FanAdv.isBaseLayoutMode()) {
-            FanAdv.leaveBaseLayoutModePublic()
+            // 先把整份基线写进高级层（其它项保持基线数值），再改这一项
+            FanAdv.materializeBaseLayoutPublic()
         }
         Cfg.saveStr(key, value)
         reload()
     }
 
     val snap = liveSnap ?: remember(rev) { FanAdv.loadSnapshot() }
+    // 高级总开关关着时真菜单不吃高级参数（固定 25% 压暗、不模糊）—预览也照实际显示
+    val previewSnap = if (enabled) snap else snap.copy(dimPct = 25, bgEffect = "dim")
     // 只在影响环数量/内容来源的参数变化时重算三环列表（避免拖动尺寸/间距时每帧读 prefs 掉帧）
-    val advItems = remember(snap, side, rev, liveSnap) { FanAdv.buildMenuItems(ctx, side, snap, true) }
+    val advItems = remember(snap, side, rev, liveSnap) { FanAdv.buildMenuItems(ctx, side, snap) }
     val (inList, mainList, outList) = remember(advItems) {
         Triple(
             advItems.filter { it.ring == 1 }.map { it.entry },
@@ -97,13 +100,34 @@ internal fun FanAdvPage(onBack: () -> Unit) {
     }
 
     val topInset = with(LocalDensity.current) { WindowInsets.statusBars.getTop(LocalDensity.current).toDp() }
+    val tabs = listOf("精调", "尺寸", "扇形", "内环", "外环")
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = colors.background,
-        topBar = {
+    // 全屏真菜单编辑：下面整屏都是按屏幕 1:1 坐标画出的菜单（可看可点可拖），
+    // 开关 / 侧别 / 复位 / 5 个 Tab 与滑条浮在顶部一层。
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        FanDragCanvas(
+            modifier = Modifier.fillMaxSize(),
+            ctx = ctx, side = side, snap = previewSnap, advItems = advItems,
+            selectedKey = selectedKey, rev = rev,
+            onSelect = { selectedKey = it },
+            onMovePose = { key, pose ->
+                FanAdv.saveSlotPose(key, pose)
+                FanAdv.invalidate()
+                liveSnap = null
+                rev++
+            },
+            onPreviewLive = { key, pose ->
+                val cur = liveSnap ?: FanAdv.loadSnapshot()
+                val m = LinkedHashMap(cur.poses)
+                m[key] = pose
+                liveSnap = cur.copy(poses = m)
+            },
+        )
+        Column(
+            Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = topInset).padding(horizontal = 12.dp),
+        ) {
             Row(
-                Modifier.fillMaxWidth().padding(top = topInset).height(56.dp).padding(horizontal = 8.dp),
+                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -119,10 +143,6 @@ internal fun FanAdvPage(onBack: () -> Unit) {
                 }
                 CouiText("扇形高级设置", kind = CouiTextKind.TopBar, color = colors.title)
             }
-        },
-    ) { padding ->
-        // 单屏一体面板：唯一一张大卡片，里面顶部工具条 → 画布 → 底部内置选项区，全部在面板里完成
-        Box(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp, vertical = 4.dp)) {
             Column(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
@@ -130,7 +150,7 @@ internal fun FanAdvPage(onBack: () -> Unit) {
                     .border(1.dp, colors.divider, RoundedCornerShape(22.dp))
                     .padding(12.dp),
             ) {
-                // ① 顶部开关行：高级总开关 + 左/右角 + 屏幕试看 + 复位
+                // ① 顶部开关行：高级总开关 + 左/右角 + 复位
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         CouiText("启用高级扇形设置", kind = CouiTextKind.ItemTitle, color = colors.title)
@@ -147,59 +167,23 @@ internal fun FanAdvPage(onBack: () -> Unit) {
                     listOf("左角" to 1, "右角" to 2).forEach { (label, sd) ->
                         PanelChip(label, side == sd, Modifier.weight(1f)) { side = sd; selectedKey = null }
                     }
-                    PanelChip(if (previewOn) "关闭试看" else "屏幕试看", previewOn, Modifier.weight(1.3f), accentBg = !previewOn) {
-                        previewOn = !previewOn
-                        val intent = android.content.Intent("io.github.hexue3.oupao.FAN_PREV")
-                            .setPackage("android")
-                            .putExtra("side", side)
-                            .putExtra("hide", !previewOn)
-                        (ctx as? android.app.Activity)?.sendBroadcast(intent)
-                    }
                     PanelChip("复位", false, Modifier.weight(0.9f)) {
                         FanAdv.resetToCurrentBaseConfig(); selectedKey = null; reload()
                     }
                 }
                 Spacer(Modifier.height(8.dp))
 
-                // ② 拖拽画布（自适应高度：给底部选项区留足 250~320dp）
-                FanDragCanvas(
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 170.dp, max = 300.dp),
-                    ctx = ctx, side = side, snap = snap, advItems = advItems,
-                    selectedKey = selectedKey, rev = rev,
-                    onSelect = { selectedKey = it },
-                    onMovePose = { key, pose ->
-                        FanAdv.saveSlotPose(key, pose)
-                        FanAdv.invalidate()
-                        liveSnap = null
-                        rev++
-                    },
-                    onPreviewLive = { key, pose ->
-                        // 只在面板内内存预览（与底部滑条 p1/p2 同一 liveSnap 机制）
-                        val cur = liveSnap ?: FanAdv.loadSnapshot()
-                        val m = LinkedHashMap(cur.poses)
-                        m[key] = pose
-                        liveSnap = cur.copy(poses = m)
-                    },
-                )
-                Spacer(Modifier.height(8.dp))
-
-                // ③ 面板内置选项区：5 个分类标签切换
-                val tabs = listOf("精调", "尺寸", "扇形", "内环", "外环")
+                // ② 5 个分类标签切换
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     tabs.forEachIndexed { i, name ->
-                        val on = if (i == 0) (tab == 0 || selectedKey != null && tab == -1) else tab == i
-                        val realOn = tab == i
-                        PanelChip(name, realOn, Modifier.weight(1f)) {
-                            tab = i
-                            if (i == 0) selectedKey = selectedKey
-                        }
+                        PanelChip(name, tab == i, Modifier.weight(1f)) { tab = i }
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                // 选项内容区：固定高度无滚动 Column（所有分类最多 5 行，240dp 一屏全放下）。
+                // 选项内容区：固定高度无滚动 Column（尺寸页多了「背景效果」一行，292dp 一屏全放下）。
                 // 不用 verticalScroll：避免纵向滚动手势与横向滑条争夺 touch slop（Pages.kt 好滑的滑条同样不在 verticalScroll 里）。
                 Column(
-                    Modifier.fillMaxWidth().height(248.dp),
+                    Modifier.fillMaxWidth().height(292.dp),
                 ) {
                     when (tab) {
                         0 -> {
@@ -219,7 +203,7 @@ internal fun FanAdvPage(onBack: () -> Unit) {
                                     }
                                 })
                             } else {
-                                HintLine("在上方画布点一下任意气泡，即可在这里精调它的角度、半径和大小；也可直接按住拖动。「复位」或下方按钮可恢复为未开启高级时的排布。")
+                                HintLine("点一下屏幕上的任意气泡，即可在这里精调它的角度、半径和大小；也可直接按住拖动。「复位」或下方按钮可恢复为未开启高级时的排布。")
                                 Spacer(Modifier.height(8.dp))
                                 PanelChip("恢复默认（以未开启高级为准）", false, Modifier.fillMaxWidth()) {
                                     FanAdv.resetToCurrentBaseConfig()
@@ -235,7 +219,9 @@ internal fun FanAdvPage(onBack: () -> Unit) {
                             PanelSlider("图标大小", Cfg.K_FAN_ADV_ICON, snap.iconPct, 50, 200, "%", rev, p1, c1)
                             PanelSlider("触发范围", Cfg.K_FAN_ADV_RANGE, snap.rangeDp, 24, 120, "dp", rev, p1, c1)
                             PanelSlider("选中放大", Cfg.K_FAN_ADV_SEL_BOOST, snap.selBoostPct, 100, 160, "%", rev, p1, c1)
-                            PanelSlider("背景压暗", Cfg.K_FAN_ADV_DIM, snap.dimPct, 0, 60, "%", rev, p1, c1)
+                            val blurOn = snap.bgEffect == "blur"
+                            PanelChoice("背景效果", listOf("压暗" to "dim", "模糊" to "blur"), snap.bgEffect) { v -> commitStr(Cfg.K_FAN_ADV_BG_EFFECT, v) }
+                            PanelSlider(if (blurOn) "模糊强度" else "背景压暗", Cfg.K_FAN_ADV_DIM, snap.dimPct, 0, 60, if (blurOn) "dp" else "%", rev, p1, c1)
                         }
                         2 -> {
                             val p2: (String, Int) -> Unit = { k, v -> liveSnap = FanAdv.withField(liveSnap ?: FanAdv.loadSnapshot(), k, v) }
@@ -366,9 +352,9 @@ private val ADV_DEFAULTS = mapOf(
     Cfg.K_FAN_ADV_ANGLE to 74, Cfg.K_FAN_ADV_DIR to 0,
     Cfg.K_FAN_ADV_ORIGIN_IN to 0, Cfg.K_FAN_ADV_ORIGIN_UP to 0,
     Cfg.K_FAN_ADV_GAP_IN to 24, Cfg.K_FAN_ADV_SHIFT_IN to 0,
-    Cfg.K_FAN_ADV_FACTOR_IN to 100, Cfg.K_FAN_ADV_ISIZE_IN to 115,
+    Cfg.K_FAN_ADV_FACTOR_IN to 100, Cfg.K_FAN_ADV_ISIZE_IN to 100,
     Cfg.K_FAN_ADV_GAP_OUT to 24, Cfg.K_FAN_ADV_SHIFT_OUT to 0,
-    Cfg.K_FAN_ADV_FACTOR_OUT to 100, Cfg.K_FAN_ADV_ISIZE_OUT to 118,
+    Cfg.K_FAN_ADV_FACTOR_OUT to 100, Cfg.K_FAN_ADV_ISIZE_OUT to 100,
 )
 
 @Composable
@@ -543,8 +529,10 @@ private class NativeFanPad(c: android.content.Context) : android.view.View(c) {
 
     private data class Node(val key: String, val ring: Int, val entry: String, val cx: Float, val cy: Float, val rad: Float)
 
-    private val bgP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1A1C22.toInt() }
-    private val gridP = android.graphics.Paint().apply { color = 0x12FFFFFF; strokeWidth = 1.5f }
+    // 编辑区底色用白：才看得清「背景压暗」遮罩调多少
+    private val bgP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
+    private val gridP = android.graphics.Paint().apply { color = 0x14000000; strokeWidth = 1.5f }
+    private val blurP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     private val arcP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         style = android.graphics.Paint.Style.STROKE; strokeWidth = 3f
     }
@@ -574,25 +562,14 @@ private class NativeFanPad(c: android.content.Context) : android.view.View(c) {
     private fun safeMarginPx(): Float = dp(24f)
 
     /**
-     * 半屏取景固定比例 kk（用户指定「屏幕一半就行了」）：
-     * 画布垂直方向对应「从屏幕底向上 0.52×屏幕高度」的取景范围，水平方向对应「0.62×屏幕宽度」，
-     * 按两者较小值取固定缩放 —— 不随拖动跳动、几何比例与屏幕完全一致，且图标在画布上饱满够大。
-     * 圆心越界保护交给 computeNodes 的安全框：任何点都被收在画布内边沿内，永远能点到拖回来。
+     * 全屏真菜单编辑：view 铺满整屏，直接按屏幕绝对坐标 1:1 显示（不再缩小取景）。
+     * 圆心越界保护交给 computeNodes 的屏幕安全区。
      */
-    private fun displayScale(w: Float, h: Float): Float {
-        val scrW = resources.displayMetrics.widthPixels.toFloat().coerceAtLeast(1f)
-        val scrH = resources.displayMetrics.heightPixels.toFloat().coerceAtLeast(1f)
-        val viewH = scrH * 0.52f
-        val viewW = scrW * 0.62f
-        val pad = dp(16f)
-        val fitY = (h - 2f * pad).coerceAtLeast(dp(40f)) / viewH
-        val fitX = (w - 2f * pad).coerceAtLeast(dp(40f)) / viewW
-        return minOf(fitX, fitY)
-    }
+    private fun displayScale(w: Float, h: Float): Float = 1f
 
-    /** 统一「屏幕圆角 → 画布圆角」偏移映射（与 computePos 绝对屏幕坐标精确换算） */
-    private fun screenCornerOriginX(w: Float): Float = if (sideData == 1) dp(14f) else w - dp(14f)
-    private fun screenCornerOriginY(h: Float): Float = h - dp(14f)
+    /** 屏幕坐标 = view 坐标（铺满整屏，原点一致） */
+    private fun screenCornerOriginX(w: Float): Float = if (sideData == 1) 0f else w
+    private fun screenCornerOriginY(h: Float): Float = h
 
     private fun mapScreenToPad(sx: Float, sy: Float, w: Float, h: Float): FloatArray {
         val kk = curKk
@@ -765,15 +742,29 @@ private class NativeFanPad(c: android.content.Context) : android.view.View(c) {
         cv.clipPath(clipP)
         cv.drawRoundRect(0f, 0f, w, h, dp(16f), dp(16f), bgP)
         val snap = snapData
+        if (snap.bgEffect == "blur") {
+            // 模糊预览示意：真菜单这时是窗口后面的背景被模糊（没有黑遮罩），
+            // 这里用几块柔焦色块示意，模糊半径 = 模糊强度 dp（与真菜单 blurBehindRadius 同值）
+            val r = dp(snap.dimPct.toFloat().coerceAtLeast(1f))
+            blurP.maskFilter = android.graphics.BlurMaskFilter(r, android.graphics.BlurMaskFilter.Blur.NORMAL)
+            blurP.color = 0x6688CCFF.toInt()
+            cv.drawCircle(w * 0.22f, h * 0.76f, dp(72f), blurP)
+            blurP.color = 0x66FFCC88.toInt()
+            cv.drawCircle(w * 0.72f, h * 0.87f, dp(86f), blurP)
+            blurP.color = 0x66CCB3FF.toInt()
+            cv.drawCircle(w * 0.86f, h * 0.70f, dp(60f), blurP)
+            blurP.maskFilter = null
+        } else {
+            // 「背景压暗」实时预览：与真菜单 FlyFan.drawFan 同一个 FanAdv.dimAlpha 公式
+            val a = FanAdv.dimAlpha(snap.dimPct, 1f)
+            if (a > 0) cv.drawColor(android.graphics.Color.argb(a, 0, 0, 0))
+        }
         val side = sideData
         computeNodes(w, h)   // 先触发 curKk 计算/平滑同步
         val kk = curKk
         val den = resources.displayMetrics.density
-        val cxPad = dp(14f)
-        val cornerX = if (side == 1) cxPad else w - cxPad
-        val cornerY = h - cxPad
-        val oxCanvas = if (side == 1) cornerX + (12f + snap.originInDp) * den * kk else cornerX - (12f + snap.originInDp) * den * kk
-        val oyCanvas = cornerY - (12f + snap.originUpDp) * den * kk
+        val oxCanvas = if (side == 1) (12f + snap.originInDp) * den else w - (12f + snap.originInDp) * den
+        val oyCanvas = h - (12f + snap.originUpDp) * den
         val step = dp(26f)
         var gx = oxCanvas
         while (gx in 0f..w) { cv.drawLine(gx, 0f, gx, h, gridP); gx += step }
@@ -799,7 +790,7 @@ private class NativeFanPad(c: android.content.Context) : android.view.View(c) {
         for (nd in nodes) {
             val isSel = nd.key == selKey
             run {
-                haloP.color = if (isSel) 0x40FFFFFF else 0x24FFFFFF
+                haloP.color = if (isSel) 0x331D8CF8 else 0x14000000
                 cv.drawCircle(nd.cx, nd.cy, nd.rad * 1.1f, haloP)
                 val bmpKey = "${nd.entry}@${nd.rad.toInt()}@$side"
                 val bmp = bmpCache.getOrPut(bmpKey) {
@@ -809,12 +800,12 @@ private class NativeFanPad(c: android.content.Context) : android.view.View(c) {
                     tmpRect.set(nd.cx - nd.rad, nd.cy - nd.rad, nd.cx + nd.rad, nd.cy + nd.rad)
                     cv.drawBitmap(bmp, null, tmpRect, bmpP)
                 } else {
-                    haloP.color = if (Dark.isNight()) 0xFF3A3D46.toInt() else 0xFF1D8CF8.toInt()
+                    haloP.color = 0xFF1D8CF8.toInt()
                     cv.drawCircle(nd.cx, nd.cy, nd.rad, haloP)
                     haloP.color = 0xFFFFFFFF.toInt()
                     for (i in -1..1) cv.drawCircle(nd.cx + i * nd.rad * 0.36f, nd.cy, nd.rad * 0.11f, haloP)
                 }
-                ringP.color = if (isSel) accentColor else 0x88FFFFFF.toInt()
+                ringP.color = if (isSel) accentColor else 0x55000000
                 ringP.strokeWidth = if (isSel) dp(2.5f) else dp(1f)
                 cv.drawCircle(nd.cx, nd.cy, nd.rad + (if (isSel) dp(2.5f) else 0f), ringP)
             }

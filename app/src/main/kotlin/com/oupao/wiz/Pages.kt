@@ -186,7 +186,7 @@ internal data class PageSpec(
 // ---------------------------------------------------------------- 页面注册表
 
 /** 消息提醒三份名单的「全部关闭」哨兵（与 [AppWhitelistPage] 共用）。 */
-private const val NONE_PKG = "__none__"
+private const val NONE_PKG = Cfg.NONE_PKG
 
 /** 气泡手势开关（双击/下滑）互斥改写时自增，让另一行的开关立即刷新（observable） */
 private val revBubGestures = mutableIntStateOf(0)
@@ -391,6 +391,16 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                         title = "屏蔽 aicy 建议气泡",
                         summary = "游戏模式下不再弹出建议气泡",
                     ),
+                )
+            ),
+            CardSpec(
+                listOf(
+                    RowSpec(
+                        title = "应用黑名单",
+                        summary = "选中的应用：模块所有功能都不生效（和游戏模式一样）",
+                        kind = RowKind.NAV,
+                        to = 20,
+                    )
                 )
             )
         )
@@ -1083,7 +1093,7 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
 )
 
 /** 需要专门 Composable 的页面（应用名单 / 选择音乐 App / 气泡颜色 / 轻量打开黑名单 / 扇形高级设置）。 */
-internal val CUSTOM_PAGES: Set<Int> = setOf(3, 6, 17, 18, 19)
+internal val CUSTOM_PAGES: Set<Int> = setOf(3, 6, 17, 18, 19, 20)
 
 // ---------------------------------------------------------------- 选择音乐 App（page 3）
 
@@ -1422,6 +1432,8 @@ internal fun AppWhitelistPage(onBack: () -> Unit) {
     }
     var query by remember { mutableStateOf("") }
     var showAllSystem by remember { mutableStateOf(false) }
+    var listMode by remember { mutableStateOf(Cfg.appListMode()) }
+    val black = listMode == Cfg.APP_LIST_MODE_BLACK
     val apps = remember(showAllSystem) { loadWhitelistApps(ctx, showAllSystem) }
     fun letterOf(label: String): String = runCatching {
         val l = PinUI.firstLetter(label).uppercase()
@@ -1448,9 +1460,9 @@ internal fun AppWhitelistPage(onBack: () -> Unit) {
 
     fun enabled(key: String, pkg: String): Boolean {
         val list = lists[key].orEmpty()
-        // 空名单 = 默认全部应用生效，但界面上不显示成"已选中"：所有 App 开关保持关（旧版观感）
-        if (list.isEmpty()) return false
         if (list.size == 1 && list[0] == NONE_PKG) return false
+        // 开关 = 是否在名单里：白名单=选中生效；黑名单=选中拉黑不生效。
+        // 空名单两种模式都是「全部应用生效」，界面同样显示全关（旧版观感）。
         return list.contains(pkg)
     }
 
@@ -1481,7 +1493,7 @@ internal fun AppWhitelistPage(onBack: () -> Unit) {
         return when {
             list.isEmpty() -> "整体开关 · 全部应用"
             list.size == 1 && list[0] == NONE_PKG -> "整体开关 · 全部关闭"
-            else -> "整体开关 · 已选 " + list.size + " 个应用"
+            else -> if (black) "整体开关 · 已屏蔽 " + list.size + " 个应用" else "整体开关 · 已选 " + list.size + " 个应用"
         }
     }
 
@@ -1503,8 +1515,8 @@ internal fun AppWhitelistPage(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val indexView = remember { mutableStateOf<android.view.View?>(null) }
     LaunchedEffect(query) { listState.scrollToItem(0) }
-    // 引索跳转的偏移：前面固定有「三个整体开关」「恢复默认」「显示全部系统包」，有置顶应用时再多一组
-    val resetOffset = 3 + if (pinned.isEmpty()) 0 else 1
+    // 引索跳转的偏移：前面固定有「三个整体开关」「恢复默认」「显示全部系统包」「名单模式」，有置顶应用时再多一组
+    val resetOffset = 4 + if (pinned.isEmpty()) 0 else 1
 
     fun jumpToLetter(letter: String) {
         val idx = sections.indexOfFirst { it.first == letter }
@@ -1536,7 +1548,7 @@ internal fun AppWhitelistPage(onBack: () -> Unit) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             CouiText(
-                "消息 ${countText(Cfg.K_BUBBLE_APPS)} · 信息 ${countText(Cfg.K_SUG_INFO_APPS)} · 屏蔽 ${countText(Cfg.K_NOHU_APPS)}",
+                "名单模式：${if (black) "黑名单" else "白名单"} · 消息 ${countText(Cfg.K_BUBBLE_APPS)} · 信息 ${countText(Cfg.K_SUG_INFO_APPS)} · 屏蔽 ${countText(Cfg.K_NOHU_APPS)}",
                 Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 6.dp),
                 kind = CouiTextKind.ItemSummary,
                 color = colors.summary,
@@ -1593,6 +1605,27 @@ internal fun AppWhitelistPage(onBack: () -> Unit) {
                                 checked = showAllSystem,
                                 supported = true,
                                 onToggle = { on -> showAllSystem = on },
+                            )
+                        }
+                    }
+                    item(key = "list_mode") {
+                        CouiCard {
+                            CouiSegmentedRow(
+                                title = "名单模式",
+                                summary = if (black)
+                                    "黑名单：名单里的应用不生效（其余应用正常生效）"
+                                else
+                                    "白名单：只有名单里的应用生效（空名单 = 全部应用）",
+                                labels = listOf("白名单", "黑名单"),
+                                selectedIndex = if (black) 1 else 0,
+                                onSelected = { i ->
+                                    val next = if (i == 1) Cfg.APP_LIST_MODE_BLACK else Cfg.APP_LIST_MODE_WHITE
+                                    if (next != listMode) {
+                                        Cfg.saveStr(Cfg.K_APP_LIST_MODE, next)
+                                        Cfg.push()
+                                        listMode = next
+                                    }
+                                },
                             )
                         }
                     }

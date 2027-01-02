@@ -25,6 +25,11 @@ class FlyFanH private constructor() {
         @JvmField
         var lp: android.view.WindowManager.LayoutParams? = null
 
+        /** 「背景效果=模糊」时：窗口模糊渐入渐出用（跟 dim 同一个进度） */
+        private var fanBlurOn: Boolean = false
+        private var fanBlurMaxPx: Int = 0
+        private var fanBlurLastPx: Int = -1
+
         @JvmField
         var ctx: android.content.Context? = null
 
@@ -263,6 +268,10 @@ class FlyFanH private constructor() {
         @JvmField
         var aDim: Float = 0.0f
 
+        /** 背景模糊的实际值（跟随菜单展开进度 tS，和 dim 同一平滑系数） */
+        @JvmField
+        var aBlur: Float = 0.0f
+
         /** 速度耦合：拖动越快整体略微鼓一下 */
         @JvmField
         var aLean: Float = 0.0f
@@ -337,6 +346,13 @@ class FlyFanH private constructor() {
 
         @JvmField
         var aCloseAlpha: FloatArray? = null
+
+        /** 收起开始时 dim / 模糊的当前值：从当前值淡出（避免回收一半松手→瞬间闪回满值） */
+        @JvmField
+        var aCloseDim0: Float = 1.0f
+
+        @JvmField
+        var aCloseBlur0: Float = 1.0f
 
         /** 系统「动画时长缩放」是否为 0（无障碍/开发者选项关动画）→ 全部直出 */
         @JvmField
@@ -534,6 +550,7 @@ class FlyFanH private constructor() {
                 v.iconR!![i] = v.rMin
             }
             aDim = 0.0f
+            aBlur = 0.0f
             v.dim = if (aNoAnim) 1.0f else 0.0f
             v.rMul = 1.0f
             v.gscale = 1.0f
@@ -585,8 +602,29 @@ class FlyFanH private constructor() {
                 v.iconAlpha!![i] = 1.0f
             }
             v.dim = 1.0f
+            aBlur = 1.0f
+            applyFanBlur(v, 1.0f)
             v.gscale = 1.0f
             v.invalidate()
+        }
+
+        /** 窗口模糊渐入渐出：用和 dim 相同的进度设 blurBehindRadius（0 时摘掉 FLAG_BLUR_BEHIND）。 */
+        @JvmStatic
+        private fun applyFanBlur(v: FlyFan?, p: Float) {
+            if (!fanBlurOn) return
+            val w = wm ?: return
+            val l = lp ?: return
+            val win = v ?: return
+            val k = p.coerceIn(0f, 1f)
+            val r = Math.round(fanBlurMaxPx * k)
+            if (r == fanBlurLastPx) return
+            fanBlurLastPx = r
+            try {
+                if (k > 0.001f) l.flags = l.flags or 0x4 else l.flags = l.flags and 0x4.inv()
+                l.setBlurBehindRadius(r)
+                w.updateViewLayout(win, l)
+            } catch (_: Throwable) {
+            }
         }
 
         @JvmStatic
@@ -692,6 +730,12 @@ class FlyFanH private constructor() {
                     }
                     tS = t
                 }
+                // 模糊跟随菜单展开进度 tS（和图标/压暗同一条进度）：展开到哪、模糊到哪；
+                // 往回拖/回过也随 tS 退（不再用独立的时间常数自己慢慢涨）。
+                val blurTarget = Math.min(1.0f, tS * 1.15f)
+                aBlur += (blurTarget - aBlur) * (if (aNoAnim) 1.0f else (1.0f - Math.exp(-DIM_K.toDouble() * dt.toDouble()).toFloat()))
+                applyFanBlur(v, aBlur)
+                if (Math.abs(blurTarget - aBlur) > 0.003f) busy = true
                 // 3431：**触顶回弹**。
                 //   两个必要条件，缺一个就会"看起来不会回弹"：
                 //     ① tS ≥ 0.99 —— 原来要 0.999，而 progressOf 只有在手指离角
@@ -907,7 +951,8 @@ class FlyFanH private constructor() {
                                 cl.iconAlpha!![i] = aCloseAlpha!![i] * (1.0f - e)
                             }
                         }
-                        cl.dim = 1.0f - e
+                        cl.dim = aCloseDim0 * (1.0f - e)
+                        applyFanBlur(cl, aCloseBlur0 * (1.0f - e))
                         cl.rMul = 1.0f - ((1.0f - CLOSE_TO) * e)
                         cl.invalidate()
                         busy = true
@@ -1202,7 +1247,7 @@ class FlyFanH private constructor() {
                 v.iconPx = fanIconPx(base, iconPct)
                 if (advOn) {
                     // 高级模式：真菜单、屏幕试看、高级设置画布统一走 FanAdv.buildMenuItems，保证槽位 key/序号/总数完全一致
-                    val items = com.oupao.wiz.FanAdv.buildMenuItems(base, side, com.oupao.wiz.FanAdv.loadSnapshot(), true)
+                    val items = com.oupao.wiz.FanAdv.buildMenuItems(base, side, com.oupao.wiz.FanAdv.loadSnapshot())
                     fillFlyFanFromAdvItems(v, items, rMin, rMax)
                 } else {
                     val lists = menuListsFor(base, side)
@@ -1285,6 +1330,18 @@ class FlyFanH private constructor() {
                 val p = android.view.WindowManager.LayoutParams()
                 p.type = 2003
                 p.flags = 0x00000118      // NOT_FOCUSABLE | NOT_TOUCHABLE | LAYOUT_IN_SCREEN
+                fanBlurOn = false
+                fanBlurMaxPx = 0
+                fanBlurLastPx = -1
+                if (advOn) {
+                    val bs = com.oupao.wiz.FanAdv.loadSnapshot()
+                    if (bs.bgEffect == "blur") {
+                        fanBlurOn = true
+                        fanBlurMaxPx = com.oupao.wiz.Ui.dp(base, bs.dimPct)
+                        p.flags = p.flags or 0x4   // FLAG_BLUR_BEHIND：背景模糊（与压暗二选一）
+                        p.setBlurBehindRadius(0)   // 从 0 开始，跟 dim 一样渐入
+                    }
+                }
                 p.width = -1
                 p.height = -1
                 p.format = -3
@@ -2194,6 +2251,8 @@ class FlyFanH private constructor() {
             }
             aClosing = v
             aCloseAt = android.os.SystemClock.uptimeMillis()
+            aCloseDim0 = aDim
+            aCloseBlur0 = aBlur
             // 记住退场起点的不透明度（从当前 bloom 值平滑接着淡出）
             if (v.iconAlpha != null) {
                 aCloseAlpha = FloatArray(v.iconAlpha!!.size)
@@ -2293,7 +2352,7 @@ class FlyFanH private constructor() {
             try {
                 val advOn = com.oupao.wiz.FanAdv.enabled()
                 if (advOn) {
-                    val items = com.oupao.wiz.FanAdv.buildMenuItems(c, side, com.oupao.wiz.FanAdv.loadSnapshot(), true)
+                    val items = com.oupao.wiz.FanAdv.buildMenuItems(c, side, com.oupao.wiz.FanAdv.loadSnapshot())
                     return Triple(
                         items.filter { it.ring == 1 }.map { it.entry },
                         items.filter { it.ring == 0 }.map { it.entry },
@@ -2427,7 +2486,7 @@ class FlyFanH private constructor() {
             v.rMin = rMinPx
             v.rMax = rMaxPx
             v.iconPx = iconPx
-            val items = com.oupao.wiz.FanAdv.buildMenuItems(base, previewSide, snap, true)
+            val items = com.oupao.wiz.FanAdv.buildMenuItems(base, previewSide, snap)
             fillFlyFanFromAdvItems(v, items, rMinPx, rMaxPx)
             v.invalidate()
         }

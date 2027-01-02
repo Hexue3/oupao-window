@@ -166,6 +166,8 @@ object Cfg {
     const val PINS_EMPTY = "0"   // 索引条自己的固定应用（与面板/小窗独立）
     const val K_GAME_BLOCK = "oupao_game_block"
     const val K_GAME_BLOCK_SUG = "oupao_game_block_sug"
+    /** 游戏模式「应用黑名单」：名单内的应用，模块所有功能都不生效（等同游戏模式） */
+    const val K_GAME_BLACKLIST = "oupao_game_blacklist"
 
     const val K_SUG_BROWSER = "oupao_sug_browser"
     const val K_SUG_INSTALL = "oupao_sug_install"
@@ -208,6 +210,13 @@ object Cfg {
 
     /// 白名单：只有名单里的应用被「屏蔽悬浮通知」。**留空 = 全部应用**。
     const val K_NOHU_APPS = "oupao_nohu_apps"
+
+    /// 「按应用设置」三份名单的模式：white = 白名单（名单里的应用生效）/ black = 黑名单（名单里的应用不生效）
+    const val K_APP_LIST_MODE = "oupao_app_list_mode"
+    const val APP_LIST_MODE_WHITE = "white"
+    const val APP_LIST_MODE_BLACK = "black"
+    /// 名单「全部关闭」哨兵（与 AppWhitelistPage 共用；两种名单模式下都表示所有应用不生效）
+    const val NONE_PKG = "__none__"
 
     /// 白名单的存储前缀，见 [saveList] 的说明（用来绕开"空串不落盘"的保护）
     const val LIST_V1 = "v1:"
@@ -645,12 +654,39 @@ object Cfg {
     fun masterOn(): Boolean {
         val now = android.os.SystemClock.uptimeMillis()
         val v = mOnV
-        if (now - mOnAt <= MASTER_TTL) return v
+        if (now - mOnAt <= MASTER_TTL) return v && !gameBlackActive()
         val r = masterOnRaw()
         mOnV = r
         mOnAt = now
-        return r
+        return r && !gameBlackActive()
     }
+
+    @Volatile private var gbAt: Long = 0L
+    @Volatile private var gbVal: Boolean = false
+
+    /**
+     * 当前前台应用是否命中「游戏模式 → 应用黑名单」。
+     * 命中 = 该应用里模块所有功能都不生效（和游戏模式一样）；1 秒缓存（masterOn 是最高频入口）。
+     * 只在「游戏模式」页总开关开着时生效。
+     */
+    @JvmStatic
+    fun gameBlackActive(): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - gbAt < 1000L) return gbVal
+        val hit = runCatching {
+            getInt(K_GAME_MASTER, 0) == 1 && gameBlacklisted(Sug.fgPkg())
+        }.getOrDefault(false)
+        gbVal = hit
+        gbAt = now
+        return hit
+    }
+
+    @JvmStatic
+    fun gameBlacklist(): MutableList<String> = pkgList(K_GAME_BLACKLIST)
+
+    @JvmStatic
+    fun gameBlacklisted(pkg: String?): Boolean =
+        pkg != null && runCatching { pkgList(K_GAME_BLACKLIST).contains(pkg) }.getOrDefault(false)
 
     /**
      * 主开关也走统一读取链（prefs 权威 → 系统侧文件按写入时间竞争）。
@@ -931,6 +967,7 @@ object Cfg {
 
     /** 引索用的布尔读取：权威 prefs → 文件 */
     private fun idxBool(key: String, def: Boolean): Boolean {
+        if (gameBlackActive()) return false
         val v = runCatching { getStrFresh(key, "") }.getOrNull()
         if (!v.isNullOrEmpty()) {
             val t = v.trim()
@@ -1319,9 +1356,20 @@ object Cfg {
         getStr(key, "").startsWith(LIST_V1)
     }.getOrDefault(false)
 
+    /** 「按应用设置」名单模式：white=白名单（名单内生效）/ black=黑名单（名单内不生效） */
+    @JvmStatic
+    fun appListMode(): String = runCatching { getStr(K_APP_LIST_MODE, APP_LIST_MODE_WHITE).trim() }
+        .getOrDefault(APP_LIST_MODE_WHITE)
+        .let { if (it == APP_LIST_MODE_BLACK) APP_LIST_MODE_BLACK else APP_LIST_MODE_WHITE }
+
+    @JvmStatic
+    fun appListBlack(): Boolean = appListMode() == APP_LIST_MODE_BLACK
+
     @JvmStatic
     fun inList(key: String, pkg: String): Boolean {
         val l = pkgList(key)
+        if (l.size == 1 && l[0] == NONE_PKG) return false
+        if (appListBlack()) return !l.contains(pkg)
         return l.isEmpty() || l.contains(pkg)
     }
 
@@ -1476,6 +1524,8 @@ object Cfg {
 
     /** 高级扇形总开关：开启后 Flyme菜单页常规项被屏蔽（UI 锁定 + 读取端 override） */
     const val K_FAN_ADV_ON = "oupao_fan_adv_on"
+    /** 高级层是否已用「未开启高级的常规值」做过初始基线（首次开启时自动拷贝一次） */
+    const val K_FAN_ADV_SEEDED = "oupao_fan_adv_seeded"
     const val K_FAN_ADV_SCALE = "oupao_fan_adv_scale"
     const val K_FAN_ADV_ICON = "oupao_fan_adv_icon"
     const val K_FAN_ADV_RANGE = "oupao_fan_adv_range"
@@ -1495,11 +1545,13 @@ object Cfg {
     const val K_FAN_ADV_ORIGIN_UP = "oupao_fan_adv_origin_up"
     const val K_FAN_ADV_SEL_BOOST = "oupao_fan_adv_sel_boost"
     const val K_FAN_ADV_DIM = "oupao_fan_adv_dim"
+    /** 高级扇形菜单背景效果：dim=压暗（默认）/ blur=模糊，二选一 */
+    const val K_FAN_ADV_BG_EFFECT = "oupao_fan_adv_bg_effect"
     /** 用户手拖的单个气泡覆盖（JSON：键 → {a:角度, r:半径%of rMax, s:独立倍率%}） */
     const val K_FAN_ADV_SLOTS = "oupao_fan_adv_slots"
 
     @JvmStatic
-    fun fanAdvOn(): Boolean = getInt(K_FAN_ADV_ON, 0) == 1
+    fun fanAdvOn(): Boolean = getInt(K_FAN_ADV_ON, 0) == 1 && !gameBlackActive()
 
     @JvmStatic
     fun fanAdvNum(key: String, def: Int, min: Int, max: Int): Int =
@@ -1514,8 +1566,10 @@ object Cfg {
      * 为保持行为完全一致，此处**原样保留**上界 40，未在迁移中"顺手修正"。
      * 若确认是笔误，改成 400 即可，但那属于功能变更，请单独验证。
      */
+    /** Flyme菜单页「触发范围」的常规原值（不受高级设置覆盖） */
+    @JvmStatic fun flyRangeBase() = intOf(K_FLY_RANGE, 40, 40, 80)
     @JvmStatic fun flyRange() =
-        if (fanAdvOn()) fanAdvNum(K_FAN_ADV_RANGE, 40, 24, 120) else intOf(K_FLY_RANGE, 40, 40, 80)
+        if (fanAdvOn()) fanAdvNum(K_FAN_ADV_RANGE, 40, 24, 120) else flyRangeBase()
 
     /** 3263：边条形状已移除（用户要求），这里恒返回 0，仅保留调用点兼容 */
     @JvmStatic fun flyZoneMode() = 0
@@ -2265,6 +2319,7 @@ object Cfg {
         runCatching {
             cI.clear()
             cS.clear()
+            gbAt = 0L
             // masterOn 的 TTL 缓存也要清：否则本进程刚写完配置，
             // 最长还要等 1s 才看得到（虽然只影响本进程的即时回显）
             mOnAt = 0L
@@ -2818,7 +2873,7 @@ object Cfg {
         K_POWER_SOFT_REBOOT,
         K_SUG_KEEP, K_APP_KEEP, K_SUG_LINK, K_SUG_WORD,
         K_SUG_MUSIC, K_SUG_INSTALL, K_SUG_WEB, K_SUG_BROWSER,
-        K_FAN_ADV_ON, FanAdv.K_BASE_LAYOUT, K_FLY_STAY_OFF, K_NOHU_ALL,
+        K_FAN_ADV_ON, K_FAN_ADV_SEEDED, FanAdv.K_BASE_LAYOUT, K_FLY_STAY_OFF, K_NOHU_ALL,
         K_FLY_MASTER, K_FLY_UI, K_FLY_UI_BAR, K_FLY_BORDER_OFF, K_NO_SPLASH,
         K_HIDE_ICON, K_OPEN_MAX, K_DUAL_MODE, K_FLYME_WIN, K_HAND_BAR,
         // 状态栏音乐歌词（SystemUI 侧判定；值必须落盘/进广播）
@@ -2881,9 +2936,9 @@ object Cfg {
         K_FAN_ADV_CONTENT_IN, K_FAN_ADV_CONTENT_OUT,
         K_FAN_ADV_SHIFT_IN, K_FAN_ADV_SHIFT_OUT, K_FAN_ADV_FACTOR_IN, K_FAN_ADV_FACTOR_OUT,
         K_FAN_ADV_ISIZE_IN, K_FAN_ADV_ISIZE_OUT, K_FAN_ADV_ORIGIN_IN, K_FAN_ADV_ORIGIN_UP,
-        K_FAN_ADV_SEL_BOOST, K_FAN_ADV_DIM, K_FAN_ADV_SLOTS,
-        // 生效应用白名单（留空 = 全部应用）
-        K_BUBBLE_APPS, K_NOHU_APPS, K_SUG_INFO_APPS,
+        K_FAN_ADV_SEL_BOOST, K_FAN_ADV_DIM, K_FAN_ADV_BG_EFFECT, K_FAN_ADV_SLOTS,
+        // 生效应用名单（留空 = 全部应用）+ 「按应用设置」的名单模式 + 游戏模式应用黑名单
+        K_BUBBLE_APPS, K_NOHU_APPS, K_SUG_INFO_APPS, K_APP_LIST_MODE, K_GAME_BLACKLIST,
         // 气泡时长（秒）：气泡画在 system_server，必须落到系统侧
         K_BUB_INFO_SEC, K_BUB_SEC,
         // 小窗数量上限的数字：判定方在 system_server，必须落到系统侧文件
