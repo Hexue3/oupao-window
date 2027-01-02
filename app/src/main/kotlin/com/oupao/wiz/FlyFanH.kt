@@ -1199,51 +1199,57 @@ class FlyFanH private constructor() {
                 // 三环列表统一走 menuListsFor（真菜单、屏幕试看、高级设置画布三方同源）
                 com.oupao.wiz.FanAdv.invalidate()
                 val advOn = com.oupao.wiz.FanAdv.enabled()
-                val lists = menuListsFor(base, side)
-                val inList = lists.first
-                val mainListArr = lists.second.toTypedArray()
-                val outList = lists.third
-                val mainN0 = mainListArr.size
                 v.iconPx = fanIconPx(base, iconPct)
-                if (!advOn && mainN0 > 6) {
-                    v.iconPx *= (6.0f / mainN0)
-                }
-                try {
-                    val gapIn = rMax * (com.oupao.wiz.FanAdv.gapInPct().toFloat() / 100.0f)
-                    val gapOut = rMax * (com.oupao.wiz.FanAdv.gapOutPct().toFloat() / 100.0f)
-                    val inR = (rMax - gapIn).coerceAtLeast(rMin)
-                    val outR = rMax + gapOut
-                    val mainList = mainListArr.toList()
-                    val merged = java.util.ArrayList<String>(inList.size + mainList.size + outList.size)
-                    merged.addAll(inList)
-                    merged.addAll(mainList)
-                    merged.addAll(outList)
-                    v.pkgs = merged.toTypedArray()
-                    val sz = merged.size
-                    val rn = IntArray(sz)
-                    val ridx = IntArray(sz)
-                    val tr = FloatArray(sz)
-                    val itemRings = IntArray(sz)
-                    var k = 0
-                    for (j in inList.indices) {
-                        rn[k] = inList.size; ridx[k] = j; tr[k] = inR; itemRings[k] = 1; k++
+                if (advOn) {
+                    // 高级模式：真菜单、屏幕试看、高级设置画布统一走 FanAdv.buildMenuItems，保证槽位 key/序号/总数完全一致
+                    val items = com.oupao.wiz.FanAdv.buildMenuItems(base, side, com.oupao.wiz.FanAdv.loadSnapshot(), true)
+                    fillFlyFanFromAdvItems(v, items, rMin, rMax)
+                } else {
+                    val lists = menuListsFor(base, side)
+                    val inList = lists.first
+                    val mainListArr = lists.second.toTypedArray()
+                    val outList = lists.third
+                    val mainN0 = mainListArr.size
+                    if (mainN0 > 6) {
+                        v.iconPx *= (6.0f / mainN0)
                     }
-                    for (j in mainList.indices) {
-                        rn[k] = mainN0; ridx[k] = j; tr[k] = rMax; itemRings[k] = 0; k++
+                    try {
+                        val gapIn = rMax * (com.oupao.wiz.FanAdv.gapInPct().toFloat() / 100.0f)
+                        val gapOut = rMax * (com.oupao.wiz.FanAdv.gapOutPct().toFloat() / 100.0f)
+                        val inR = (rMax - gapIn).coerceAtLeast(rMin)
+                        val outR = rMax + gapOut
+                        val mainList = mainListArr.toList()
+                        val merged = java.util.ArrayList<String>(inList.size + mainList.size + outList.size)
+                        merged.addAll(inList)
+                        merged.addAll(mainList)
+                        merged.addAll(outList)
+                        v.pkgs = merged.toTypedArray()
+                        val sz = merged.size
+                        val rn = IntArray(sz)
+                        val ridx = IntArray(sz)
+                        val tr = FloatArray(sz)
+                        val itemRings = IntArray(sz)
+                        var k = 0
+                        for (j in inList.indices) {
+                            rn[k] = inList.size; ridx[k] = j; tr[k] = inR; itemRings[k] = 1; k++
+                        }
+                        for (j in mainList.indices) {
+                            rn[k] = mainN0; ridx[k] = j; tr[k] = rMax; itemRings[k] = 0; k++
+                        }
+                        for (j in outList.indices) {
+                            rn[k] = outList.size; ridx[k] = j; tr[k] = outR; itemRings[k] = 2; k++
+                        }
+                        v.ringN = rn
+                        v.ringIdx = ridx
+                        v.targetR = tr
+                        v.itemRings = itemRings
+                        v.innerR = inR
+                        v.outerR = outR
+                        v.innerPkgs = null
+                        v.outerPkgs = null
+                    } catch (_: Throwable) {
+                        v.pkgs = mainListArr
                     }
-                    for (j in outList.indices) {
-                        rn[k] = outList.size; ridx[k] = j; tr[k] = outR; itemRings[k] = 2; k++
-                    }
-                    v.ringN = rn
-                    v.ringIdx = ridx
-                    v.targetR = tr
-                    v.itemRings = itemRings
-                    v.innerR = inR
-                    v.outerR = outR
-                    v.innerPkgs = null
-                    v.outerPkgs = null
-                } catch (_: Throwable) {
-                    v.pkgs = mainListArr
                 }
 
                 com.oupao.wiz.SLog.i(
@@ -2286,14 +2292,18 @@ class FlyFanH private constructor() {
             if (side == 1 || side == 2) com.oupao.wiz.Pins.curSide = side
             try {
                 val advOn = com.oupao.wiz.FanAdv.enabled()
-                val advSnap = if (advOn) com.oupao.wiz.FanAdv.snapshot() else null
+                if (advOn) {
+                    val items = com.oupao.wiz.FanAdv.buildMenuItems(c, side, com.oupao.wiz.FanAdv.loadSnapshot(), true)
+                    return Triple(
+                        items.filter { it.ring == 1 }.map { it.entry },
+                        items.filter { it.ring == 0 }.map { it.entry },
+                        items.filter { it.ring == 2 }.map { it.entry },
+                    )
+                }
                 val spanDyn = com.oupao.wiz.FanAdv.angleDeg()
                 var mainCap = com.oupao.wiz.FanAdv.ringCap(0, spanDyn)
-                val payForFan = com.oupao.wiz.Cfg.getBoolRaw(com.oupao.wiz.Cfg.K_PAY_ON, true)
-                val mainList0 = if (advSnap != null) pinsAdv(c, payForFan) else pins(c).let { arr ->
-                    // 非高级模式：聚合支付仍看全局 Cfg.payOn()
-                    if (com.oupao.wiz.Cfg.getBoolRaw(com.oupao.wiz.Cfg.K_PAY_ON, true)) arr else pinsAdv(c, false)
-                }
+                // 非高级模式：pins(c) 内部已按全局 Cfg.payOn() 处理聚合支付
+                val mainList0 = pins(c)
                 if (spanDyn >= 70 && mainList0.contains("tool#aggregate_payment")) {
                     mainCap = Math.max(mainCap, 7)
                 }
@@ -2316,26 +2326,7 @@ class FlyFanH private constructor() {
             }
         }
 
-        /** 高级设置开启时的主环列表：聚合支付开关只影响扇形菜单本身（不改动 MorePanel/Pay 的全局 payOn） */
-        private fun pinsAdv(c: android.content.Context, payEnabled: Boolean): Array<String> {
-            return try {
-                val raw = java.util.ArrayList<String>()
-                raw.addAll(com.oupao.wiz.Pins.parse(com.oupao.wiz.Cfg.fanPins()))
-                if (!payEnabled) raw.remove("tool#aggregate_payment")
-                val hasAgg = raw.contains("tool#aggregate_payment")
-                val cap = if (hasAgg) 7 else 7
-                val l = raw.take(cap).toMutableList()
-                if (hasAgg && !l.contains("tool#aggregate_payment")) {
-                    l[l.size - 1] = "tool#aggregate_payment"
-                }
-                val out = Array(l.size + 1) { "" }
-                out[0] = "@more"
-                for (i in l.indices) out[i + 1] = l[i]
-                out
-            } catch (_: Throwable) {
-                arrayOf("@more")
-            }
-        }
+
 
         /**
          * 高级设置页「屏幕试看」实时同步预览：打开后一直停留在屏幕上（不拦触摸），
@@ -2386,42 +2377,58 @@ class FlyFanH private constructor() {
         private var previewTickRun: Runnable? = null
         @Volatile private var previewLastJson: String = ""
 
-        private fun applyPreviewContent(base: android.content.Context, v: FlyFan) {
-            val density = base.resources.displayMetrics.density
-            val scalePct = com.oupao.wiz.FanAdv.scalePct()
-            val rMinPx = R_MIN_DP * density * (scalePct / 100f)
-            val rMaxPx = fanRadiusPx(base, scalePct)
-            val iconPx = fanIconPx(base, com.oupao.wiz.FanAdv.iconPct())
-            val span = com.oupao.wiz.FanAdv.angleDeg()
-            com.oupao.wiz.FlyFan.arcSpanDeg = span.toFloat()
-            com.oupao.wiz.FlyFan.arcStartDeg = 45.0f - span * 0.5f + com.oupao.wiz.FanAdv.dirDeg()
-            v.side = previewSide
-            v.rMin = rMinPx
-            v.rMax = rMaxPx
-            v.iconPx = iconPx
-            val lists = menuListsFor(base, previewSide)
-            val inList = lists.first
-            val mainList = lists.second
-            val outList = lists.third
-            val merged = inList + mainList + outList
-            v.pkgs = merged.toTypedArray()
-            val sz = merged.size
-            v.ringN = IntArray(sz) { i -> if (i < inList.size) inList.size else if (i < inList.size + mainList.size) mainList.size else outList.size }
-            v.ringIdx = IntArray(sz) { i -> if (i < inList.size) i else if (i < inList.size + mainList.size) i - inList.size else i - inList.size - mainList.size }
-            val inR = (rMaxPx - rMaxPx * (com.oupao.wiz.FanAdv.gapInPct() / 100f)).coerceAtLeast(rMinPx)
-            val outR = rMaxPx + rMaxPx * (com.oupao.wiz.FanAdv.gapOutPct() / 100f)
-            v.targetR = FloatArray(sz) { i -> if (i < inList.size) inR else if (i < inList.size + mainList.size) rMaxPx else outR }
-            v.itemRings = IntArray(sz) { i -> if (i < inList.size) 1 else if (i < inList.size + mainList.size) 0 else 2 }
+        private fun fillFlyFanFromAdvItems(
+            v: FlyFan,
+            items: List<com.oupao.wiz.FanAdv.MenuItem>,
+            rMinPx: Float,
+            rMaxPx: Float,
+        ) {
+            val inCount = items.count { it.ring == 1 }
+            val mainCount = items.count { it.ring == 0 }
+            val outCount = items.count { it.ring == 2 }
+            // 严格按「内环 → 主环 → 外环」顺序排列，与 ringId 编号及画布展示顺序一致
+            val ordered = ArrayList<com.oupao.wiz.FanAdv.MenuItem>(items.size)
+            ordered.addAll(items.filter { it.ring == 1 })
+            ordered.addAll(items.filter { it.ring == 0 })
+            ordered.addAll(items.filter { it.ring == 2 })
+            v.pkgs = ordered.map { it.entry }.toTypedArray()
+            v.ringN = IntArray(items.size) { i -> ordered[i].n }
+            v.ringIdx = IntArray(items.size) { i -> ordered[i].idx }
+            v.targetR = FloatArray(items.size) { i -> ordered[i].fullR }
+            v.itemRings = IntArray(items.size) { i -> ordered[i].ring }
+            val inR = if (inCount > 0) ordered.first { it.ring == 1 }.fullR else rMaxPx
+            val outR = if (outCount > 0) ordered.first { it.ring == 2 }.fullR else rMaxPx
             v.innerR = inR
             v.outerR = outR
+            v.innerPkgs = null
+            v.outerPkgs = null
+            val sz = items.size
             v.iconScale = FloatArray(sz) { 1f }
             v.iconAlpha = FloatArray(sz) { 1f }
-            v.iconR = v.targetR!!.copyOf()
+            v.iconR = FloatArray(sz) { i -> v.targetR!![i] }
             v.p = 1f
             v.sel = -1
             v.dim = 1f
             v.gscale = 1f
             v.rMul = 1f
+        }
+
+        private fun applyPreviewContent(base: android.content.Context, v: FlyFan) {
+            val density = base.resources.displayMetrics.density
+            val snap = com.oupao.wiz.FanAdv.loadSnapshot()
+            val scalePct = snap.scalePct
+            val rMinPx = R_MIN_DP * density * (scalePct / 100f)
+            val rMaxPx = fanRadiusPx(base, scalePct)
+            val iconPx = fanIconPx(base, snap.iconPct)
+            val span = snap.angleDeg
+            com.oupao.wiz.FlyFan.arcSpanDeg = span.toFloat()
+            com.oupao.wiz.FlyFan.arcStartDeg = 45.0f - span * 0.5f + snap.dirDeg
+            v.side = previewSide
+            v.rMin = rMinPx
+            v.rMax = rMaxPx
+            v.iconPx = iconPx
+            val items = com.oupao.wiz.FanAdv.buildMenuItems(base, previewSide, snap, true)
+            fillFlyFanFromAdvItems(v, items, rMinPx, rMaxPx)
             v.invalidate()
         }
 

@@ -110,31 +110,38 @@ object FanAdv {
 
     fun snapshotNow(): Snapshot = loadSnapshot()
 
-    fun withField(s: Snapshot, key: String, v: Int): Snapshot = when (key) {
-        Cfg.K_FAN_ADV_SCALE -> s.copy(scalePct = v)
-        Cfg.K_FAN_ADV_ICON -> s.copy(iconPct = v)
-        Cfg.K_FAN_ADV_RANGE -> s.copy(rangeDp = v)
-        Cfg.K_FAN_ADV_ANGLE -> s.copy(angleDeg = v)
-        Cfg.K_FAN_ADV_DIR -> s.copy(dirDeg = v)
-        Cfg.K_FAN_ADV_GAP_IN -> s.copy(gapInPct = v)
-        Cfg.K_FAN_ADV_GAP_OUT -> s.copy(gapOutPct = v)
-        Cfg.K_FAN_ADV_SHIFT_IN -> s.copy(shiftInDeg = v.toFloat())
-        Cfg.K_FAN_ADV_SHIFT_OUT -> s.copy(shiftOutDeg = v.toFloat())
-        Cfg.K_FAN_ADV_FACTOR_IN -> s.copy(factorInPct = v)
-        Cfg.K_FAN_ADV_FACTOR_OUT -> s.copy(factorOutPct = v)
-        Cfg.K_FAN_ADV_ISIZE_IN -> s.copy(iconMulInPct = v)
-        Cfg.K_FAN_ADV_ISIZE_OUT -> s.copy(iconMulOutPct = v)
-        Cfg.K_FAN_ADV_ORIGIN_IN -> s.copy(originInDp = v)
-        Cfg.K_FAN_ADV_ORIGIN_UP -> s.copy(originUpDp = v)
-        Cfg.K_FAN_ADV_SEL_BOOST -> s.copy(selBoostPct = v)
-        Cfg.K_FAN_ADV_DIM -> s.copy(dimPct = v)
-        else -> s
+    fun withField(s: Snapshot, key: String, v: Int): Snapshot {
+        leaveBaseLayoutMode()
+        return when (key) {
+            Cfg.K_FAN_ADV_SCALE -> s.copy(scalePct = v)
+            Cfg.K_FAN_ADV_ICON -> s.copy(iconPct = v)
+            Cfg.K_FAN_ADV_RANGE -> s.copy(rangeDp = v)
+            Cfg.K_FAN_ADV_ANGLE -> s.copy(angleDeg = v)
+            Cfg.K_FAN_ADV_DIR -> s.copy(dirDeg = v)
+            Cfg.K_FAN_ADV_GAP_IN -> s.copy(gapInPct = v)
+            Cfg.K_FAN_ADV_GAP_OUT -> s.copy(gapOutPct = v)
+            Cfg.K_FAN_ADV_SHIFT_IN -> s.copy(shiftInDeg = v.toFloat())
+            Cfg.K_FAN_ADV_SHIFT_OUT -> s.copy(shiftOutDeg = v.toFloat())
+            Cfg.K_FAN_ADV_FACTOR_IN -> s.copy(factorInPct = v)
+            Cfg.K_FAN_ADV_FACTOR_OUT -> s.copy(factorOutPct = v)
+            Cfg.K_FAN_ADV_ISIZE_IN -> s.copy(iconMulInPct = v)
+            Cfg.K_FAN_ADV_ISIZE_OUT -> s.copy(iconMulOutPct = v)
+            Cfg.K_FAN_ADV_ORIGIN_IN -> s.copy(originInDp = v)
+            Cfg.K_FAN_ADV_ORIGIN_UP -> s.copy(originUpDp = v)
+            Cfg.K_FAN_ADV_SEL_BOOST -> s.copy(selBoostPct = v)
+            Cfg.K_FAN_ADV_DIM -> s.copy(dimPct = v)
+            else -> s
+        }
     }
 
-    fun withContent(s: Snapshot, ring: Int, content: String): Snapshot =
-        if (ring == 1) s.copy(contentIn = content) else s.copy(contentOut = content)
+    fun withContent(s: Snapshot, ring: Int, content: String): Snapshot {
+        leaveBaseLayoutMode()
+        return if (ring == 1) s.copy(contentIn = content) else s.copy(contentOut = content)
+    }
 
     fun loadSnapshot(basePoses: Map<String, SlotPose>? = null): Snapshot {
+        // 「恢复默认（以未开启高级为准）」状态：直接按当前 Flyme菜单页常规项实时生成，保证滑条与排布同非高级完全一致
+        if (isBaseLayoutMode()) return baseConfigSnapshot()
         val poses = if (basePoses != null) LinkedHashMap(basePoses) else LinkedHashMap()
         if (basePoses == null) {
             runCatching {
@@ -190,12 +197,29 @@ object FanAdv {
     fun ringContentIn(): String = if (enabled()) snapshot().contentIn else Cfg.flyRingContentIn()
     fun ringContentOut(): String = if (enabled()) snapshot().contentOut else Cfg.flyRingContentOut()
 
-    /** 高级模式下每环槽位数上限：主环最多 8，内/外最多 8（仍可受摆不下或用户隐藏限制） */
+    /** 高级模式下每环槽位数上限：主环最多 8，内最多 6，外最多 8（仍可受用户隐藏限制） */
     fun ringCap(ring: Int, spanDeg: Int): Int {
         if (!enabled()) return Cfg.fanRingCap(ring, spanDeg)
+        return ringCap(ring, spanDeg, snapshot(), true)
+    }
+
+    /** 当前是否处于「对齐未开启高级」的恢复默认排布模式（使用非高级的环容量与主环列表规则） */
+    fun isBaseLayoutMode(): Boolean = Cfg.getInt(K_BASE_LAYOUT, 0) == 1
+    const val K_BASE_LAYOUT = "oupao_fan_adv_base_layout"
+
+    fun leaveBaseLayoutModePublic() { leaveBaseLayoutMode() }
+
+    private fun leaveBaseLayoutMode() {
+        if (isBaseLayoutMode()) {
+            Cfg.save(K_BASE_LAYOUT, false)
+        }
+    }
+
+    fun ringCap(ring: Int, spanDeg: Int, s: Snapshot, forceAdv: Boolean = true): Int {
+        if (!forceAdv || isBaseLayoutMode()) return Cfg.fanRingCap(ring, spanDeg)
         val content = when (ring) {
-            1 -> ringContentIn()
-            2 -> ringContentOut()
+            1 -> s.contentIn
+            2 -> s.contentOut
             else -> "pins"
         }
         if (content == "off") return 0
@@ -203,6 +227,79 @@ object FanAdv {
             1 -> 6
             2 -> 8
             else -> if (spanDeg >= 40) 8 else 6
+        }
+    }
+
+    /**
+     * 单个菜单气泡的统一描述（真机菜单、屏幕试看、高级设置画布三方共用）。
+     * key: "0:idx"(主环) / "1:idx"(内环) / "2:idx"(外环)，idx 为该环内序号，n 为该环**实际气泡数量**。
+     */
+    data class MenuItem(val key: String, val entry: String, val ring: Int, val idx: Int, val n: Int, val fullR: Float)
+
+    /**
+     * 唯一菜单排布数据源：根据给定 [s] 快照构建所有真实存在的气泡列表。
+     * 三方（真菜单 FlyFanH.show、试看 applyPreviewContent、画布 NativeFanPad）必须全部用这里的结果，
+     * 保证每颗图标的 key / ring / idx / n / fullR 一模一样，绝不出现画布与真机位置不符。
+     */
+    fun buildMenuItems(c: android.content.Context, side: Int, s: Snapshot, forceAdv: Boolean = true): List<MenuItem> {
+        val prevSide = Pins.curSide
+        if (side == 1 || side == 2) Pins.curSide = side
+        try {
+            val density = c.resources.displayMetrics.density
+            val rMin = FlyFanH.R_MIN_DP * density * (s.scalePct / 100f)
+            val rMax = FlyFanH.fanRadiusPx(c, s.scalePct)
+            val spanDyn = s.angleDeg
+            var mainCap = ringCap(0, spanDyn, s, forceAdv)
+            val mainList0 = if (!forceAdv || isBaseLayoutMode()) {
+                // 非高级模式（或恢复默认对齐非高级模式）：与 FlyFanH.menuListsFor 非高级分支完全一致
+                FlyFanH.pins(c).toMutableList()
+            } else {
+                val payForFan = Cfg.getBoolRaw(Cfg.K_PAY_ON, true)
+                val raw = java.util.ArrayList<String>(Pins.parse(Cfg.fanPins()))
+                if (!payForFan) raw.remove("tool#aggregate_payment")
+                val hasAgg = raw.contains("tool#aggregate_payment")
+                val l = raw.take(7).toMutableList()
+                if (hasAgg && !l.contains("tool#aggregate_payment") && l.isNotEmpty()) {
+                    l[l.size - 1] = "tool#aggregate_payment"
+                }
+                val ml = ArrayList<String>()
+                ml.add("@more")
+                ml.addAll(l)
+                ml
+            }
+            if (spanDyn >= 70 && mainList0.contains("tool#aggregate_payment")) {
+                mainCap = maxOf(mainCap, 7)
+            }
+            val mainList = mainList0.take(mainCap)
+
+            val effInContent: String = if (!forceAdv || isBaseLayoutMode()) Cfg.flyRingContentIn() else s.contentIn
+            val effOutContent: String = if (!forceAdv || isBaseLayoutMode()) Cfg.flyRingContentOut() else s.contentOut
+            val inSrc = when (effInContent) {
+                "off" -> emptyList()
+                "recent" -> Pins.recents(c)
+                else -> Pins.parse(Cfg.ringPins(1, side))
+            }
+            val outSrc = when (effOutContent) {
+                "off" -> emptyList()
+                "recent" -> Pins.recents(c)
+                else -> Pins.parse(Cfg.ringPins(2, side))
+            }
+            val inList = inSrc.take(ringCap(1, spanDyn, s, forceAdv))
+            val outList = outSrc.take(ringCap(2, spanDyn, s, forceAdv))
+
+            val out = ArrayList<MenuItem>(inList.size + mainList.size + outList.size)
+            for (j in inList.indices) {
+                out.add(MenuItem("1:$j", inList[j], 1, j, inList.size, ringBaseRadius(1, rMin, rMax, s)))
+            }
+            for (j in mainList.indices) {
+                out.add(MenuItem("0:$j", mainList[j], 0, j, mainList.size, rMax))
+            }
+            for (j in outList.indices) {
+                out.add(MenuItem("2:$j", outList[j], 2, j, outList.size, ringBaseRadius(2, rMin, rMax, s)))
+            }
+            return out
+        } finally {
+            Pins.curSide = prevSide
         }
     }
 
@@ -298,6 +395,7 @@ object FanAdv {
     // ---------- 覆盖表读写 ----------
 
     fun saveSlotPose(poseKey: String, pose: SlotPose?) {
+        if (pose != null) leaveBaseLayoutMode()
         val raw = sStr(Cfg.K_FAN_ADV_SLOTS, "")
         val root = runCatching { if (raw.isBlank()) JSONObject() else JSONObject(raw) }.getOrElse { JSONObject() }
         if (pose == null) root.remove(poseKey)
@@ -311,59 +409,64 @@ object FanAdv {
         invalidate()
     }
 
-    // ---------- 布局模板 ----------
+    /**
+     * 以「未开启高级设置」时的实际生效参数生成高级快照：
+     * 所有参数直接读取 Flyme菜单页常规项（flyScale / iconSize / flyRange / flyAngleDeg / flyDirDeg /
+     * flyGapInPct / flyGapOutPct / flyRingContentIn / flyRingContentOut），关闭高级的内/外环倍率与偏转，
+     * 并清空全部单颗位置覆盖 —— 排布、半径、角度、图标大小与不开高级时完全一致。
+     */
+    fun baseConfigSnapshot(): Snapshot {
+        val prevPinsSide = Pins.curSide
+        return Snapshot(
+            scalePct = Cfg.flyScale(),
+            iconPct = Cfg.iconSize(),
+            rangeDp = Cfg.flyRange(),
+            angleDeg = Cfg.flyAngleDeg(),
+            dirDeg = Cfg.flyDirDeg(),
+            gapInPct = Cfg.flyGapInPct(),
+            gapOutPct = Cfg.flyGapOutPct(),
+            contentIn = Cfg.flyRingContentIn(),
+            contentOut = Cfg.flyRingContentOut(),
+            shiftInDeg = 0f,
+            shiftOutDeg = 0f,
+            factorInPct = 100,
+            factorOutPct = 100,
+            // 非高级绘制已用 iconScaleOf 按半径缩放图标（内环小外环大），高级在此基础上不再额外乘倍率
+            iconMulInPct = 100,
+            iconMulOutPct = 100,
+            originInDp = 0,
+            originUpDp = 0,
+            selBoostPct = 128,
+            dimPct = 25,
+            poses = emptyMap(),
+        )
+    }
 
-    /** 应用布局模板：写入高级参数并清空单气泡覆盖（模板本身就是一套完整起点） */
-    fun applyTemplate(name: String) {
+    /** 恢复为「未开启高级设置」时的状态（写入全部高级参数并清空单颗位置覆盖） */
+    fun resetToCurrentBaseConfig() {
+        val s = baseConfigSnapshot()
         fun setNum(k: String, v: Any) { Cfg.saveStr(k, v.toString()) }
-        when (name) {
-            "compact" -> {
-                // 拇指紧凑：半径缩小，气泡聚在拇指最容易够到的地方，张角收窄
-                setNum(Cfg.K_FAN_ADV_SCALE, 82); setNum(Cfg.K_FAN_ADV_ICON, 92)
-                setNum(Cfg.K_FAN_ADV_ANGLE, 52); setNum(Cfg.K_FAN_ADV_DIR, -4)
-                setNum(Cfg.K_FAN_ADV_GAP_IN, 26); setNum(Cfg.K_FAN_ADV_GAP_OUT, 24)
-                setNum(Cfg.K_FAN_ADV_ORIGIN_IN, 14); setNum(Cfg.K_FAN_ADV_ORIGIN_UP, 18)
-                setNum(Cfg.K_FAN_ADV_SHIFT_IN, 0); setNum(Cfg.K_FAN_ADV_SHIFT_OUT, 0)
-                setNum(Cfg.K_FAN_ADV_FACTOR_IN, 100); setNum(Cfg.K_FAN_ADV_FACTOR_OUT, 100)
-            }
-            "wide" -> {
-                // 大屏环抱：大半径宽弧，内缩让出屏幕边缘，适合大屏双手
-                setNum(Cfg.K_FAN_ADV_SCALE, 132); setNum(Cfg.K_FAN_ADV_ICON, 100)
-                setNum(Cfg.K_FAN_ADV_ANGLE, 92); setNum(Cfg.K_FAN_ADV_DIR, 0)
-                setNum(Cfg.K_FAN_ADV_GAP_IN, 26); setNum(Cfg.K_FAN_ADV_GAP_OUT, 22)
-                setNum(Cfg.K_FAN_ADV_ORIGIN_IN, 24); setNum(Cfg.K_FAN_ADV_ORIGIN_UP, 10)
-                setNum(Cfg.K_FAN_ADV_SHIFT_IN, 0); setNum(Cfg.K_FAN_ADV_SHIFT_OUT, 0)
-                setNum(Cfg.K_FAN_ADV_FACTOR_IN, 100); setNum(Cfg.K_FAN_ADV_FACTOR_OUT, 100)
-            }
-            "ladder" -> {
-                // 阶梯错层：内/外环各自偏转形成错落阶梯，常用 App 分散互不遮挡
-                setNum(Cfg.K_FAN_ADV_SCALE, 110); setNum(Cfg.K_FAN_ADV_ICON, 100)
-                setNum(Cfg.K_FAN_ADV_ANGLE, 80); setNum(Cfg.K_FAN_ADV_DIR, 0)
-                setNum(Cfg.K_FAN_ADV_GAP_IN, 30); setNum(Cfg.K_FAN_ADV_GAP_OUT, 28)
-                setNum(Cfg.K_FAN_ADV_ORIGIN_IN, 0); setNum(Cfg.K_FAN_ADV_ORIGIN_UP, 0)
-                setNum(Cfg.K_FAN_ADV_SHIFT_IN, 10); setNum(Cfg.K_FAN_ADV_SHIFT_OUT, -8)
-                setNum(Cfg.K_FAN_ADV_FACTOR_IN, 75); setNum(Cfg.K_FAN_ADV_FACTOR_OUT, 125)
-            }
-            "trumpet" -> {
-                // 喇叭外扩：越往外越张开，外环广撒网、内环集中，适合高频放内环
-                setNum(Cfg.K_FAN_ADV_SCALE, 108); setNum(Cfg.K_FAN_ADV_ICON, 96)
-                setNum(Cfg.K_FAN_ADV_ANGLE, 68); setNum(Cfg.K_FAN_ADV_DIR, 0)
-                setNum(Cfg.K_FAN_ADV_GAP_IN, 28); setNum(Cfg.K_FAN_ADV_GAP_OUT, 30)
-                setNum(Cfg.K_FAN_ADV_ORIGIN_IN, 0); setNum(Cfg.K_FAN_ADV_ORIGIN_UP, 0)
-                setNum(Cfg.K_FAN_ADV_SHIFT_IN, -4); setNum(Cfg.K_FAN_ADV_SHIFT_OUT, 4)
-                setNum(Cfg.K_FAN_ADV_FACTOR_IN, 65); setNum(Cfg.K_FAN_ADV_FACTOR_OUT, 135)
-            }
-            else -> {
-                // classic：经典默认（仍走高级面板管理）
-                setNum(Cfg.K_FAN_ADV_SCALE, 100); setNum(Cfg.K_FAN_ADV_ICON, 100)
-                setNum(Cfg.K_FAN_ADV_ANGLE, 74); setNum(Cfg.K_FAN_ADV_DIR, 0)
-                setNum(Cfg.K_FAN_ADV_GAP_IN, 24); setNum(Cfg.K_FAN_ADV_GAP_OUT, 24)
-                setNum(Cfg.K_FAN_ADV_ORIGIN_IN, 0); setNum(Cfg.K_FAN_ADV_ORIGIN_UP, 0)
-                setNum(Cfg.K_FAN_ADV_SHIFT_IN, 0); setNum(Cfg.K_FAN_ADV_SHIFT_OUT, 0)
-                setNum(Cfg.K_FAN_ADV_FACTOR_IN, 100); setNum(Cfg.K_FAN_ADV_FACTOR_OUT, 100)
-                setNum(Cfg.K_FAN_ADV_ISIZE_IN, 115); setNum(Cfg.K_FAN_ADV_ISIZE_OUT, 118)
-            }
-        }
-        clearSlotPoses()
+        setNum(Cfg.K_FAN_ADV_SCALE, s.scalePct)
+        setNum(Cfg.K_FAN_ADV_ICON, s.iconPct)
+        setNum(Cfg.K_FAN_ADV_RANGE, s.rangeDp)
+        setNum(Cfg.K_FAN_ADV_ANGLE, s.angleDeg)
+        setNum(Cfg.K_FAN_ADV_DIR, s.dirDeg)
+        setNum(Cfg.K_FAN_ADV_GAP_IN, s.gapInPct)
+        setNum(Cfg.K_FAN_ADV_GAP_OUT, s.gapOutPct)
+        setNum(Cfg.K_FAN_ADV_CONTENT_IN, s.contentIn)
+        setNum(Cfg.K_FAN_ADV_CONTENT_OUT, s.contentOut)
+        setNum(Cfg.K_FAN_ADV_SHIFT_IN, 0)
+        setNum(Cfg.K_FAN_ADV_SHIFT_OUT, 0)
+        setNum(Cfg.K_FAN_ADV_FACTOR_IN, 100)
+        setNum(Cfg.K_FAN_ADV_FACTOR_OUT, 100)
+        setNum(Cfg.K_FAN_ADV_ISIZE_IN, 100)
+        setNum(Cfg.K_FAN_ADV_ISIZE_OUT, 100)
+        setNum(Cfg.K_FAN_ADV_ORIGIN_IN, 0)
+        setNum(Cfg.K_FAN_ADV_ORIGIN_UP, 0)
+        setNum(Cfg.K_FAN_ADV_SEL_BOOST, 128)
+        setNum(Cfg.K_FAN_ADV_DIM, 25)
+        Cfg.saveStr(Cfg.K_FAN_ADV_SLOTS, "{}")
+        Cfg.save(K_BASE_LAYOUT, true)
+        invalidate()
     }
 }

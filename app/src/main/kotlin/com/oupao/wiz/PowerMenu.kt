@@ -77,10 +77,10 @@ object PowerMenu {
             if (attempt < 3) container.postDelayed({ addButtonNow(container, attempt + 1) }, 120L)
             return
         }
-        if (Rt.get(shutdown, "mManuallyLockEnable") == true) {
-            SLog.i("PowerMenu: 手动锁定已显示，跳过软重启按钮")
-            return
-        }
+        val manuallyLockOn = Rt.get(shutdown, "mManuallyLockEnable") == true
+        // 不再因为「手动锁定已显示」而隐藏软重启按钮（LuckyTool 等模块开启手动锁定后，用户必须也能用软重启！）
+        // 手动锁定画在顶部固定 mDefaultManuallyLockTop，与下方 powerCy~emergencyCy 区间不冲突；
+        // 下面加完后再与 mManuallyLockBarRectF 做真实矩形碰撞检测，重叠时自动横向让位。
 
         // 同一个对话框重建时先清掉旧按钮
         for (i in container.childCount - 1 downTo 0) {
@@ -117,7 +117,12 @@ object PowerMenu {
         bg.setStroke((1.2f * d).toInt(), 0x66FFFFFF)
         tv.background = bg
         tv.tag = TAG
-        tv.setOnClickListener { SoftReboot.request(container.context) }
+        tv.setOnClickListener {
+            runCatching {
+                android.widget.Toast.makeText(container.context, "正在执行软重启…", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            SoftReboot.request(container.context)
+        }
         val lp = if (container is FrameLayout)
             FrameLayout.LayoutParams(size, size)
         else
@@ -136,17 +141,45 @@ object PowerMenu {
             val emergencyCy = if (hasEmergency) emergency!!.centerY() else shutdown.height * 0.887f
             // 左右以屏幕宽度为准（OplusShutdownView 自身在窗口里可能带 61px 偏移，
             // 用它的宽高算会整体偏右；实测用户截图就是这个问题）。
-            val targetX = pl[0] + container.resources.displayMetrics.widthPixels / 2f
-            val targetY = if (hasBar && hasEmergency) {
+            var targetX = pl[0] + container.resources.displayMetrics.widthPixels / 2f
+            var targetY = if (hasBar && hasEmergency) {
                 sl[1] + (powerCy + emergencyCy) / 2f
             } else {
                 pl[1] + container.height * 0.694f
             }
+
+            // 碰撞自检：若目标位置与系统「手动锁定」矩形重叠，优先下移，再不行往左/右两侧错开
+            val mlRect = Rt.get(shutdown, "mManuallyLockBarRectF") as? RectF
+            val half = size / 2f + 12f * d
+            fun overlaps(x: Float, y: Float): Boolean {
+                if (manuallyLockOn && mlRect != null && mlRect.width() > 0f) {
+                    val l = sl[0] + mlRect.left - half
+                    val r = sl[0] + mlRect.right + half
+                    val t = sl[1] + mlRect.top - half - 24f * d
+                    val b = sl[1] + mlRect.bottom + half + 28f * d
+                    if (x in l..r && y in t..b) return true
+                }
+                return false
+            }
+            if (overlaps(targetX, targetY)) {
+                val shiftY = (mlRect?.height() ?: size.toFloat()) + 60f * d
+                val candidates = listOf(
+                    targetX to (targetY + shiftY),
+                    (targetX - size * 1.5f) to targetY,
+                    (targetX + size * 1.5f) to targetY,
+                    targetX to (targetY - shiftY),
+                )
+                val chosen = candidates.firstOrNull { !overlaps(it.first, it.second) }
+                if (chosen != null) { targetX = chosen.first; targetY = chosen.second }
+            }
+
             tv.x = targetX - pl[0] - size / 2f
             tv.y = targetY - pl[1] - size / 2f
+            tv.bringToFront()
+            container.requestLayout()
             SLog.i(
-                "PowerMenu: 软重启按钮已加 target=" + targetX + "," + targetY +
-                    " bar=" + bar + " emergency=" + emergency
+                "PowerMenu: 软重启按钮已加 target=" + targetX.toInt() + "," + targetY.toInt() +
+                    " manualLock=" + manuallyLockOn + " bar=" + bar + " emergency=" + emergency
             )
         }
     }

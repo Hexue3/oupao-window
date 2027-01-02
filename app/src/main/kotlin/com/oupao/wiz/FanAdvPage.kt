@@ -77,14 +77,24 @@ internal fun FanAdvPage(onBack: () -> Unit) {
     }
 
     fun commitStr(key: String, value: String) {
+        // 面板滑条/选择项一旦手动修改，就退出「对齐未开启高级」恢复默认模式（K_FAN_ADV_SLOTS 与偏转由用户接管）
+        if (key.startsWith("oupao_fan_adv_") && key != FanAdv.K_BASE_LAYOUT && FanAdv.isBaseLayoutMode()) {
+            FanAdv.leaveBaseLayoutModePublic()
+        }
         Cfg.saveStr(key, value)
         reload()
     }
 
     val snap = liveSnap ?: remember(rev) { FanAdv.loadSnapshot() }
     // 只在影响环数量/内容来源的参数变化时重算三环列表（避免拖动尺寸/间距时每帧读 prefs 掉帧）
-    val items = remember(rev, side, snap.contentIn, snap.contentOut, snap.angleDeg) { FlyFanH.menuListsFor(ctx, side) }
-    val (inList, mainList, outList) = items
+    val advItems = remember(snap, side, rev, liveSnap) { FanAdv.buildMenuItems(ctx, side, snap, true) }
+    val (inList, mainList, outList) = remember(advItems) {
+        Triple(
+            advItems.filter { it.ring == 1 }.map { it.entry },
+            advItems.filter { it.ring == 0 }.map { it.entry },
+            advItems.filter { it.ring == 2 }.map { it.entry },
+        )
+    }
 
     val topInset = with(LocalDensity.current) { WindowInsets.statusBars.getTop(LocalDensity.current).toDp() }
 
@@ -146,7 +156,7 @@ internal fun FanAdvPage(onBack: () -> Unit) {
                         (ctx as? android.app.Activity)?.sendBroadcast(intent)
                     }
                     PanelChip("复位", false, Modifier.weight(0.9f)) {
-                        FanAdv.clearSlotPoses(); selectedKey = null; reload()
+                        FanAdv.resetToCurrentBaseConfig(); selectedKey = null; reload()
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -154,8 +164,7 @@ internal fun FanAdvPage(onBack: () -> Unit) {
                 // ② 拖拽画布（自适应高度：给底部选项区留足 250~320dp）
                 FanDragCanvas(
                     modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 170.dp, max = 300.dp),
-                    ctx = ctx, side = side, snap = snap,
-                    inList = inList, mainList = mainList, outList = outList,
+                    ctx = ctx, side = side, snap = snap, advItems = advItems,
                     selectedKey = selectedKey, rev = rev,
                     onSelect = { selectedKey = it },
                     onMovePose = { key, pose ->
@@ -174,8 +183,8 @@ internal fun FanAdvPage(onBack: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
 
-                // ③ 面板内置选项区：6 个分类标签切换（点「选中」自动跳到当前选中气泡精调）
-                val tabs = listOf("精调", "尺寸", "扇形", "内环", "外环", "模板")
+                // ③ 面板内置选项区：5 个分类标签切换
+                val tabs = listOf("精调", "尺寸", "扇形", "内环", "外环")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     tabs.forEachIndexed { i, name ->
                         val on = if (i == 0) (tab == 0 || selectedKey != null && tab == -1) else tab == i
@@ -210,7 +219,13 @@ internal fun FanAdvPage(onBack: () -> Unit) {
                                     }
                                 })
                             } else {
-                                HintLine("在上方画布点一下任意气泡（或虚线空槽），即可在这里精调它的角度、半径和大小；也可直接按住拖动。")
+                                HintLine("在上方画布点一下任意气泡，即可在这里精调它的角度、半径和大小；也可直接按住拖动。「复位」或下方按钮可恢复为未开启高级时的排布。")
+                                Spacer(Modifier.height(8.dp))
+                                PanelChip("恢复默认（以未开启高级为准）", false, Modifier.fillMaxWidth()) {
+                                    FanAdv.resetToCurrentBaseConfig()
+                                    selectedKey = null
+                                    reload()
+                                }
                             }
                         }
                         1 -> {
@@ -247,34 +262,6 @@ internal fun FanAdvPage(onBack: () -> Unit) {
                             PanelSlider("角度偏转", Cfg.K_FAN_ADV_SHIFT_OUT, snap.shiftOutDeg.toInt(), -30, 30, "°", rev, p4, c4)
                             PanelSlider("张角系数", Cfg.K_FAN_ADV_FACTOR_OUT, snap.factorOutPct, 40, 160, "%", rev, p4, c4)
                             PanelSlider("图标倍率", Cfg.K_FAN_ADV_ISIZE_OUT, snap.iconMulOutPct, 40, 200, "%", rev, p4, c4)
-                        }
-                        5 -> {
-                            val tpls = listOf("classic" to "经典", "compact" to "紧凑", "wide" to "宽屏", "ladder" to "阶梯", "trumpet" to "喇叭")
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                tpls.forEach { (id, name) ->
-                                    PanelChip(name, false, Modifier.weight(1f)) {
-                                        FanAdv.applyTemplate(id); reload()
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            HintLine("点上方模板会应用该套比例并清空手拖的单颗位置。松手收起、聚合支付、斜滑呼出位置仍在 Flyme菜单页调整。")
-                            Spacer(Modifier.height(8.dp))
-                            PanelChip("恢复高级设置全部默认参数", false, Modifier.fillMaxWidth()) {
-                                FanAdv.clearSlotPoses()
-                                listOf(
-                                    Cfg.K_FAN_ADV_SCALE to "100", Cfg.K_FAN_ADV_ICON to "100", Cfg.K_FAN_ADV_RANGE to "40",
-                                    Cfg.K_FAN_ADV_ANGLE to "74", Cfg.K_FAN_ADV_DIR to "0",
-                                    Cfg.K_FAN_ADV_GAP_IN to "24", Cfg.K_FAN_ADV_GAP_OUT to "24",
-                                    Cfg.K_FAN_ADV_SHIFT_IN to "0", Cfg.K_FAN_ADV_SHIFT_OUT to "0",
-                                    Cfg.K_FAN_ADV_FACTOR_IN to "100", Cfg.K_FAN_ADV_FACTOR_OUT to "100",
-                                    Cfg.K_FAN_ADV_ISIZE_IN to "115", Cfg.K_FAN_ADV_ISIZE_OUT to "118",
-                                    Cfg.K_FAN_ADV_ORIGIN_IN to "0", Cfg.K_FAN_ADV_ORIGIN_UP to "0",
-                                    Cfg.K_FAN_ADV_SEL_BOOST to "128", Cfg.K_FAN_ADV_DIM to "25",
-                                    Cfg.K_FAN_ADV_CONTENT_IN to "pins", Cfg.K_FAN_ADV_CONTENT_OUT to "pins",
-                                ).forEach { (k, v) -> Cfg.saveStr(k, v) }
-                                reload()
-                            }
                         }
                     }
                 }
@@ -477,9 +464,7 @@ private fun FanDragCanvas(
     ctx: android.content.Context,
     side: Int,
     snap: FanAdv.Snapshot,
-    inList: List<String>,
-    mainList: List<String>,
-    outList: List<String>,
+    advItems: List<FanAdv.MenuItem>,
     selectedKey: String?,
     rev: Int,
     onSelect: (String) -> Unit,
@@ -494,9 +479,7 @@ private fun FanDragCanvas(
         curPad.accentColor = accent
         curPad.snapData = snap
         curPad.sideData = side
-        curPad.inData = inList
-        curPad.mainData = mainList
-        curPad.outData = outList
+        curPad.itemsData = advItems
         curPad.selData = selectedKey
         curPad.onPoseCommit = onMovePose
         curPad.onPosePreview = onPreviewLive
@@ -525,9 +508,7 @@ private fun FanDragCanvas(
                 pad.accentColor = accent
                 pad.snapData = snap
                 pad.sideData = side
-                pad.inData = inList
-                pad.mainData = mainList
-                pad.outData = outList
+                pad.itemsData = advItems
                 pad.selData = selectedKey
                 pad.onPoseCommit = onMovePose
                 pad.onPosePreview = onPreviewLive
@@ -541,9 +522,7 @@ private fun FanDragCanvas(
             v.accentColor = accent
             v.snapData = snap
             v.sideData = side
-            v.inData = inList
-            v.mainData = mainList
-            v.outData = outList
+            v.itemsData = advItems
             v.selData = selectedKey
             v.onPosePreview = onPreviewLive
             v.invalidate()
@@ -556,15 +535,13 @@ private class NativeFanPad(c: android.content.Context) : android.view.View(c) {
     var accentColor: Int = 0xFF1D8CF8.toInt()
     var snapData: FanAdv.Snapshot = FanAdv.loadSnapshot()
     var sideData: Int = 2
-    var inData: List<String> = emptyList()
-    var mainData: List<String> = emptyList()
-    var outData: List<String> = emptyList()
+    var itemsData: List<FanAdv.MenuItem> = emptyList()
     var selData: String? = null
     var onPoseCommit: (String, FanAdv.SlotPose) -> Unit = { _, _ -> }
     var onPosePreview: (String, FanAdv.SlotPose) -> Unit = { _, _ -> }
     var onSelectCommit: (String) -> Unit = {}
 
-    private data class Node(val key: String, val ring: Int, val entry: String?, val cx: Float, val cy: Float, val rad: Float)
+    private data class Node(val key: String, val ring: Int, val entry: String, val cx: Float, val cy: Float, val rad: Float)
 
     private val bgP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1A1C22.toInt() }
     private val gridP = android.graphics.Paint().apply { color = 0x12FFFFFF; strokeWidth = 1.5f }
@@ -613,48 +590,41 @@ private class NativeFanPad(c: android.content.Context) : android.view.View(c) {
         return minOf(fitX, fitY)
     }
 
+    /** 统一「屏幕圆角 → 画布圆角」偏移映射（与 computePos 绝对屏幕坐标精确换算） */
+    private fun screenCornerOriginX(w: Float): Float = if (sideData == 1) dp(14f) else w - dp(14f)
+    private fun screenCornerOriginY(h: Float): Float = h - dp(14f)
+
+    private fun mapScreenToPad(sx: Float, sy: Float, w: Float, h: Float): FloatArray {
+        val kk = curKk
+        val scrW = resources.displayMetrics.widthPixels.toFloat()
+        val scrH = resources.displayMetrics.heightPixels.toFloat()
+        val cx = screenCornerOriginX(w) + (sx - (if (sideData == 1) 0f else scrW)) * kk
+        val cy = screenCornerOriginY(h) + (sy - scrH) * kk
+        return floatArrayOf(cx, cy)
+    }
+
     private fun computeNodes(w: Float, h: Float): List<Node> {
         val snap = snapData
         val side = sideData
-        val den = resources.displayMetrics.density
-        val kk = displayScale(w, h)
-        curKk = kk
-        val rMaxFullPx = (176f * snap.scalePct / 100f) * den
+        curKk = displayScale(w, h)
+        val kk = curKk
+        val rMaxFullPx = FlyFanH.fanRadiusPx(context, snap.scalePct)
         val out = ArrayList<Node>()
-        val all = ArrayList<Triple<String, Triple<Int, Int, Int>, String?>>()
-        val capIn = FanAdv.ringCap(1, snap.angleDeg)
-        val capMain = FanAdv.ringCap(0, snap.angleDeg)
-        val capOut = FanAdv.ringCap(2, snap.angleDeg)
-        for (j in 0 until capIn) all.add(Triple("1:$j", Triple(1, j, capIn), inData.getOrNull(j)))
-        for (j in 0 until capMain) all.add(Triple("0:$j", Triple(0, j, capMain), mainData.getOrNull(j)))
-        for (j in 0 until capOut) all.add(Triple("2:$j", Triple(2, j, capOut), outData.getOrNull(j)))
-        val cornerScreenX = if (side == 1) 0f else resources.displayMetrics.widthPixels.toFloat()
-        val cornerScreenY = resources.displayMetrics.heightPixels.toFloat()
-        val cxPad = dp(14f)
-        val cornerCanvasX = if (side == 1) cxPad else w - cxPad
-        val cornerCanvasY = h - cxPad
-        val marginX = (safeMarginPx() + dp(14f)).coerceAtMost(w * 0.45f)
-        val marginY = (safeMarginPx() + dp(14f)).coerceAtMost(h * 0.45f)
-        val cMinX = marginX
-        val cMaxX = (w - marginX).coerceAtLeast(cMinX)
-        val cMinY = marginY
-        val cMaxY = (h - marginY).coerceAtLeast(cMinY)
-        for ((key, info, entry) in all) {
-            val (rk, idx, n) = info
-            val tFull = when (rk) {
-                1 -> rMaxFullPx * (1f - snap.gapInPct / 100f)
-                2 -> rMaxFullPx * (1f + snap.gapOutPct / 100f)
-                else -> rMaxFullPx
-            }.coerceAtLeast(1f)
-            FanAdv.computePos(c = context, side = side, poseKey = key, ring = rk, idx = idx, n = n,
-                rInstant = tFull, targetFullR = tFull, rMaxFull = rMaxFullPx, s = snap, out = tmpPt)
-            val dx = (tmpPt[0] - cornerScreenX) * kk
-            val dy = (tmpPt[1] - cornerScreenY) * kk
+        // 只遍历真机上真实存在的气泡（buildMenuItems 同源），不再画虚线空槽，每颗图标的 key/idx/n/fullR 与真机一致
+        val sortedItems = ArrayList(itemsData).apply {
+            sortWith(compareBy({ it.ring }, { it.idx }))
+        }
+        val orderMap = mapOf(1 to 0, 0 to 1, 2 to 2)
+        val ordered = sortedItems.sortedWith(compareBy({ orderMap[it.ring] ?: 1 }, { it.idx }))
+        for (it in ordered) {
+            FanAdv.computePos(
+                c = context, side = side, poseKey = it.key, ring = it.ring, idx = it.idx, n = it.n,
+                rInstant = it.fullR, targetFullR = it.fullR, rMaxFull = rMaxFullPx, s = snap, out = tmpPt
+            )
+            val pt = mapScreenToPad(tmpPt[0], tmpPt[1], w, h)
             val baseIconPx = FlyFanH.fanIconPx(context, snap.iconPct)
-            val rad = (baseIconPx * 0.5f * FanAdv.sizeMultiplier(rk, key, snap) * kk).coerceIn(dp(14f), dp(26f))
-            val nx = (cornerCanvasX + dx).coerceIn(cMinX, cMaxX)
-            val ny = (cornerCanvasY + dy).coerceIn(cMinY, cMaxY)
-            out.add(Node(key, rk, entry, nx, ny, rad))
+            val rad = (baseIconPx * 0.5f * FanAdv.sizeMultiplier(it.ring, it.key, snap) * kk).coerceIn(dp(14f), dp(26f))
+            out.add(Node(it.key, it.ring, it.entry, pt[0], pt[1], rad))
         }
         return out
     }
@@ -675,15 +645,35 @@ private class NativeFanPad(c: android.content.Context) : android.view.View(c) {
             if (d <= tr && d < best) { best = d; hit = nd }
         }
         val p = hit ?: return false
-        val kk = curKk.coerceAtLeast(0.01f)
-        val cxC = if (sideData == 1) dp(14f) else w - dp(14f)
-        val cyC = h - dp(14f)
+        // 记录该槽位「配置中真实保存的理论圆心」（未夹紧前坐标）作为增量锚点：
+        // 不依赖反推画布像素坐标（避免屏幕夹紧后画布位置偏移反推出误差），拖动位移严格 1:1 对应手指位移。
+        val snap = snapData
+        val den = resources.displayMetrics.density
+        val rMaxFullPx = FlyFanH.fanRadiusPx(context, snap.scalePct)
+        val pose = snap.poses[p.key]
+        val rk = p.ring
+        val it = itemsData.firstOrNull { it.key == p.key }
+        val idx = it?.idx ?: 0
+        val n = it?.n ?: 1
+        val ringDefaultR = it?.fullR ?: rMaxFullPx
+        val curAng: Float
+        val curR: Float
+        if (pose != null) {
+            curAng = pose.angDeg
+            curR = rMaxFullPx * (pose.rPct / 100f)
+        } else {
+            curAng = FanAdv.ringAngle(rk, idx, n, snap)
+            curR = ringDefaultR
+        }
+        val radA = Math.toRadians(curAng.toDouble())
+        val dx = (kotlin.math.cos(radA) * curR).toFloat()
+        val dy = (kotlin.math.sin(radA) * curR).toFloat()
         val scrW = resources.displayMetrics.widthPixels.toFloat()
         val scrH = resources.displayMetrics.heightPixels.toFloat()
-        // 记住该气泡当前对应的「未夹紧前理论屏幕圆心」（即从画布位置反算出的屏幕坐标）作为增量锚点：
-        // 松手未拖动时绝不重算位置（哪怕手指点在气泡边缘，圆心也不会吸到手指点上）
-        anchorScreenX = (p.cx - cxC) / kk + (if (sideData == 1) 0f else scrW)
-        anchorScreenY = (p.cy - cyC) / kk + scrH
+        val cx = if (sideData == 1) (12f + snap.originInDp) * den else scrW - (12f + snap.originInDp) * den
+        val cy = scrH - (12f + snap.originUpDp) * den
+        anchorScreenX = if (sideData == 1) cx + dx else cx - dx
+        anchorScreenY = cy - dy
         downX = event.x
         downY = event.y
         dragKey = p.key
@@ -789,18 +779,15 @@ private class NativeFanPad(c: android.content.Context) : android.view.View(c) {
         while (gx in 0f..w) { cv.drawLine(gx, 0f, gx, h, gridP); gx += step }
         var gy = oyCanvas
         while (gy in 0f..h) { cv.drawLine(0f, gy, w, gy, gridP); gy -= step }
-        val rMaxFullPx = 176f * snap.scalePct / 100f * den
+        val rMaxFullPx = FlyFanH.fanRadiusPx(context, snap.scalePct)
+        val rMinPx = FlyFanH.R_MIN_DP * den * (snap.scalePct / 100f)
         for (rr in intArrayOf(1, 0, 2)) {
-            if (rr == 1 && snap.contentIn == "off") continue
-            if (rr == 2 && snap.contentOut == "off") continue
-            val ringR = (when (rr) {
-                1 -> rMaxFullPx * (1f - snap.gapInPct / 100f)
-                2 -> rMaxFullPx * (1f + snap.gapOutPct / 100f)
-                else -> rMaxFullPx
-            } * kk).coerceAtLeast(0f)
+            if (rr == 1 && (snap.contentIn == "off" || !itemsData.any { it.ring == 1 })) continue
+            if (rr == 2 && (snap.contentOut == "off" || !itemsData.any { it.ring == 2 })) continue
+            val ringR = (FanAdv.ringBaseRadius(rr, rMinPx, rMaxFullPx, snap) * kk).coerceAtLeast(0f)
             if (ringR <= 4f) continue
             val span = snap.angleDeg * (if (rr == 1) snap.factorInPct / 100f else if (rr == 2) snap.factorOutPct / 100f else 1f)
-            val start = 45f - snap.angleDeg / 2f + snap.dirDeg + (if (rr == 1) snap.shiftInDeg else if (rr == 2) snap.shiftOutDeg else 0f)
+            val start = 45f - span / 2f + snap.dirDeg + (if (rr == 1) snap.shiftInDeg else if (rr == 2) snap.shiftOutDeg else 0f)
             val cStart = if (side == 1) 180f + start else -start
             val sweep = if (side == 1) span else -span
             arcP.color = accentColor
@@ -808,13 +795,10 @@ private class NativeFanPad(c: android.content.Context) : android.view.View(c) {
             cv.drawArc(oxCanvas - ringR, oyCanvas - ringR, oxCanvas + ringR, oyCanvas + ringR, cStart, sweep, false, arcP)
         }
         val selKey = selData ?: dragKey
-        val nodes = computeNodes(w, h).sortedWith(compareBy({ if (it.entry != null) 1 else 0 }, { if (it.key == selKey) 1 else 0 }))
+        val nodes = computeNodes(w, h).sortedWith(compareBy({ if (it.key == selKey) 1 else 0 }))
         for (nd in nodes) {
             val isSel = nd.key == selKey
-            if (nd.entry == null) {
-                dashP.color = if (isSel) accentColor else 0x55FFFFFF
-                cv.drawCircle(nd.cx, nd.cy, nd.rad, dashP)
-            } else {
+            run {
                 haloP.color = if (isSel) 0x40FFFFFF else 0x24FFFFFF
                 cv.drawCircle(nd.cx, nd.cy, nd.rad * 1.1f, haloP)
                 val bmpKey = "${nd.entry}@${nd.rad.toInt()}@$side"

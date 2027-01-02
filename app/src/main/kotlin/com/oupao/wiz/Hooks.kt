@@ -2221,6 +2221,8 @@ class Hooks private constructor() {
                 val v1_2 = v0[0]
                 if (v1_2 is String) {
                     val v1_3 = v1_2 as String
+                    // 记录最近发过通知的包（含无桌面图标的系统服务，供「按应用设置/黑名单」查找关闭用）
+                    runCatching { NotifPkgs.note(v1_3) }
                     SLog.i("NotifHook: enter pkg=" + v1_3 + " len=" + v0.size +
                         " bubbleOn=" + Cfg.bubbleAppOn(v1_3))
                     val v1_4 = "com.tencent.mm" == v1_3 || "com.tencent.mobileqq" == v1_3

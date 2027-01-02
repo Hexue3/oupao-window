@@ -993,7 +993,7 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                 listOf(
                     RowSpec(
                         title = "高级设置",
-                        summary = "更多自定义布局、每颗气泡自由拖动摆放、一键布局模板（开启后接管上方菜单参数）",
+                        summary = "更多自定义布局、每颗气泡自由拖动摆放（开启后接管上方菜单参数）",
                         kind = RowKind.NAV,
                         to = 19,
                     )
@@ -1097,12 +1097,29 @@ internal fun loadLauncherApps(ctx: Context): List<AppEntry> = runCatching {
         .sortedBy { it.label }
 }.getOrDefault(emptyList())
 
-/** 4.0-4795：「按应用设置」名单页——桌面应用 + 系统应用（AppList.withSystem）。 */
-internal fun loadWhitelistApps(ctx: Context): List<AppEntry> = runCatching {
-    AppList.withSystem(ctx)
-        .distinctBy { it.pkg }
-        .map { AppEntry(it.label, it.pkg) }
-        .sortedBy { it.label }
+/** 4.0-4795：「按应用设置」名单页——桌面应用 + 系统应用 + 最近发过通知的服务包（含通话服务）。 */
+internal fun loadWhitelistApps(ctx: Context, includeAllSystem: Boolean = false): List<AppEntry> = runCatching {
+    val base = ArrayList<AppEntry>()
+    val seen = HashSet<String>()
+    for (e in AppList.withSystem(ctx)) {
+        if (seen.add(e.pkg)) base.add(AppEntry(e.label, e.pkg))
+    }
+    // 并入最近发过通知的未知包 + 通话服务候选（解决「全局气泡开了但找不到通话服务」）
+    NotifPkgs.appendMissingToEntries(ctx, base) { p -> NotifPkgs.friendlyLabel(ctx, p) }
+    if (includeAllSystem) {
+        // 打开「显示全部系统包」时：全量系统应用（含纯后台服务）也列出来供搜索
+        val pm = ctx.packageManager
+        val flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM or
+            android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+        for (ai in (pm.getInstalledApplications(0) ?: emptyList())) {
+            val pkg = ai.packageName ?: continue
+            if ((ai.flags and flags) == 0) continue
+            if (!seen.add(pkg)) continue
+            if (!AppVis.avail(pkg)) continue
+            base.add(AppEntry(NotifPkgs.friendlyLabel(ctx, pkg), pkg))
+        }
+    }
+    base.sortedBy { it.label }
 }.getOrDefault(emptyList())
 
 /**
@@ -1404,7 +1421,8 @@ internal fun AppWhitelistPage(onBack: () -> Unit) {
         }
     }
     var query by remember { mutableStateOf("") }
-    val apps = remember { loadWhitelistApps(ctx) }
+    var showAllSystem by remember { mutableStateOf(false) }
+    val apps = remember(showAllSystem) { loadWhitelistApps(ctx, showAllSystem) }
     fun letterOf(label: String): String = runCatching {
         val l = PinUI.firstLetter(label).uppercase()
         if (l.length == 1 && l[0] in 'A'..'Z') l else "#"
@@ -1485,8 +1503,8 @@ internal fun AppWhitelistPage(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val indexView = remember { mutableStateOf<android.view.View?>(null) }
     LaunchedEffect(query) { listState.scrollToItem(0) }
-    // 引索跳转的偏移：前面固定有「三个整体开关」「恢复默认」，有置顶应用时再多一组
-    val resetOffset = 2 + if (pinned.isEmpty()) 0 else 1
+    // 引索跳转的偏移：前面固定有「三个整体开关」「恢复默认」「显示全部系统包」，有置顶应用时再多一组
+    val resetOffset = 3 + if (pinned.isEmpty()) 0 else 1
 
     fun jumpToLetter(letter: String) {
         val idx = sections.indexOfFirst { it.first == letter }
@@ -1565,6 +1583,17 @@ internal fun AppWhitelistPage(onBack: () -> Unit) {
                             ) {
                                 CouiText("恢复默认", kind = CouiTextKind.ItemTitle, color = colors.title)
                             }
+                        }
+                    }
+                    item(key = "show_sys_pkgs") {
+                        CouiCard {
+                            GatedSwitchRow(
+                                title = "显示全部系统包",
+                                summary = "包含通话服务(com.android.server.telecom)等无桌面图标的后台服务；最近弹过通知的服务已自动列出",
+                                checked = showAllSystem,
+                                supported = true,
+                                onToggle = { on -> showAllSystem = on },
+                            )
                         }
                     }
                     if (pinned.isNotEmpty()) {
