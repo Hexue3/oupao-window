@@ -30,9 +30,9 @@ git commit -m "[电脑] 说明改了什么"   # 或 "[手机] ..."
 1. **公开库代码**：把当前工作树作为快照提交到 `origin/main` 之上再推送
    （`git checkout -B pubtmp origin/main` → `git read-tree --reset -u <工作分支>` →
    `git commit` → `git push origin pubtmp:main`）；
-2. **公开 Release**：tag `v4.0-<versionCode>` + 资产 `oupao-4.0-<versionCode>.apk`；
+2. **公开 Release**：tag `v5.0-<versionCode>` + 资产 `oupao-5.0-<versionCode>.apk`；
 3. **LSPosed 仓库 Release**：`Xposed-Modules-Repo/io.github.hexue3.oupao`，
-   tag `<versionCode>-<versionName>` + 同名 APK。
+   tag `<versionCode>-<versionName>`（如 `4840-5.0-4840`）+ 同名 APK。
 
 铁律：
 
@@ -46,13 +46,13 @@ git commit -m "[电脑] 说明改了什么"   # 或 "[手机] ..."
 ## 3. 版本号与出包
 
 - **每次改代码（手机、电脑都一样）都要把 `versionCode` 加 1**，并保持
-  `versionName = "4.0-" + versionCode` 一致。纯文档改动（`*.md`）不加。
+  `versionName = "5.0-" + versionCode` 一致（自 5.0-4840 起大版本为 5.0；Update.kt 解析 `tag.substringAfterLast('-')` 取 versionCode，必须保持带 `-数字` 后缀）。纯文档改动（`*.md`）不加。
 - 版本号是两端共用的同一行：**先 `git pull`，基于最新值 +1**，不要写死数字。
 - 手机端一般没有 Android SDK：**改代码 + 加 1，不编译**。
 - 电脑端出包：`gradlew.bat assembleRelease --offline`。
   **出包时不再额外加 1**，直接用当前的 `versionCode`
   （手机端或电脑端在改代码时已经加过了）。
-- 产物命名 `dist\oupao-4.0-<versionCode>.apk`，出包后用 aapt2 校验 versionCode/versionName。
+- 产物命名 `dist\oupao-5.0-<versionCode>.apk`（APK 文件名取 `oupao-<versionName>.apk`，与 `Update.kt` 下载路径约定一致），出包后用 aapt2 校验 versionCode/versionName。
 
 ## 4. 代码约定
 
