@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -123,6 +124,9 @@ internal class ChoiceSpec(
 
 /** 双模式开关的版本号：让同页其它行（默认最大 / 窗外点击关闭）立即刷新锁定态。 */
 private val dualModeRev = mutableStateOf(0)
+
+/** 扇形高级设置开关的版本号：开启/关闭后 Flyme菜单页常规项的锁定态与吸顶预览立即刷新 */
+internal val fanAdvRev = mutableStateOf(0)
 
 internal data class RowSpec(
     val title: String,
@@ -235,8 +239,8 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                         key = "oupao_status_lyrics_weight",
                         title = "歌词字重",
                         kind = RowKind.SLIDER,
-                        min = 100, max = 900, sliderDefault = 500,
-                        summary = "调整整行歌词的粗细，实际效果取决于系统字体",
+                        min = 100, max = 900, step = 50, sliderDefault = 500,
+                        summary = "调整整行歌词的粗细（100 最细 ~ 900 最粗），松手立即生效",
                     ),
                 )
             ),
@@ -985,6 +989,16 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
                     )
                 )
             ),
+            CardSpec(
+                listOf(
+                    RowSpec(
+                        title = "高级设置",
+                        summary = "更多自定义布局、每颗气泡自由拖动摆放、一键布局模板（开启后接管上方菜单参数）",
+                        kind = RowKind.NAV,
+                        to = 19,
+                    )
+                )
+            ),
         ),
         fanPreview = true,
         footer = "更多应用面板：内外环面板靠菜单滑动停留在三个点 0.7 秒呼出",
@@ -1068,8 +1082,8 @@ internal val MIGRATED_PAGES: Map<Int, PageSpec> = mapOf(
     ),
 )
 
-/** 需要专门 Composable 的页面（应用名单 / 选择音乐 App）。 */
-internal val CUSTOM_PAGES: Set<Int> = setOf(3, 6)
+/** 需要专门 Composable 的页面（应用名单 / 选择音乐 App / 气泡颜色 / 轻量打开黑名单 / 扇形高级设置）。 */
+internal val CUSTOM_PAGES: Set<Int> = setOf(3, 6, 17, 18, 19)
 
 // ---------------------------------------------------------------- 选择音乐 App（page 3）
 
@@ -1667,7 +1681,7 @@ internal fun AppWhitelistPage(onBack: () -> Unit) {
 
 /** 名单页顶栏：COUI 展开式顶栏搜索（API 34+），低版本退回普通搜索框。 */
 @Composable
-private fun WhitelistTopBar(
+internal fun WhitelistTopBar(
     title: String,
     onBack: () -> Unit,
     query: String,
@@ -1840,6 +1854,51 @@ private val LIGHT_CARDS = listOf(
     LightCard("游戏内跳转", Cfg.K_LIGHT_GAME, R.drawable.lightweight_open_game_inner),
 )
 
+/** 轻量打开页顶部的「应用黑名单」入口卡片（左右边距与下方双列卡片完全一致） */
+@Composable
+private fun LightBlacklistEntry() {
+    val colors = rememberPageColors()
+    val owner = LocalLifecycleOwner.current
+    var rev by remember { mutableIntStateOf(0) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) rev++
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    val count = remember(rev) { Cfg.lightBlackList().size }
+    CouiCard(
+        title = "应用限制",
+        footer = "黑名单中的应用：它发来的通知、从它跳出的应用/分享，以及跳到它的操作都不会被轻量打开接管。",
+    ) {
+        Item(
+            icon = { CouiIcon(CouiIcons.Outlined.SliderCustom, colors.accent, 26.dp) },
+            iconSize = 30.dp,
+            summary = {
+                CouiText(
+                    "选中的应用不生效轻量打开（按默认全屏方式打开）",
+                    kind = CouiTextKind.ItemSummary,
+                    color = colors.summary,
+                )
+            },
+            trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CouiText(
+                        if (count == 0) "未添加" else "已拉黑 $count 个",
+                        kind = CouiTextKind.ItemValue,
+                        color = if (count == 0) colors.summary else colors.accent,
+                    )
+                    CouiIcon(CouiIcons.Filled.Next, colors.summary, 18.dp)
+                }
+            },
+            onClick = { MainActivity.navTo(18) },
+        ) {
+            CouiText("应用黑名单", kind = CouiTextKind.ItemTitle, color = colors.title)
+        }
+    }
+}
+
 @Composable
 private fun LightOpenCards(masterKey: String?, masterOn: Boolean, setMaster: (Boolean) -> Unit) {
     Column(
@@ -1933,6 +1992,15 @@ private fun LightCardItem(
 internal fun SettingsPageScreen(spec: PageSpec, onBack: (() -> Unit)?) {
     val colors = rememberPageColors()
     val scroll = PageScroll.of(spec.title)
+    val owner = LocalLifecycleOwner.current
+    // 子页（如扇形高级设置）里改了开关后返回本页：ON_RESUME 自增 rev 让锁定行和预览立即重读配置
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) fanAdvRev.value++
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     // 页面总开关状态提到这一层：子开关打开时可以把它一起打开（见 SwitchRow）。
     var pageMasterOn by remember(spec.masterKey) {
         mutableStateOf(spec.masterKey?.let { Cfg.masterChecked(it) } ?: true)
@@ -1944,6 +2012,10 @@ internal fun SettingsPageScreen(spec: PageSpec, onBack: (() -> Unit)?) {
         intro = spec.subtitle,
         sticky = if (spec.fanPreview) ({ FanPreviewCard() }) else null,
     ) {
+        if (spec.lightCards) {
+            // 轻量打开页最顶部：应用黑名单入口（无开关，右侧显示当前拉黑数量）
+            LightBlacklistEntry()
+        }
         if (spec.masterKey != null && !spec.masterHidden) {
             val mCap = remember(spec.masterKey) { Caps.capOf(spec.masterKey) }
             val mOk = remember(spec.masterKey, mCap) { if (mCap == null) true else Caps.supported(mCap) == true }
@@ -1967,15 +2039,27 @@ internal fun SettingsPageScreen(spec: PageSpec, onBack: (() -> Unit)?) {
         } else spec.cards.forEach { card ->
             CouiCard {
                 card.rows.forEachIndexed { index, row ->
+                    // 扇形高级设置开启时：Flyme菜单页的常规菜单参数全部锁定（松手收起/聚合支付/高级入口除外）
+                    val advLocked = if (spec.title == "Flyme菜单") {
+                        fanAdvRev.value
+                        // 松手收起、聚合支付、斜滑呼出位置、高级设置入口都不接管，保持可用
+                        val notOwned = setOf("oupao_fly_stay_off", "oupao_pay_on")
+                        Cfg.fanAdvOn() && row.key !in notOwned && row.title != "斜滑呼出位置" && row.to != 19
+                    } else false
+                    val effRow = if (advLocked) row.copy(
+                        lockedHint = { "已由高级扇形设置接管，点此或到「高级设置」调整" },
+                        // 顺手让锁定行的 summary 显示锁定提示（对 Choice/Slider/Switch 统一）
+                        summary = "已由高级扇形设置接管（原设置已保留）",
+                    ) else row
                     when (row.kind) {
                         RowKind.SWITCH, RowKind.NAV_SWITCH -> SwitchRow(
-                            row, spec.masterKey, pageMasterOn,
+                            effRow, spec.masterKey, pageMasterOn,
                             { pageMasterOn = it }
                         )
-                        RowKind.NAV -> NavRow(row) { openTarget(row) }
-                        RowKind.SLIDER -> SliderRow(row)
-                        RowKind.CHOICE -> ChoiceRow(row)
-                        RowKind.ACTION -> ActionRow(row) { openTarget(row) }
+                        RowKind.NAV -> NavRow(effRow) { openTarget(row) }
+                        RowKind.SLIDER -> SliderRow(effRow)
+                        RowKind.CHOICE -> ChoiceRow(effRow)
+                        RowKind.ACTION -> ActionRow(effRow) { openTarget(row) }
                     }
                     if (index < card.rows.lastIndex) {
                         Divider(startIndent = CouiPageDefaults.rowPadding, endIndent = 0.dp, color = colors.divider)
@@ -2145,7 +2229,8 @@ internal fun SwitchRow(
     // 4121：必须在组合期读出 .intValue（订阅该状态）再作 remember 键——
     // 直接把 State 对象当键是按对象同一性比较的，intValue++ 不会触发重置。
     val gestRev = revBubGestures.intValue
-    var checked by remember(key, key2, locked, gestRev) {
+    val advRev = fanAdvRev.value
+    var checked by remember(key, key2, locked, gestRev, advRev) {
         mutableStateOf(
             Cfg.getInt(key, spec.def) == 1 &&
                 (key2 == null || Cfg.getInt(key2, spec.def) == 1)
@@ -2306,9 +2391,10 @@ private fun CustomSwitchRow(
 @Composable
 private fun NavRow(spec: RowSpec, onClick: () -> Unit) {
     val colors = rememberPageColors()
+    val lockHint = spec.lockedHint?.invoke()
     Item(
-        onClick = onClick,
-        summary = spec.summary?.takeIf { it.isNotBlank() }?.let { text ->
+        onClick = { if (lockHint == null) onClick() },
+        summary = (lockHint ?: spec.summary)?.takeIf { it.isNotBlank() }?.let { text ->
             { ExpandableSummary(text, colors.summary) }
         },
         trailing = { CouiIcon(CouiIcons.Filled.Next, colors.summary, 18.dp) },
@@ -2320,8 +2406,9 @@ private fun NavRow(spec: RowSpec, onClick: () -> Unit) {
 @Composable
 private fun ActionRow(spec: RowSpec, onClick: () -> Unit) {
     val colors = rememberPageColors()
+    val lockHint = spec.lockedHint?.invoke()
     Item(
-        onClick = onClick,
+        onClick = { if (lockHint == null) onClick() },
         summary = spec.summary?.takeIf { it.isNotBlank() }?.let { text ->
             { ExpandableSummary(text, colors.summary) }
         },
@@ -2336,46 +2423,54 @@ private fun ActionRow(spec: RowSpec, onClick: () -> Unit) {
 private fun SliderRow(spec: RowSpec) {
     val colors = rememberPageColors()
     val key = spec.key ?: return
+    val lockHint = spec.lockedHint?.invoke()
+    val locked = lockHint != null
     // ⚠️ Cfg.getInt 只读一个字节（'0'→0，其它→1），它是布尔读取器。
     // 数值必须走 getNumber（= intOf(rawStr)），否则 100 会显示成 1。
     val persistOn = spec.persistKey?.let { Cfg.getInt(it, 0) == 1 } ?: false
     val initial = if (persistOn) spec.max else
         Cfg.getNumber(key, spec.sliderDefault).coerceIn(spec.min, spec.max)
-    var value by remember(key) { mutableStateOf(initial.toFloat()) }
+    var value by remember(key, locked, fanAdvRev.value) { mutableStateOf(initial.toFloat()) }
+    var showNumInput by remember { mutableStateOf(false) }
     val isEnd = spec.endLabel != null && value.toInt() >= spec.max
-    Column(Modifier.fillMaxWidth().padding(horizontal = CouiPageDefaults.rowPadding, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = CouiPageDefaults.rowPadding, vertical = 12.dp).then(if (locked) Modifier.alpha(0.55f) else Modifier)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 CouiText(spec.title, kind = CouiTextKind.ItemTitle, color = colors.title)
-                if (!spec.summary.isNullOrBlank()) {
+                val sumText = lockHint ?: spec.summary
+                if (!sumText.isNullOrBlank()) {
                     Spacer(Modifier.height(2.dp))
-                    ExpandableSummary(spec.summary, colors.summary)
+                    ExpandableSummary(sumText, if (locked) colors.accent else colors.summary)
                 }
             }
             Spacer(Modifier.width(12.dp))
             Box(
                 Modifier.clip(CircleShape).background(colors.accent.copy(alpha = 0.12f))
+                    .then(if (!locked) Modifier.clickable { showNumInput = true } else Modifier)
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 CouiText(
                     if (isEnd) spec.endLabel!! else "${value.toInt()}${spec.unit}",
                     kind = CouiTextKind.ItemValue,
-                    color = colors.accent,
+                    color = if (locked) colors.disabled else colors.accent,
                     textAlign = TextAlign.End,
                 )
             }
         }
         Spacer(Modifier.height(6.dp))
-        Box(Modifier.fillMaxWidth()) {
-            CouiSlider(
+        Box(Modifier.fillMaxWidth().then(if (locked) Modifier.alpha(0.4f) else Modifier)) {
+            SliderWithDefaultDot(
                 value = value,
-                valueRange = spec.min.toFloat()..spec.max.toFloat(),
-                steps = ((spec.max - spec.min) / spec.step - 1).coerceAtLeast(0),
+                min = spec.min, max = spec.max, sliderDefault = spec.sliderDefault,
+                steps = if (spec.step <= 1) 0 else ((spec.max - spec.min) / spec.step - 1).coerceAtLeast(0),
                 onValueChange = {
-                    value = it
-                    spec.onLive?.invoke(it.toInt())
+                    if (!locked) {
+                        value = it
+                        spec.onLive?.invoke(it.toInt())
+                    }
                 },
                 onValueChangeFinished = {
+                    if (locked) return@SliderWithDefaultDot
                     val v = value.toInt()
                     val persistKey = spec.persistKey
                     if (persistKey != null) {
@@ -2389,26 +2484,36 @@ private fun SliderRow(spec: RowSpec) {
                     spec.onRelease?.invoke()
                 },
             )
-            // 默认值标记：蓝色小点叠在轨道里（拖到默认值时会覆盖在滑块下方）
-            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
-                val d = spec.sliderDefault
-                if (spec.max > spec.min && d in spec.min..spec.max) {
-                    val f = (d - spec.min).toFloat() / (spec.max - spec.min).toFloat()
-                    val inset = 10.dp.toPx()
-                    val x = inset + (size.width - inset * 2f) * f
-                    drawCircle(
-                        color = colors.accent.copy(alpha = 0.85f),
-                        radius = 2.4.dp.toPx(),
-                        center = androidx.compose.ui.geometry.Offset(x, size.height / 2f)
-                    )
-                }
-            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             CouiText("${spec.min}${spec.unit}", kind = CouiTextKind.GroupFooter, color = colors.summary)
             CouiText(spec.endLabel ?: "${spec.max}${spec.unit}", kind = CouiTextKind.GroupFooter, color = colors.summary)
         }
     }
+    NumberInputDialog(
+        visible = showNumInput,
+        title = spec.title,
+        current = value.toInt(),
+        min = spec.min,
+        max = spec.max,
+        unit = spec.unit.trim(),
+        onConfirm = { v ->
+            val aligned = if (spec.step > 1) ((v - spec.min) / spec.step) * spec.step + spec.min else v
+            val iv = aligned.coerceIn(spec.min, spec.max)
+            value = iv.toFloat()
+            spec.onLive?.invoke(iv)
+            val persistKey = spec.persistKey
+            if (persistKey != null) {
+                val persist = iv >= spec.max
+                Cfg.save(persistKey, persist)
+                saveSlider(key, if (persist) (spec.max - 1) else iv)
+            } else {
+                saveSlider(key, iv)
+            }
+            spec.onRelease?.invoke()
+        },
+        onDismiss = { showNumInput = false },
+    )
 }
 
 /** 「扇形布局」实时预览的共享状态（滑条拖动时即时更新，不落盘） */
@@ -2430,7 +2535,14 @@ private object FanPrev {
 private fun FanPreviewCard() {
     val colors = rememberPageColors()
     val accent = colors.accent
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    fanAdvRev.value
+    val advOn = remember(fanAdvRev.value) { Cfg.fanAdvOn() }
+    val advSnap = remember(fanAdvRev.value, advOn) { if (advOn) FanAdv.loadSnapshot() else null }
+    if (advOn && advSnap != null) {
+        // 高级模式开启：Flyme菜单页的常规滑条不再控制菜单，吸顶预览改为展示高级布局缩略图
+        androidx.compose.runtime.LaunchedEffect(Unit) { FanAdv.invalidate() }
+    }
+    androidx.compose.runtime.LaunchedEffect(advOn) {
         runCatching {
             FanPrev.range = Cfg.flyRange()
             FanPrev.icon = Cfg.iconSize()
@@ -2442,7 +2554,62 @@ private fun FanPreviewCard() {
         }
     }
     CouiCard {
-        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(170.dp)) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(if (advOn) 140.dp else 170.dp)) {
+            if (advOn && advSnap != null) {
+                // 按比例画高级布局缩略图（与高级设置页同一套 FanAdv.computePos 口径）
+                val w = size.width
+                val h = size.height
+                val cx = w - 12.dp.toPx()
+                val cy = h - 12.dp.toPx()
+                // 1 dp 在缩略图里占的像素（手机高 2640px≈754dp，缩略图高 h 像素 → 比例 = h / 754）
+                val dpScale = h / 754f
+                val rMaxPx = (176f * advSnap.scalePct / 100f) * dpScale
+                drawArc(
+                    color = accent.copy(alpha = 0.06f),
+                    startAngle = 180f, sweepAngle = 90f, useCenter = true,
+                    topLeft = androidx.compose.ui.geometry.Offset(cx - rMaxPx * 1.35f, cy - rMaxPx * 1.35f),
+                    size = androidx.compose.ui.geometry.Size(rMaxPx * 2.7f, rMaxPx * 2.7f),
+                )
+                val ringsInfo = listOf(
+                    Triple(1, advSnap.contentIn, advSnap.gapInPct),
+                    Triple(0, "pins", 0),
+                    Triple(2, advSnap.contentOut, advSnap.gapOutPct),
+                )
+                for ((rk, content, gapPct) in ringsInfo) {
+                    if (content == "off") continue
+                    val cap = FanAdv.ringCap(rk, advSnap.angleDeg)
+                    val rRing = when (rk) {
+                        1 -> (rMaxPx - rMaxPx * gapPct / 100f).coerceAtLeast(8.dp.toPx())
+                        2 -> rMaxPx + rMaxPx * gapPct / 100f
+                        else -> rMaxPx
+                    }
+                    drawArc(
+                        color = accent.copy(alpha = if (rk == 0) 0.18f else 0.10f),
+                        startAngle = 180f + (45f - advSnap.angleDeg / 2f * (if (rk == 1) advSnap.factorInPct / 100f else if (rk == 2) advSnap.factorOutPct / 100f else 1f)),
+                        sweepAngle = (advSnap.angleDeg * (if (rk == 1) advSnap.factorInPct / 100f else if (rk == 2) advSnap.factorOutPct / 100f else 1f)).coerceAtMost(120f),
+                        useCenter = false,
+                        topLeft = androidx.compose.ui.geometry.Offset(cx - rRing, cy - rRing),
+                        size = androidx.compose.ui.geometry.Size(rRing * 2f, rRing * 2f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
+                    )
+                    val baseIconR = (5.5f.dp.toPx() * advSnap.iconPct / 100f)
+                    for (j in 0 until cap) {
+                        val pk = "$rk:$j"
+                        val pose = advSnap.poses[pk]
+                        val deg = pose?.angDeg ?: FanAdv.ringAngle(rk, j, cap, advSnap)
+                        val rr = if (pose != null) rMaxPx * pose.rPct / 100f else rRing
+                        val rad = baseIconR * (if (pose != null) pose.sizeMul / 100f else if (rk == 1) advSnap.iconMulInPct / 100f else if (rk == 2) advSnap.iconMulOutPct / 100f else 1f)
+                        val a = Math.toRadians(deg.toDouble())
+                        val ox = -advSnap.originInDp * dpScale
+                        val oy = -advSnap.originUpDp * dpScale
+                        val px = cx + ox - (Math.cos(a) * rr).toFloat()
+                        val py = cy + oy - (Math.sin(a) * rr).toFloat()
+                        drawCircle(accent.copy(alpha = 0.2f), radius = rad, center = androidx.compose.ui.geometry.Offset(px, py))
+                        drawCircle(accent.copy(alpha = 0.55f), radius = rad, center = androidx.compose.ui.geometry.Offset(px, py), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f.dp.toPx()))
+                    }
+                }
+                return@Canvas
+            }
             val w = size.width
             val h = size.height
             val padPx = 10.dp.toPx()
@@ -2505,19 +2672,23 @@ private fun FanPreviewCard() {
 private fun ChoiceRow(spec: RowSpec) {
     val colors = rememberPageColors()
     val choice = spec.choice ?: return
+    val lockHint = spec.lockedHint?.invoke()
+    val locked = lockHint != null
     // 跟随 revBubGestures 刷新（双击关闭会联动改写本行选项）
-    var code by remember(choice, revBubGestures.intValue) { mutableStateOf(choice.current()) }
+    var code by remember(choice, revBubGestures.intValue, locked, fanAdvRev.value) { mutableStateOf(choice.current()) }
 
     if (choice.inline) {
         CouiSegmentedRow(
             title = spec.title,
-            summary = spec.summary,
+            summary = lockHint ?: spec.summary,
             labels = choice.labels,
             selectedIndex = choice.codes.indexOf(code).coerceAtLeast(0),
             onSelected = { index ->
-                val next = choice.codes[index]
-                code = next
-                choice.write(next)
+                if (!locked) {
+                    val next = choice.codes[index]
+                    code = next
+                    choice.write(next)
+                }
             },
         )
         return
@@ -2525,8 +2696,8 @@ private fun ChoiceRow(spec: RowSpec) {
 
     var open by remember { mutableStateOf(false) }
     Item(
-        onClick = { open = true },
-        summary = spec.summary?.takeIf { it.isNotBlank() }?.let { text ->
+        onClick = { if (!locked) open = true },
+        summary = (lockHint ?: spec.summary)?.takeIf { it.isNotBlank() }?.let { text ->
             { ExpandableSummary(text, colors.summary) }
         },
     ) {
@@ -2539,7 +2710,7 @@ private fun ChoiceRow(spec: RowSpec) {
                 color = colors.title,
             )
             Spacer(Modifier.width(8.dp))
-            ValueWithPopup(choice.display(code), colors.accent)
+            ValueWithPopup(choice.display(code), if (locked) colors.disabled else colors.accent)
         }
     }
     ChoiceDialog(

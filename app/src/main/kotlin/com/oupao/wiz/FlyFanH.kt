@@ -802,7 +802,8 @@ class FlyFanH private constructor() {
                         aAppear!![i] = raw
                     }
                     val on = (i == sel)
-                    val tScale = if (sel < 0) 1.0f else (if (on) 1.28f else 0.96f)
+                    val boost = if (com.oupao.wiz.FanAdv.enabled()) (com.oupao.wiz.FanAdv.loadSnapshot().selBoostPct / 100f) else 1.28f
+                    val tScale = if (sel < 0) 1.0f else (if (on) boost else 0.96f)
                     aScale!![i] += (tScale - aScale!![i]) * kSel
                     if (Math.abs(tScale - aScale!![i]) > 0.003f) {
                         busy = true
@@ -1147,7 +1148,7 @@ class FlyFanH private constructor() {
                 //   滑块只影响 FlyPrev 的预览，真菜单一点没变（用户报的就是这个）。
                 var scalePct = 100
                 try {
-                    scalePct = com.oupao.wiz.Cfg.flyScale()
+                    scalePct = com.oupao.wiz.FanAdv.scalePct()
                 } catch (_: Throwable) {
                 }
                 if (scalePct < 10) {
@@ -1158,8 +1159,8 @@ class FlyFanH private constructor() {
                 rMax = fanRadiusPx(base, scalePct)  // 满展开半径（与设置页预览同一公式）
                 // 张角 / 展开朝向（默认 74°、居中 → 8°~82°，与旧版一致）
                 try {
-                    val span = com.oupao.wiz.Cfg.flyAngleDeg().toFloat()
-                    val dir = com.oupao.wiz.Cfg.flyDirDeg().toFloat()
+                    val span = com.oupao.wiz.FanAdv.angleDeg().toFloat()
+                    val dir = com.oupao.wiz.FanAdv.dirDeg().toFloat()
                     com.oupao.wiz.FlyFan.arcSpanDeg = span
                     com.oupao.wiz.FlyFan.arcStartDeg = 45.0f - span * 0.5f + dir
                 } catch (_: Throwable) {
@@ -1187,7 +1188,7 @@ class FlyFanH private constructor() {
                 //         滑块在这个格子上等比缩放，硬上限 1.02×间距（只挡"糊成一坨"）。
                 var iconPct = 100
                 try {
-                    iconPct = com.oupao.wiz.Cfg.iconSize()
+                    iconPct = com.oupao.wiz.FanAdv.iconPct()
                 } catch (_: Throwable) {
                 }
                 if (iconPct < 10) {
@@ -1195,37 +1196,24 @@ class FlyFanH private constructor() {
                 }
                 // 2778：上限（0.95×短边）已经在 fanRadiusPx() 里做了，这里不再重复封顶。
                 // 2779：图标尺寸走 fanIconPx()，和设置页预览同一个公式。
-                // 三环：内环/外环 + 主环，合并进同一套动画；张角越小，每环可显示的图标越少
-                val spanDyn = com.oupao.wiz.Cfg.flyAngleDeg()
-                var mainCap = com.oupao.wiz.Cfg.fanRingCap(0, spanDyn)
-                var mainList = pins(base)
-                // 聚合支付算额外一颗：张角够大时按旧行为允许主环 7 个，别把它裁掉
-                if (spanDyn >= 70 && mainList.contains("tool#aggregate_payment")) {
-                    mainCap = 7
-                }
-                if (mainList.size > mainCap) {
-                    mainList = mainList.take(mainCap).toTypedArray()
-                }
-                val mainN0 = mainList.size
+                // 三环列表统一走 menuListsFor（真菜单、屏幕试看、高级设置画布三方同源）
+                com.oupao.wiz.FanAdv.invalidate()
+                val advOn = com.oupao.wiz.FanAdv.enabled()
+                val lists = menuListsFor(base, side)
+                val inList = lists.first
+                val mainListArr = lists.second.toTypedArray()
+                val outList = lists.third
+                val mainN0 = mainListArr.size
                 v.iconPx = fanIconPx(base, iconPct)
-                // 主环最多 7（含聚合支付）时按弧间距缩小，避免相邻相撞（只按主环数量算）
-                if (mainN0 > 6) {
+                if (!advOn && mainN0 > 6) {
                     v.iconPx *= (6.0f / mainN0)
                 }
                 try {
-                    // 等间距：内、外环到主环的径向间距相同
-                    val gapIn = rMax * (com.oupao.wiz.Cfg.flyGapInPct().toFloat() / 100.0f)
-                    val gapOut = rMax * (com.oupao.wiz.Cfg.flyGapOutPct().toFloat() / 100.0f)
+                    val gapIn = rMax * (com.oupao.wiz.FanAdv.gapInPct().toFloat() / 100.0f)
+                    val gapOut = rMax * (com.oupao.wiz.FanAdv.gapOutPct().toFloat() / 100.0f)
                     val inR = (rMax - gapIn).coerceAtLeast(rMin)
                     val outR = rMax + gapOut
-                    val inRecent = com.oupao.wiz.Cfg.flyRingContentIn() == "recent"
-                    val outRecent = com.oupao.wiz.Cfg.flyRingContentOut() == "recent"
-                    val inSrc = if (inRecent) com.oupao.wiz.Pins.recents(base)
-                    else com.oupao.wiz.Pins.parse(com.oupao.wiz.Cfg.ringPins(1, side))
-                    val outSrc = if (outRecent) com.oupao.wiz.Pins.recents(base)
-                    else com.oupao.wiz.Pins.parse(com.oupao.wiz.Cfg.ringPins(2, side))
-                    val inList = inSrc.take(com.oupao.wiz.Cfg.fanRingCap(1, spanDyn))
-                    val outList = outSrc.take(com.oupao.wiz.Cfg.fanRingCap(2, spanDyn))
+                    val mainList = mainListArr.toList()
                     val merged = java.util.ArrayList<String>(inList.size + mainList.size + outList.size)
                     merged.addAll(inList)
                     merged.addAll(mainList)
@@ -1235,25 +1223,27 @@ class FlyFanH private constructor() {
                     val rn = IntArray(sz)
                     val ridx = IntArray(sz)
                     val tr = FloatArray(sz)
+                    val itemRings = IntArray(sz)
                     var k = 0
                     for (j in inList.indices) {
-                        rn[k] = inList.size; ridx[k] = j; tr[k] = inR; k++
+                        rn[k] = inList.size; ridx[k] = j; tr[k] = inR; itemRings[k] = 1; k++
                     }
                     for (j in mainList.indices) {
-                        rn[k] = mainN0; ridx[k] = j; tr[k] = rMax; k++
+                        rn[k] = mainN0; ridx[k] = j; tr[k] = rMax; itemRings[k] = 0; k++
                     }
                     for (j in outList.indices) {
-                        rn[k] = outList.size; ridx[k] = j; tr[k] = outR; k++
+                        rn[k] = outList.size; ridx[k] = j; tr[k] = outR; itemRings[k] = 2; k++
                     }
                     v.ringN = rn
                     v.ringIdx = ridx
                     v.targetR = tr
+                    v.itemRings = itemRings
                     v.innerR = inR
                     v.outerR = outR
                     v.innerPkgs = null
                     v.outerPkgs = null
                 } catch (_: Throwable) {
-                    v.pkgs = mainList
+                    v.pkgs = mainListArr
                 }
 
                 com.oupao.wiz.SLog.i(
@@ -1954,7 +1944,7 @@ class FlyFanH private constructor() {
             v.p = 1.0f
             // 二级页只有 4 颗，恢复完整图标大小（主菜单 7 颗时被缩过）
             try {
-                var iconPct = com.oupao.wiz.Cfg.iconSize()
+                var iconPct = com.oupao.wiz.FanAdv.iconPct()
                 if (iconPct < 10) {
                     iconPct = 100
                 }
@@ -2284,6 +2274,177 @@ class FlyFanH private constructor() {
             )
             t.isDaemon = true
             t.start()
+        }
+
+        /**
+         * 扇形菜单三环列表的统一计算（真菜单 show、屏幕试看、高级设置页画布三方共用）。
+         * 返回 Triple(内环, 主环, 外环)，已按当前参数截断（含「隐藏此环」与独立两侧）。
+         */
+        @JvmStatic
+        fun menuListsFor(c: android.content.Context, side: Int): Triple<List<String>, List<String>, List<String>> {
+            val prevSide = com.oupao.wiz.Pins.curSide
+            if (side == 1 || side == 2) com.oupao.wiz.Pins.curSide = side
+            try {
+                val advOn = com.oupao.wiz.FanAdv.enabled()
+                val advSnap = if (advOn) com.oupao.wiz.FanAdv.snapshot() else null
+                val spanDyn = com.oupao.wiz.FanAdv.angleDeg()
+                var mainCap = com.oupao.wiz.FanAdv.ringCap(0, spanDyn)
+                val payForFan = com.oupao.wiz.Cfg.getBoolRaw(com.oupao.wiz.Cfg.K_PAY_ON, true)
+                val mainList0 = if (advSnap != null) pinsAdv(c, payForFan) else pins(c).let { arr ->
+                    // 非高级模式：聚合支付仍看全局 Cfg.payOn()
+                    if (com.oupao.wiz.Cfg.getBoolRaw(com.oupao.wiz.Cfg.K_PAY_ON, true)) arr else pinsAdv(c, false)
+                }
+                if (spanDyn >= 70 && mainList0.contains("tool#aggregate_payment")) {
+                    mainCap = Math.max(mainCap, 7)
+                }
+                val mainList = mainList0.take(mainCap)
+                val gapIn = com.oupao.wiz.FanAdv.gapInPct()
+                val gapOut = com.oupao.wiz.FanAdv.gapOutPct()
+                val inContent = com.oupao.wiz.FanAdv.ringContentIn()
+                val outContent = com.oupao.wiz.FanAdv.ringContentOut()
+                val inSrc = if (inContent == "off") emptyList()
+                    else if (inContent == "recent") com.oupao.wiz.Pins.recents(c)
+                    else com.oupao.wiz.Pins.parse(com.oupao.wiz.Cfg.ringPins(1, side))
+                val outSrc = if (outContent == "off") emptyList()
+                    else if (outContent == "recent") com.oupao.wiz.Pins.recents(c)
+                    else com.oupao.wiz.Pins.parse(com.oupao.wiz.Cfg.ringPins(2, side))
+                val inList = inSrc.take(com.oupao.wiz.FanAdv.ringCap(1, spanDyn))
+                val outList = outSrc.take(com.oupao.wiz.FanAdv.ringCap(2, spanDyn))
+                return Triple(inList, mainList, outList)
+            } finally {
+                com.oupao.wiz.Pins.curSide = prevSide
+            }
+        }
+
+        /** 高级设置开启时的主环列表：聚合支付开关只影响扇形菜单本身（不改动 MorePanel/Pay 的全局 payOn） */
+        private fun pinsAdv(c: android.content.Context, payEnabled: Boolean): Array<String> {
+            return try {
+                val raw = java.util.ArrayList<String>()
+                raw.addAll(com.oupao.wiz.Pins.parse(com.oupao.wiz.Cfg.fanPins()))
+                if (!payEnabled) raw.remove("tool#aggregate_payment")
+                val hasAgg = raw.contains("tool#aggregate_payment")
+                val cap = if (hasAgg) 7 else 7
+                val l = raw.take(cap).toMutableList()
+                if (hasAgg && !l.contains("tool#aggregate_payment")) {
+                    l[l.size - 1] = "tool#aggregate_payment"
+                }
+                val out = Array(l.size + 1) { "" }
+                out[0] = "@more"
+                for (i in l.indices) out[i + 1] = l[i]
+                out
+            } catch (_: Throwable) {
+                arrayOf("@more")
+            }
+        }
+
+        /**
+         * 高级设置页「屏幕试看」实时同步预览：打开后一直停留在屏幕上（不拦触摸），
+         * 在面板里改任何参数、输入数值或拖气泡，这里每 150ms 检测快照变化并原地重绘，实时生效。
+         */
+        @JvmStatic
+        fun showPreviewOnScreen(c: android.content.Context?, side: Int): Boolean {
+            val base = c ?: runCatching { com.oupao.wiz.Cfg.sysContext() }.getOrNull() ?: return false
+            previewSide = if (side == 1) 1 else 2
+            return runCatching {
+                val wmgr = base.getSystemService("window") as android.view.WindowManager
+                previewWm = wmgr
+                if (previewWin == null) {
+                    previewWin = FlyFan(base)
+                    FlyFan.forceAdvPreview = true
+                    val lp = android.view.WindowManager.LayoutParams()
+                    lp.type = 2003
+                    lp.flags = 0x00000118
+                    lp.width = -1
+                    lp.height = -1
+                    lp.format = -3
+                    lp.setFitInsetsTypes(0)
+                    com.oupao.wiz.FlyS.trust2(lp)
+                    wmgr.addView(previewWin, lp)
+                }
+                applyPreviewContent(base, previewWin!!)
+                startPreviewLoop()
+                true
+            }.onFailure {
+                SLog.e("FlyFanH: 试看窗失败", it)
+            }.getOrDefault(false)
+        }
+
+        @JvmStatic
+        fun hidePreviewOnScreen() {
+            FlyFan.forceAdvPreview = false
+            previewTickRun?.let { AH.removeCallbacks(it) }
+            previewTickRun = null
+            previewLastJson = ""
+            previewWin?.let { pv -> runCatching { previewWm?.removeViewImmediate(pv) } }
+            previewWin = null
+            previewWm = null
+        }
+
+        private var previewWin: FlyFan? = null
+        private var previewWm: android.view.WindowManager? = null
+        private var previewSide: Int = 2
+        private var previewTickRun: Runnable? = null
+        @Volatile private var previewLastJson: String = ""
+
+        private fun applyPreviewContent(base: android.content.Context, v: FlyFan) {
+            val density = base.resources.displayMetrics.density
+            val scalePct = com.oupao.wiz.FanAdv.scalePct()
+            val rMinPx = R_MIN_DP * density * (scalePct / 100f)
+            val rMaxPx = fanRadiusPx(base, scalePct)
+            val iconPx = fanIconPx(base, com.oupao.wiz.FanAdv.iconPct())
+            val span = com.oupao.wiz.FanAdv.angleDeg()
+            com.oupao.wiz.FlyFan.arcSpanDeg = span.toFloat()
+            com.oupao.wiz.FlyFan.arcStartDeg = 45.0f - span * 0.5f + com.oupao.wiz.FanAdv.dirDeg()
+            v.side = previewSide
+            v.rMin = rMinPx
+            v.rMax = rMaxPx
+            v.iconPx = iconPx
+            val lists = menuListsFor(base, previewSide)
+            val inList = lists.first
+            val mainList = lists.second
+            val outList = lists.third
+            val merged = inList + mainList + outList
+            v.pkgs = merged.toTypedArray()
+            val sz = merged.size
+            v.ringN = IntArray(sz) { i -> if (i < inList.size) inList.size else if (i < inList.size + mainList.size) mainList.size else outList.size }
+            v.ringIdx = IntArray(sz) { i -> if (i < inList.size) i else if (i < inList.size + mainList.size) i - inList.size else i - inList.size - mainList.size }
+            val inR = (rMaxPx - rMaxPx * (com.oupao.wiz.FanAdv.gapInPct() / 100f)).coerceAtLeast(rMinPx)
+            val outR = rMaxPx + rMaxPx * (com.oupao.wiz.FanAdv.gapOutPct() / 100f)
+            v.targetR = FloatArray(sz) { i -> if (i < inList.size) inR else if (i < inList.size + mainList.size) rMaxPx else outR }
+            v.itemRings = IntArray(sz) { i -> if (i < inList.size) 1 else if (i < inList.size + mainList.size) 0 else 2 }
+            v.innerR = inR
+            v.outerR = outR
+            v.iconScale = FloatArray(sz) { 1f }
+            v.iconAlpha = FloatArray(sz) { 1f }
+            v.iconR = v.targetR!!.copyOf()
+            v.p = 1f
+            v.sel = -1
+            v.dim = 1f
+            v.gscale = 1f
+            v.rMul = 1f
+            v.invalidate()
+        }
+
+        private fun startPreviewLoop() {
+            previewTickRun?.let { AH.removeCallbacks(it) }
+            val r = object : Runnable {
+                override fun run() {
+                    val v = previewWin ?: return
+                    val base = Cfg.sysContext() ?: return
+                    // 参数签名：所有高级参数 JSON（含内/外环内容来源与 pins）+ 当前侧别
+                    val sig = com.oupao.wiz.FanAdv.loadSnapshot().jsonStr + "|" +
+                        com.oupao.wiz.Cfg.ringPins(1, previewSide) + "|" +
+                        com.oupao.wiz.Cfg.ringPins(2, previewSide) + "|" +
+                        com.oupao.wiz.Cfg.fanPins() + "|" + previewSide
+                    if (sig != previewLastJson) {
+                        previewLastJson = sig
+                        runCatching { applyPreviewContent(base, v) }
+                    }
+                    AH.postDelayed(this, 150L)
+                }
+            }
+            previewTickRun = r
+            AH.postDelayed(r, 150L)
         }
 
         @JvmStatic

@@ -63,6 +63,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.CouiSingleChoiceItem
 import com.itos.coui.dialog.SingleChoiceDialog
@@ -345,6 +347,8 @@ internal fun PageScaffold(
     bottomBar: @Composable () -> Unit = {},
     /** 吸顶插槽：固定在顶栏下方、不随页面滚动（Flyme菜单页的实时预览用） */
     sticky: (@Composable () -> Unit)? = null,
+    /** 吸顶插槽在正文首屏预留的占位高度（dp），避免上方卡片被悬浮面板盖住 */
+    stickyHeightDp: Int = 196,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = rememberPageColors()
@@ -400,7 +404,7 @@ internal fun PageScaffold(
                         .consumeWindowInsets(padding),
                 ) {
                     // 首屏给悬浮面板留出高度，避免下面的内容一进来就被盖住
-                    Spacer(Modifier.height(196.dp))
+                    Spacer(Modifier.height(stickyHeightDp.dp))
                     if (!intro.isNullOrBlank()) PageIntro(intro)
                     content()
                     Spacer(Modifier.height(CouiPageDefaults.groupSpacing))
@@ -570,6 +574,84 @@ internal fun CouiSlider(
         dark = dark,
         colors = CouiSliderDefaults.colors(CouiTheme.colorScheme.accent, dark),
         onValueChangeFinished = onValueChangeFinished,
+    )
+}
+
+/** 带「默认值蓝色小圆点」的滑条：蓝点位置按 sliderDefault 在 [min,max] 中的比例叠加（与其它页一致） */
+@Composable
+internal fun SliderWithDefaultDot(
+    value: Float,
+    min: Int,
+    max: Int,
+    sliderDefault: Int,
+    steps: Int,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+) {
+    Box(Modifier.fillMaxWidth()) {
+        CouiSlider(value, min.toFloat()..max.toFloat(), steps, onValueChange, onValueChangeFinished)
+        val dotColor = CouiTheme.colorScheme.accent
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            if (max > min && sliderDefault in min..max) {
+                val f = (sliderDefault - min).toFloat() / (max - min).toFloat()
+                val inset = 10.dp.toPx()
+                val x = inset + (size.width - inset * 2f) * f
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.95f),
+                    radius = 3.4.dp.toPx(),
+                    center = androidx.compose.ui.geometry.Offset(x, size.height / 2f),
+                )
+                drawCircle(
+                    color = dotColor,
+                    radius = 2.1.dp.toPx(),
+                    center = androidx.compose.ui.geometry.Offset(x, size.height / 2f),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 通用数值输入弹窗（COUI InputDialog）：点滑条上的数值胶囊即可输入精确数字。
+ * 超范围时显示错误提示并禁用确认；支持回车直接确认（onDone 里自行处理）。
+ */
+@Composable
+internal fun NumberInputDialog(
+    visible: Boolean,
+    title: String,
+    current: Int,
+    min: Int,
+    max: Int,
+    unit: String = "",
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember(visible, current) { mutableStateOf(TextFieldValue(if (visible) current.toString() else "", selection = TextRange(if (visible) current.toString().length else 0))) }
+    val parsed = text.text.trim().toIntOrNull()
+    val error = text.text.isNotEmpty() && (parsed == null || parsed !in min..max)
+    val counterText = "范围 $min ~ $max" + if (unit.isNotBlank()) " $unit" else ""
+    com.itos.coui.dialog.InputDialog(
+        visible = visible,
+        value = text,
+        onValueChange = { v: TextFieldValue -> text = v },
+        onDismissRequest = onDismiss,
+        clearContentDescription = "清空",
+        accent = CouiTheme.colorScheme.accent,
+        title = title,
+        message = "当前 $current$unit，输入精确数值（$min~$max）",
+        placeholder = current.toString(),
+        counter = if (error) "请输入 $min ~ $max 之间的整数" else counterText,
+        counterIsError = error,
+        confirmAction = com.itos.coui.dialog.CouiDialogAction(
+            text = "确定",
+            enabled = !error && parsed != null,
+            onClick = {
+                val v = parsed?.coerceIn(min, max)
+                if (v != null && !error) { onConfirm(v); onDismiss() }
+            },
+        ),
+        dismissAction = com.itos.coui.dialog.CouiDialogAction(text = "取消", onClick = onDismiss),
+        dark = CouiTheme.isDark,
     )
 }
 

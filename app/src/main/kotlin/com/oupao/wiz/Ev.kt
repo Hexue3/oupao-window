@@ -22,7 +22,7 @@ object Ev {
 
     @JvmStatic
     fun actions(): Array<String> {
-        val v0_1 = arrayOfNulls<String>(12)
+        val v0_1 = arrayOfNulls<String>(13)
         v0_1[0] = "io.github.hexue3.oupao.CFG"
         v0_1[1] = "io.github.hexue3.oupao.URL"
         v0_1[2] = "io.github.hexue3.oupao.DIAG_REQ"
@@ -35,6 +35,7 @@ object Ev {
         v0_1[9] = "io.github.hexue3.oupao.SOFT_REBOOT"
         v0_1[10] = "io.github.hexue3.oupao.ZOOM"
         v0_1[11] = "io.github.hexue3.oupao.MINI"
+        v0_1[12] = "io.github.hexue3.oupao.FAN_PREV"
         @Suppress("UNCHECKED_CAST")
         return v0_1 as Array<String>
     }
@@ -42,6 +43,18 @@ object Ev {
     @JvmStatic
     fun dispatch(p2: String?, p3: android.content.Intent) {
         if (p2 != null) {
+            if ("io.github.hexue3.oupao.FAN_PREV" == p2) {
+                // 只在 system_server 弹/关试看窗（有悬浮窗权限；App/SystemUI 收到忽略）
+                if (android.os.Process.myUid() == android.os.Process.SYSTEM_UID) {
+                    if (p3.getBooleanExtra("hide", false)) {
+                        runCatching { FlyFanH.hidePreviewOnScreen() }
+                    } else {
+                        val sd = p3.getIntExtra("side", 2).let { if (it == 1) 1 else 2 }
+                        runCatching { FlyFanH.showPreviewOnScreen(Cfg.sysContext(), sd) }
+                    }
+                }
+                return
+            }
             // verbose：CFG 广播在用户每次切开关时都来一条，且 Cfg.apply 末尾已有
             // 汇总日志（"Cfg: 收到广播 ..."），这条属于重复信息。
             SLog.v(StringBuilder().append("Ev: ").append(p2).toString())

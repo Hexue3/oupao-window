@@ -110,10 +110,10 @@ object SLog {
     @JvmStatic
     fun dbgOn(): Boolean = runCatching { level() >= 2 }.getOrDefault(false)
 
-    /** 关键级：level > 0 */
+    /** 关键级：不受静默开关影响（w 内部已放行 K） */
     @JvmStatic
     fun k(msg: String) {
-        runCatching { if (level() > 0) w("K", msg) }
+        runCatching { w("K", msg) }
     }
 
     /**
@@ -143,7 +143,8 @@ object SLog {
     // ---------- 核心写入 ----------
 
     private fun w(tag: String, msg: String) {
-        if (level() == 0) return
+        // 静默模式（oupao_log_quiet=1）只屏蔽普通 I/V，E/K 错误与关键日志仍保留，方便导出日志排障
+        if (level() == 0 && tag != "E" && tag != "K") return
         if (UninstallClean.dead) return
 
         val now = SystemClock.uptimeMillis()

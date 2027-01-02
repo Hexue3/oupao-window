@@ -59,14 +59,35 @@ internal class StatusLyricView(context: Context) : FrameLayout(context) {
         addView(tv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
-    /** 沿用时钟的颜色和字体族，歌词单独设置字号、字重和水平淡出。 */
+    private var lastWeight = -1
+    private var lastBaseTf: Typeface? = null
+
+    /**
+     * 沿用时钟的颜色和字体族，歌词单独设置字号、字重和水平淡出。
+     *
+     * 字重：ColorOS 的 SysFont/SysSans 是可变字体，fonts.xml 把 100~900 全指向同一个 ttf，
+     * 导致 `Typeface.create(tf, weight, false)` 返回的都是默认 400 的同一 Typeface（对象相等、不重绘）。
+     * 这里直接给 TextView 设置 `'wght'` 可变轴（TextView 内部同步给 mTextPaint，measureText 宽度自动一致），
+     * 非可变字体的机器同时保留 `Typeface.create` 粗细兜底。
+     */
     fun applyStyle(color: Int, textSizePx: Float, typeface: Typeface?, weight: Int, fadeDp: Int) {
         if (tv.currentTextColor != color) tv.setTextColor(color)
-        val font = Typeface.create(typeface, weight, typeface?.isItalic == true)
+        val w = weight.coerceIn(100, 900)
         val sizeChanged = textSizePx > 0f && tv.textSize != textSizePx
-        val fontChanged = tv.typeface != font
         if (sizeChanged) tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx)
-        if (fontChanged) tv.typeface = font
+
+        val baseTf = typeface ?: Typeface.DEFAULT
+        val targetBold = w >= 600
+        val fontChanged = lastBaseTf !== baseTf || tv.typeface?.isBold != targetBold
+        if (fontChanged) {
+            tv.typeface = Typeface.create(baseTf, if (targetBold) Typeface.BOLD else Typeface.NORMAL)
+            lastBaseTf = baseTf
+        }
+        val weightChanged = w != lastWeight
+        if (weightChanged || sizeChanged) {
+            runCatching { tv.fontVariationSettings = "'wght' $w" }
+            lastWeight = w
+        }
 
         // 由 TextView 根据两侧剩余内容调节淡出强度，首尾到位时不遮字。
         val length = dp(fadeDp)
@@ -76,7 +97,7 @@ internal class StatusLyricView(context: Context) : FrameLayout(context) {
             tv.isHorizontalFadingEdgeEnabled = length > 0
             tv.invalidate()
         }
-        if ((sizeChanged || fontChanged) && current.isNotEmpty()) {
+        if ((sizeChanged || fontChanged || weightChanged) && current.isNotEmpty()) {
             runViewport = -1
             startScroll(force = false)
         }

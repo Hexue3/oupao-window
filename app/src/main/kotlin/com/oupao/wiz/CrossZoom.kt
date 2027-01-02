@@ -985,6 +985,8 @@ object CrossZoom {
         // 刚由 Sug.Fire 刻意全屏启动的包：短窗口内不再 fire 成小窗，
         // 否则 App 自己起的聊天页/二级页会把全屏 task 转成小窗（闪一下）。
         if (intentionalFullscreen(target)) return "intentionalFull"
+        // 轻量打开黑名单：来源或目标任一命中即不接管（按系统默认全屏打开）
+        if (Cfg.lightBlackHitAny(caller, target)) return "lightBlacklist"
 
         // ★ 2968（用户要求：**在 2961 基线上只修这两个问题**，别的一概不动）
         //   ① 桌面 → Gemini 不是全屏：
@@ -1283,6 +1285,14 @@ object CrossZoom {
         // 支付条在同一小窗 task 里换 Activity：放行原启动，交给系统带 launchTaskId 处理。
         if (it.getBooleanExtra(EXTRA_INPLACE, false)) {
             return false
+        }
+        // 轻量打开黑名单：目标包命中则不接管（caller 由上层 takeReason/reasonFor 判）
+        run {
+            val tp = targetPkg(it) ?: it.component?.packageName ?: it.`package`
+            if (Cfg.lightBlackHit(tp)) {
+                SLog.r("XZoom", "XZoom: 黑名单目标不接管 -> " + tp, 800L)
+                return false
+            }
         }
         // ★ 3359+：文件打开（content:// / file://）**绝不**走小窗直调 —— 会丢 URI 临时授权。
         if (isFileOpenIntent(it)) {

@@ -66,6 +66,7 @@ object StatusLyrics {
 
     private var lastBoundsKey = ""
     private var textSizePx = 0f
+    private var lastStyleKey = ""
 
     // 可用宽度/位置切换（胶囊出现、切口变化）时用过渡动画，避免硬切
     private var boundsAnim: ValueAnimator? = null
@@ -366,6 +367,7 @@ object StatusLyrics {
         val t = if (Cfg.statusLyrics()) text else null
         if (t == null) {
             showing = false
+            handler.removeCallbacks(styleWatch)
             currentText = null
             v.clearNow()
             restoreClock()
@@ -397,6 +399,7 @@ object StatusLyrics {
         hideNotificationIcons()
         relayout(first)
         applyStyle(v)
+        armStyleWatch()
         v.setLine(
             t,
             animate = !first && currentText != null && currentText != t,
@@ -421,8 +424,46 @@ object StatusLyrics {
         val color = clk?.currentTextColor?.takeIf { Color.alpha(it) != 0 } ?: foreground(c)
         // 字号固定 10~20 dp，不再跟随/回退时钟字号
         val sizePx = Cfg.lyricsSizeDp() * c.resources.displayMetrics.density
+        val weight = Cfg.lyricsWeight()
+        val fade = Cfg.lyricsFadeDp()
         textSizePx = sizePx
-        v.applyStyle(color, sizePx, clk?.typeface, Cfg.lyricsWeight(), Cfg.lyricsFadeDp())
+        lastStyleKey = "$color|$sizePx|$weight|$fade"
+        v.applyStyle(color, sizePx, clk?.typeface, weight, fade)
+    }
+
+    /** 样式滑条（字号/字重/淡出）改动后无需换句、无需重启：变化即重设样式并主动重绘。 */
+    private fun checkStyleChanged(): Boolean {
+        if (!showing) return false
+        val v = view ?: return false
+        val c = ctx ?: return false
+        val clk = clock
+        val color = clk?.currentTextColor?.takeIf { Color.alpha(it) != 0 } ?: foreground(c)
+        val sizePx = Cfg.lyricsSizeDp() * c.resources.displayMetrics.density
+        val weight = Cfg.lyricsWeight()
+        val fade = Cfg.lyricsFadeDp()
+        val key = "$color|$sizePx|$weight|$fade"
+        if (key != lastStyleKey) {
+            lastStyleKey = key
+            textSizePx = sizePx
+            v.applyStyle(color, sizePx, clk?.typeface, weight, fade)
+            v.invalidate()
+            return true
+        }
+        return false
+    }
+
+    /** 静止歌词不会触发 preDraw：歌词显示期间每 350ms 检查一次样式滑条变化，歌词隐藏/锁屏自动停。 */
+    private val styleWatch = object : Runnable {
+        override fun run() {
+            if (!showing) return
+            runCatching { checkStyleChanged() }
+            handler.postDelayed(this, 350L)
+        }
+    }
+
+    private fun armStyleWatch() {
+        handler.removeCallbacks(styleWatch)
+        handler.postDelayed(styleWatch, 350L)
     }
 
     private fun foreground(c: Context): Int {
@@ -598,6 +639,7 @@ object StatusLyrics {
             // 系统刷新状态栏时可能把时钟/图标重新显示出来，这里持续让位
             hideClock()
             hideNotificationIcons()
+            checkStyleChanged()
             val k = boundsKey(h)
             if (k != lastBoundsKey) relayout(false)
         }

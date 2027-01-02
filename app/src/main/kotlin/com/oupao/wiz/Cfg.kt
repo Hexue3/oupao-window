@@ -234,6 +234,8 @@ object Cfg {
     const val K_LIGHT_SHARE = "oupao_light_share"
     const val K_LIGHT_TEXT = "oupao_light_text"
     const val K_LIGHT_GAME = "oupao_light_game"
+    /** 轻量打开黑名单（v1: 分号分隔包名）：命中的应用不参与轻量打开，走系统默认打开方式 */
+    const val K_LIGHT_BLACKLIST = "oupao_light_blacklist"
 
     /** 屏蔽侧边栏「边缘滑动」入口（默认开 = 屏蔽）；中转站仍可从更多应用→工具呼出 */
     const val K_SIDEBAR_NOSWIPE = "oupao_sidebar_noswipe"
@@ -833,6 +835,44 @@ object Cfg {
     @JvmStatic fun lightText() = lightGate(K_LIGHT_TEXT, 0)
     @JvmStatic fun lightGame() = lightGate(K_LIGHT_GAME, 0)
 
+    @Volatile private var lightBlackCache: Set<String>? = null
+    @Volatile private var lightBlackRawCache: String? = null
+
+    @JvmStatic
+    fun lightBlackList(): List<String> = lightBlackSet().toList()
+
+    /** 包名是否在轻量打开黑名单里（高频路径：Set 常量时间 contains）。 */
+    @JvmStatic
+    fun lightBlackHit(pkg: String?): Boolean {
+        if (pkg.isNullOrEmpty()) return false
+        return lightBlackSet().contains(pkg)
+    }
+
+    /** 任一包名命中轻量打开黑名单即返回 true（「来源或目标任一命中即不接管」）。 */
+    @JvmStatic
+    fun lightBlackHitAny(vararg pkgs: String?): Boolean {
+        val set = lightBlackSet()
+        if (set.isEmpty()) return false
+        for (p in pkgs) if (!p.isNullOrEmpty() && set.contains(p)) return true
+        return false
+    }
+
+    private fun lightBlackSet(): Set<String> {
+        val raw = getStrFresh(K_LIGHT_BLACKLIST, "")
+        val cur = lightBlackCache
+        if (lightBlackRawCache == raw && cur != null) return cur
+        return synchronized(this) {
+            lightBlackCache?.takeIf { lightBlackRawCache == raw } ?: run {
+                var r = raw
+                if (r.startsWith(LIST_V1)) r = r.substring(LIST_V1.length)
+                val s: Set<String> = r.split(';').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                lightBlackRawCache = raw
+                lightBlackCache = s
+                s
+            }
+        }
+    }
+
     @JvmStatic fun appKeep() = masterOn() && sugMaster() && getInt(K_APP_KEEP, 0) == 1
 
     /** 「Flyme小窗」页：横屏关闭小窗后忘掉记忆尺寸（默认关＝保持原生行为） */
@@ -1299,6 +1339,47 @@ object Cfg {
     /** 气泡竖向滑动：0=关闭(切换消息) / 1=下滑关闭 / 2=上滑关闭 / 3=上下滑都关闭；旧值 1 仍是下滑关闭 */
     const val K_BUB_SWIPE_CLOSE = "oupao_bub_swipe_close"
 
+    /** 气泡玻璃色：默认 "default"（原粉玻璃），自定义为 "#RRGGBB" */
+    const val K_BUB_COLOR = "oupao_bub_color"
+    /** 气泡文字色：auto 或 "#RRGGBB"（兼容旧值 black/white） */
+    const val K_BUB_TEXT_COLOR = "oupao_bub_text_color"
+
+    @JvmStatic
+    fun bubTextColorRaw(): String =
+        runCatching { getStrFresh(K_BUB_TEXT_COLOR, "auto").trim() }.getOrDefault("auto")
+
+    /** 自定义文字颜色（#RRGGBB）；auto 或未设置返回 null（由气泡按底色自动决定黑/白）。 */
+    @JvmStatic
+    fun bubTextColorInt(): Int? {
+        return when (val v = bubTextColorRaw().lowercase()) {
+            "", "auto" -> null
+            "black" -> 0xFF000000.toInt()
+            "white" -> 0xFFFFFFFF.toInt()
+            else -> if (v.matches(Regex("^#[0-9a-f]{6}$"))) runCatching { android.graphics.Color.parseColor(v) }.getOrNull() else null
+        }
+    }
+
+    @JvmStatic
+    fun bubColorRaw(): String =
+        runCatching { getStrFresh(K_BUB_COLOR, "default").trim() }.getOrDefault("default")
+
+    @JvmStatic
+    fun bubColorOn(): Boolean {
+        val v = bubColorRaw()
+        if (v.isEmpty() || v.equals("default", true)) return false
+        return bubCustomColorInt() != null
+    }
+
+    /** 解析自定义气泡色（#RRGGBB），非法或默认返回 null。 */
+    @JvmStatic
+    fun bubCustomColorInt(): Int? {
+        val v = bubColorRaw()
+        if (!v.matches(Regex("^#[0-9a-fA-F]{6}$"))) return null
+        return runCatching { android.graphics.Color.parseColor(v) }.getOrNull()
+    }
+
+
+
     @JvmStatic
     fun bubSwipeMode(): Int {
         // 按字符串读：getInt 走文件只读一字节，2/3 会被当成 1
@@ -1390,6 +1471,39 @@ object Cfg {
             else -> (3 + ((s - 48) * 3.0f / 26.0f).toInt()).coerceIn(3, 6)
         }
     }
+
+    // ================= 扇形菜单高级设置 =================
+
+    /** 高级扇形总开关：开启后 Flyme菜单页常规项被屏蔽（UI 锁定 + 读取端 override） */
+    const val K_FAN_ADV_ON = "oupao_fan_adv_on"
+    const val K_FAN_ADV_SCALE = "oupao_fan_adv_scale"
+    const val K_FAN_ADV_ICON = "oupao_fan_adv_icon"
+    const val K_FAN_ADV_RANGE = "oupao_fan_adv_range"
+    const val K_FAN_ADV_ANGLE = "oupao_fan_adv_angle"
+    const val K_FAN_ADV_DIR = "oupao_fan_adv_dir"
+    const val K_FAN_ADV_GAP_IN = "oupao_fan_adv_gap_in"
+    const val K_FAN_ADV_GAP_OUT = "oupao_fan_adv_gap_out"
+    const val K_FAN_ADV_CONTENT_IN = "oupao_fan_adv_content_in"
+    const val K_FAN_ADV_CONTENT_OUT = "oupao_fan_adv_content_out"
+    const val K_FAN_ADV_SHIFT_IN = "oupao_fan_adv_shift_in"
+    const val K_FAN_ADV_SHIFT_OUT = "oupao_fan_adv_shift_out"
+    const val K_FAN_ADV_FACTOR_IN = "oupao_fan_adv_factor_in"
+    const val K_FAN_ADV_FACTOR_OUT = "oupao_fan_adv_factor_out"
+    const val K_FAN_ADV_ISIZE_IN = "oupao_fan_adv_isize_in"
+    const val K_FAN_ADV_ISIZE_OUT = "oupao_fan_adv_isize_out"
+    const val K_FAN_ADV_ORIGIN_IN = "oupao_fan_adv_origin_in"
+    const val K_FAN_ADV_ORIGIN_UP = "oupao_fan_adv_origin_up"
+    const val K_FAN_ADV_SEL_BOOST = "oupao_fan_adv_sel_boost"
+    const val K_FAN_ADV_DIM = "oupao_fan_adv_dim"
+    /** 用户手拖的单个气泡覆盖（JSON：键 → {a:角度, r:半径%of rMax, s:独立倍率%}） */
+    const val K_FAN_ADV_SLOTS = "oupao_fan_adv_slots"
+
+    @JvmStatic
+    fun fanAdvOn(): Boolean = getInt(K_FAN_ADV_ON, 0) == 1
+
+    @JvmStatic
+    fun fanAdvNum(key: String, def: Int, min: Int, max: Int): Int =
+        runCatching { getNumber(key, def) }.getOrDefault(def).coerceIn(min, max)
     @JvmStatic fun miniScale() = intOf(K_MINI_SCALE, 135, 110, 200)
 
     /**
@@ -1400,7 +1514,8 @@ object Cfg {
      * 为保持行为完全一致，此处**原样保留**上界 40，未在迁移中"顺手修正"。
      * 若确认是笔误，改成 400 即可，但那属于功能变更，请单独验证。
      */
-    @JvmStatic fun flyRange() = intOf(K_FLY_RANGE, 40, 40, 80)
+    @JvmStatic fun flyRange() =
+        if (fanAdvOn()) fanAdvNum(K_FAN_ADV_RANGE, 40, 24, 120) else intOf(K_FLY_RANGE, 40, 40, 80)
 
     /** 3263：边条形状已移除（用户要求），这里恒返回 0，仅保留调用点兼容 */
     @JvmStatic fun flyZoneMode() = 0
@@ -2703,7 +2818,7 @@ object Cfg {
         K_POWER_SOFT_REBOOT,
         K_SUG_KEEP, K_APP_KEEP, K_SUG_LINK, K_SUG_WORD,
         K_SUG_MUSIC, K_SUG_INSTALL, K_SUG_WEB, K_SUG_BROWSER,
-        K_FLY_STAY_OFF, K_NOHU_ALL,
+        K_FAN_ADV_ON, K_FLY_STAY_OFF, K_NOHU_ALL,
         K_FLY_MASTER, K_FLY_UI, K_FLY_UI_BAR, K_FLY_BORDER_OFF, K_NO_SPLASH,
         K_HIDE_ICON, K_OPEN_MAX, K_DUAL_MODE, K_FLYME_WIN, K_HAND_BAR,
         // 状态栏音乐歌词（SystemUI 侧判定；值必须落盘/进广播）
@@ -2760,6 +2875,13 @@ object Cfg {
         // 之前没登记，配置备份时会被当成"不认识的键"丢掉
         K_FLY_GAP_IN, K_FLY_GAP_OUT, K_FLY_ANGLE, K_FLY_DIR,
         K_FLY_RING_CONTENT_IN, K_FLY_RING_CONTENT_OUT, K_MINI_SCALE, K_BUB_SWIPE_CLOSE,
+        K_BUB_COLOR, K_BUB_TEXT_COLOR, K_LIGHT_BLACKLIST,
+        K_FAN_ADV_SCALE, K_FAN_ADV_ICON, K_FAN_ADV_RANGE, K_FAN_ADV_ANGLE, K_FAN_ADV_DIR,
+        K_FAN_ADV_GAP_IN, K_FAN_ADV_GAP_OUT,
+        K_FAN_ADV_CONTENT_IN, K_FAN_ADV_CONTENT_OUT,
+        K_FAN_ADV_SHIFT_IN, K_FAN_ADV_SHIFT_OUT, K_FAN_ADV_FACTOR_IN, K_FAN_ADV_FACTOR_OUT,
+        K_FAN_ADV_ISIZE_IN, K_FAN_ADV_ISIZE_OUT, K_FAN_ADV_ORIGIN_IN, K_FAN_ADV_ORIGIN_UP,
+        K_FAN_ADV_SEL_BOOST, K_FAN_ADV_DIM, K_FAN_ADV_SLOTS,
         // 生效应用白名单（留空 = 全部应用）
         K_BUBBLE_APPS, K_NOHU_APPS, K_SUG_INFO_APPS,
         // 气泡时长（秒）：气泡画在 system_server，必须落到系统侧

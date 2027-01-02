@@ -77,6 +77,7 @@ class HookStarter : XMH() {
             ?: return
         // 只救「PI 创建者 = 目标包」这一类（普通跨应用启动本来就没被拦）
         if (caller != target) return
+        if (Cfg.lightBlackHitAny(caller, target)) return
         if (target == "com.android.systemui" || target == BuildConfig.APPLICATION_ID) return
         // 必须确实是 SystemUI 转发过来的
         val realUid = intField(starter, "mRealCallingUid").takeIf { it > 0 }
@@ -132,6 +133,10 @@ class HookStarter : XMH() {
         val target = CrossZoom.targetPkg(intent)
             ?: CrossZoom.resolveTarget(Cfg.sysContext(), intent)
         val hasResult = request?.let { readField(it, "resultTo") } != null
+        if (Cfg.lightBlackHitAny(caller, target)) {
+            SLog.r("XZinj", "XZinj: 黑名单不接管（take） " + caller + " -> " + target, 800L)
+            return false
+        }
         // ★ 4040：文件打开（content:// / file://）改走 ROM 自己的小窗启动通道：
         //   OplusZoomWindowManagerService.startZoomWindow(intent, bundle, user, callPkg,
         //   intentGrants) —— 内部 ActivityStarter.setIntentGrants(intentGrants)，把这次原启动
@@ -316,6 +321,11 @@ class HookStarter : XMH() {
         //   而原生小窗通道对这类启动会抛 SecurityException → 点了什么都不打开。
         val callerPkg = (readField(starter, "mCallingPackage") as? String)
             ?: (request?.let { readField(it, "callingPackage") } as? String)
+        val targetPkgNow = CrossZoom.targetPkg(intent) ?: CrossZoom.resolveTarget(Cfg.sysContext(), intent)
+        if (Cfg.lightBlackHitAny(callerPkg, targetPkgNow)) {
+            SLog.r("XZinj", "XZinj: 黑名单不注入 " + callerPkg + " -> " + targetPkgNow, 800L)
+            return
+        }
 
         val hasResult = request?.let { readField(it, "resultTo") } != null
         val reason = reasonFor(
@@ -377,6 +387,12 @@ class HookStarter : XMH() {
         caller: String? = null,
         resolvedPkg: String? = null,
     ): String? {
+        // 黑名单兜底（普通入口已在 inject() 提前判过，这里覆盖 reasonFor 的所有分支）
+        val reasonTarget0 = intent.component?.packageName ?: intent.`package` ?: resolvedPkg
+        if (Cfg.lightBlackHitAny(caller, reasonTarget0)) {
+            SLog.r("XZinj", "XZinj: 黑名单不接管 " + caller + " -> " + reasonTarget0, 800L)
+            return null
+        }
         // ★ 3952：通知来源也要看子开关。
         if (intent.getIntExtra(EXTRA_SOURCE, 0) == SOURCE_NOTIFICATION) {
             return if (Cfg.lightNotifPort() || Cfg.lightNotifLand()) "notification" else null

@@ -99,6 +99,10 @@ object NotifFly {
                 val bundle = param.argOrNull(0) as? Bundle ?: return@runCatching
                 val pkg = pkgOfEntry(param.argOrNull(1))
                 if (pkg != null && SKIP.contains(pkg)) return@runCatching
+                if (Cfg.lightBlackHit(pkg)) {
+                    SLog.r("NFly", "NFly: 黑名单通知不注入 pkg=" + pkg, 1500L)
+                    return@runCatching
+                }
                 // ★ 2026-12-02：面板已完全收起 = 悬浮横幅「下滑展开小窗」。
                 //   这是系统原生路径（不是一个 startActivity 点击），模块**完全不动**：
                 //   不注入 zoom 键、不剥 remote transition —— 剥了就会丢掉那段连贯下滑动画，
@@ -213,6 +217,11 @@ object NotifFly {
                 if (!Cfg.notifFly()) return@runCatching
                 if (!orientationAllowed()) return@runCatching
                 if (Cfg.sleepingNow()) return@runCatching
+                val entryPkg = pkgOfEntry(param.args.getOrNull(0))
+                if (Cfg.lightBlackHit(entryPkg)) {
+                    SLog.r("NFly", "NFly: 黑名单横幅不重放 pkg=" + entryPkg, 1500L)
+                    return@runCatching
+                }
                 // 2929：横幅 → 「先关横幅、再出小窗」。让系统自己走会变成小窗先出、横幅后收。
                 // 这里自己掌控顺序：先 collapseShade 收面板，取消本次拦截，
                 // 靠延时重放原方法（此时横幅已收完）；重放那一次不再拦截，

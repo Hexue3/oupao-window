@@ -15,8 +15,8 @@ android {
         // COUI 组件运行门槛是 API 31；模块本身的目标机型是 ColorOS 16/17。
         minSdk = 31
         targetSdk = 29
-        versionCode = 4808
-        versionName = "4.0-" + versionCode
+        versionCode = 4840
+        versionName = "5.0-" + versionCode
         // 3317：只保留手机架构。依赖（androidx.graphics.path）自带 x86/x86_64 也要剔掉。
         // 目标设备全是 arm64（ColorOS 手机），其余架构纯属占体积。
         ndk {
@@ -132,3 +132,18 @@ configurations.configureEach {
 // Compose 的 group mapping 生成器是可选工具，产物不在离线缓存里；发行产物不需要它。
 tasks.matching { it.name.contains("ComposeMapping") }
     .configureEach { enabled = false }
+
+// 打包前自动同步 META-INF/xposed/module.prop 的 version/versionCode，
+// 避免历史遗留写死 4.0-4443 导致 LSPosed 管理器显示的模块版本与实际不一致。
+val syncXposedModuleProp by tasks.registering {
+    doLast {
+        val f = file("src/main/resources/META-INF/xposed/module.prop")
+        if (f.exists()) {
+            val txt = f.readText(Charsets.UTF_8)
+                .replace(Regex("(?m)^version=.*$"), "version=${android.defaultConfig.versionName}")
+                .replace(Regex("(?m)^versionCode=.*$"), "versionCode=${android.defaultConfig.versionCode}")
+            f.writeText(txt, Charsets.UTF_8)
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(syncXposedModuleProp) }

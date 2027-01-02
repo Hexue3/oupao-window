@@ -68,6 +68,10 @@ class FlyFan(c: android.content.Context) : android.view.View(c) {
     @JvmField
     var targetR: FloatArray? = null
 
+    /** 高级布局：pkgs 每一项所属的环（0=主 1=内 2=外），供单个气泡覆盖定位 */
+    @JvmField
+    var itemRings: IntArray? = null
+
     /** 长按更多展开后：只允许选中内/外环的「更多」气泡，其它图标不可选 */
     @JvmField
     var overlayOnly = false
@@ -78,6 +82,8 @@ class FlyFan(c: android.content.Context) : android.view.View(c) {
     /** 全局缩放 */
     @JvmField
     var gscale = 1.0f
+
+
 
     private var tDownX = 0f
     private var tDownY = 0f
@@ -139,6 +145,11 @@ class FlyFan(c: android.content.Context) : android.view.View(c) {
         @JvmField
         var arcSpanDeg: Float = 74.0f
 
+        /** 「屏幕试看」窗存活期间为 true：试看窗按高级参数绘制（关闭试看立即复位） */
+        @Volatile
+        @JvmStatic
+        var forceAdvPreview = false
+
         /** 第 i 个图标的方向角（0 = 水平指向屏幕内侧，90 = 正上方） */
         @JvmStatic
         fun ang(i: Int, n: Int): Float =
@@ -188,27 +199,44 @@ class FlyFan(c: android.content.Context) : android.view.View(c) {
 
         /** 3418：带动效参数的完整版（真菜单用） */
         @JvmStatic
-        fun drawFan(cv: android.graphics.Canvas, ctx: android.content.Context, side: Int, ps: Array<String>?, rMin: Float, rMax: Float, iconPx: Float, p: Float, sel: Int, scales: FloatArray?, gscale: Float, alphas: FloatArray?, dim: Float, rMul: Float, rs: FloatArray?, ringN: IntArray?, ringIdx: IntArray?) {
+        fun drawFan(cv: android.graphics.Canvas, ctx: android.content.Context, side: Int, ps: Array<String>?, rMin: Float, rMax: Float, iconPx: Float, p: Float, sel: Int, scales: FloatArray?, gscale: Float, alphas: FloatArray?, dim: Float, rMul: Float, rs: FloatArray?, ringN: IntArray?, ringIdx: IntArray?, targetRs: FloatArray? = null, itemRings: IntArray? = null, fixedPoseKey: String? = null, fullRMax: Float = rMax) {
             if (ps == null || ps.isEmpty() || p <= 0.02f) return
             ensurePaints()
-            if (dim > 0.001f) {
-                val a = (Math.min(1.0f, dim) * 0.25f * 255.0f).toInt()
-                cv.drawColor(a shl 24 or 0x000000)
-            }
             val n = ps.size
             val rShared = (rMin + (rMax - rMin) * p) * rMul
             val basePx = Math.max(24, (iconPx.toInt() + 15) / 16 * 16)
             val pt = FloatArray(2)
+            val adv = if (forceAdvPreview || FanAdv.enabled()) FanAdv.loadSnapshot() else null
+            val dimFactor = if (adv != null) (adv.dimPct / 25f) else 1f
+            val dimUse = (dim * dimFactor).coerceIn(0f, 1f)
+            if (dimUse > 0.001f) {
+                val a = (dimUse * 0.25f * 255.0f).toInt()
+                cv.drawColor(a shl 24 or 0x000000)
+            }
             for (i in 0 until n) {
                 val ia = if (alphas != null && i < alphas.size) alphas[i] else 1.0f
                 if (ia <= 0.004f) continue
                 var r = if (rs != null && i < rs.size) rs[i] * rMul else rShared
                 if (r <= 0.5f) continue
-                val scale = iconScaleOf(r, rMax)
-                val isz = iconPx * scale
                 val ri = if (ringIdx != null && i < ringIdx.size) ringIdx[i] else i
                 val rn = if (ringN != null && i < ringN.size) ringN[i] else n
-                centerOf(ctx, side, ri, rn, r, pt)
+                var sMul = 1.0f
+                val scale: Float
+                if (adv != null) {
+                    val ringId = if (fixedPoseKey == "moreIn") 1 else if (fixedPoseKey == "moreOut") 2
+                        else (if (itemRings != null && i < itemRings.size) itemRings[i] else 0)
+                    val poseKey = fixedPoseKey ?: ("$ringId:$ri")
+                    val tFull = if (targetRs != null && i < targetRs.size && targetRs[i] > 0f) targetRs[i] else r
+                    FanAdv.computePos(ctx, side, poseKey, ringId, ri, rn, r, tFull, fullRMax, adv, pt)
+                    // 目标半径比例系数与单气泡/环大小倍率合并
+                    val ratio = if (tFull > 0f) r / tFull else 1f
+                    scale = iconScaleOf(r, rMax)
+                    sMul = FanAdv.sizeMultiplier(ringId, poseKey, adv)
+                } else {
+                    scale = iconScaleOf(r, rMax)
+                    centerOf(ctx, side, ri, rn, r, pt)
+                }
+                val isz = iconPx * scale * sMul
                 val cell = isz / 2.0f
                 val on = i == sel
                 val bmp = ensureBmp(ctx, ps[i], side, basePx)
@@ -406,7 +434,7 @@ class FlyFan(c: android.content.Context) : android.view.View(c) {
         val mainSel = if (!overlayOnly && pkgs != null && sel in 0 until pkgs!!.size) sel else -1
         // 环级放大系数按「目标半径」算（不随回弹的瞬时半径变化，避免主环图标忽大忽小）
         var mainScales = iconScale
-        if (iconScale != null && targetR != null && iconScale!!.size == targetR!!.size && rMax > 0f) {
+        if (iconScale != null && targetR != null && iconScale!!.size == targetR!!.size && rMax > 0f && !FanAdv.enabled()) {
             val sz = iconScale!!.size
             val out = FloatArray(sz)
             for (i in 0 until sz) {
@@ -428,7 +456,7 @@ class FlyFan(c: android.content.Context) : android.view.View(c) {
             for (i in 0 until sz) out[i] = iconAlpha!![i] * k
             out
         } else iconAlpha
-        drawFan(cv, context, side, pkgs, rMin, rMax, iconPx, p, mainSel, mainScales, gscale, mainAlpha, dim, rMul, iconR, ringN, ringIdx)
+        drawFan(cv, context, side, pkgs, rMin, rMax, iconPx, p, mainSel, mainScales, gscale, mainAlpha, dim, rMul, iconR, ringN, ringIdx, targetR, itemRings, null)
         // 长按展开的内/外环「更多」气泡：跟随菜单进度 p 一起展开/回收
         if (innerPkgs != null || outerPkgs != null) {
             val prog = if (p < 0f) 0f else (if (p > 1f) 1f else p)
@@ -441,7 +469,7 @@ class FlyFan(c: android.content.Context) : android.view.View(c) {
                     val s = FloatArray(ip.size) { sc }
                     if (sel == 1000 && s.isNotEmpty()) s[0] = sc * 1.28f
                     val a = FloatArray(ip.size) { soft }
-                    drawFan(cv, context, side, ip, rMin, innerR, iconPx, prog, -1, s, gscale, a, 0.0f, rMul, null, null, null)
+                    drawFan(cv, context, side, ip, rMin, innerR, iconPx, prog, -1, s, gscale, a, 0.0f, rMul, null, null, null, null, null, "moreIn", rMax)
                 }
             }
             outerPkgs?.let { op ->
@@ -449,7 +477,7 @@ class FlyFan(c: android.content.Context) : android.view.View(c) {
                     val s = FloatArray(op.size) { sc }
                     if (sel == 2000 && s.isNotEmpty()) s[0] = sc * 1.28f
                     val a = FloatArray(op.size) { soft }
-                    drawFan(cv, context, side, op, rMin, outerR, iconPx, prog, -1, s, gscale, a, 0.0f, rMul, null, null, null)
+                    drawFan(cv, context, side, op, rMin, outerR, iconPx, prog, -1, s, gscale, a, 0.0f, rMul, null, null, null, null, null, "moreOut", rMax)
                 }
             }
         }
@@ -464,9 +492,10 @@ class FlyFan(c: android.content.Context) : android.view.View(c) {
     private fun hit(x: Float, y: Float, ignoreAlpha: Boolean): Int {
         val c = context
         val pt = FloatArray(2)
+        val adv = if (FanAdv.enabled()) FanAdv.loadSnapshot() else null
         var best = -1
         var bestD = Float.MAX_VALUE
-        fun check(ps: Array<String>?, rBase: Float, useIconR: Boolean, off: Int, useRing: Boolean) {
+        fun check(ps: Array<String>?, rBase: Float, useIconR: Boolean, off: Int, useRing: Boolean, ringId: Int, fixedPoseKey: String?) {
             if (ps == null || ps.isEmpty()) return
             val n = ps.size
             val rShared = rDraw()
@@ -474,12 +503,22 @@ class FlyFan(c: android.content.Context) : android.view.View(c) {
                 if (!ignoreAlpha && useIconR && iconAlpha != null && i < iconAlpha!!.size && iconAlpha!![i] < 0.12f) continue
                 val r = if (useIconR) (if (iconR != null && i < iconR!!.size) iconR!![i] else rShared) else rBase
                 if (r <= 0.5f) continue
-                val scale = iconScaleOf(r, rMax)
-                val limit = Math.max(iconPx * scale * 0.85f, 56.0f)
-                val limit2 = limit * limit
                 val ri = if (useRing && ringIdx != null && i < ringIdx!!.size) ringIdx!![i] else i
                 val rn = if (useRing && ringN != null && i < ringN!!.size) ringN!![i] else n
-                centerOf(c, side, ri, rn, r, pt)
+                val sMul: Float
+                if (adv != null) {
+                    val rk = itemRings?.getOrNull(i) ?: ringId
+                    val poseKey = fixedPoseKey ?: ("$rk:$ri")
+                    val tFull = if (useIconR) (targetR?.getOrNull(i)?.takeIf { it > 0f } ?: r) else r
+                    FanAdv.computePos(c, side, poseKey, rk, ri, rn, r, tFull, rMax, adv, pt)
+                    sMul = FanAdv.sizeMultiplier(rk, poseKey, adv)
+                } else {
+                    centerOf(c, side, ri, rn, r, pt)
+                    sMul = 1f
+                }
+                val scale = iconScaleOf(r, rMax)
+                val limit = Math.max(iconPx * scale * sMul * 0.85f, 56.0f)
+                val limit2 = limit * limit
                 val dx = x - pt[0]
                 val dy = y - pt[1]
                 val d2 = dx * dx + dy * dy
@@ -489,11 +528,9 @@ class FlyFan(c: android.content.Context) : android.view.View(c) {
                 }
             }
         }
-        // 主环（动画半径）/ 内环 / 外环：编码偏移 0 / 1000 / 2000
-        // 长按更多展开后（overlayOnly）：只允许命中内/外环的两个「更多」气泡
-        if (!overlayOnly) check(pkgs, 0f, true, 0, true)
-        check(innerPkgs, innerR, false, 1000, false)
-        check(outerPkgs, outerR, false, 2000, false)
+        if (!overlayOnly) check(pkgs, 0f, true, 0, true, 0, null)
+        check(innerPkgs, innerR, false, 1000, false, 1, "moreIn")
+        check(outerPkgs, outerR, false, 2000, false, 2, "moreOut")
         return best
     }
 

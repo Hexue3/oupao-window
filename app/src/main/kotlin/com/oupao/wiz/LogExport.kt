@@ -56,6 +56,7 @@ object LogExport {
             }
         }
         val d = File(ctx.cacheDir, "export_$ts").absolutePath
+        val pkg = BuildConfig.APPLICATION_ID
         // LF 换行的 sh 脚本，别改成 CRLF
         val script = """
             rm -rf "$d"
@@ -72,8 +73,14 @@ object LogExport {
             cp -f /data/tombstones/* "$d/tombstone/" 2>/dev/null
             for f in $(ls -t /data/system/dropbox/* 2>/dev/null | head -40); do cp -f "${'$'}f" "$d/dropbox/" 2>/dev/null; done
             getprop > "$d/props.txt" 2>/dev/null
-            dumpsys package com.oupao.wiz | grep versionName > "$d/version.txt" 2>/dev/null
-            settings list system | grep oupao_cfg_ > "$d/cfg.txt" 2>/dev/null
+            dumpsys package ${'$'}pkg | grep -E 'versionName|versionCode' > "$d/version.txt" 2>/dev/null
+            echo '== GLOBAL ==' > "$d/cfg.txt"
+            settings list global | grep oupao_ >> "$d/cfg.txt" 2>/dev/null
+            echo '== SYS_DIR ==' >> "$d/cfg.txt"
+            for f in /data/system/oupao_cfg/*; do
+                [ -f "${'$'}f" ] || continue
+                echo "$(basename "${'$'}f")=$(cat "${'$'}f" 2>/dev/null | head -c 500)" >> "$d/cfg.txt"
+            done
             chmod -R 777 "$d" 2>/dev/null
             ls -lR "$d" > "$d/_files.txt" 2>/dev/null
             echo EXPORT_OK $(find "$d" -type f | wc -l)

@@ -123,7 +123,7 @@ class HookIdle(
             // 这条在 take 判定之前，必须自己看「分享至应用」开关，否则关了分享也照开小窗。
             val qqShare = CrossZoom.isQqShare(it, target)
             val fromMulti = caller == "com.oplus.multiapp" || caller == "com.coloros.multiapp"
-            if (qqShare && Cfg.lightShare() && (fromMulti || !CrossZoom.hasClone(target))) {
+            if (qqShare && Cfg.lightShare() && !Cfg.lightBlackHitAny(caller, target) && (fromMulti || !CrossZoom.hasClone(target))) {
                 val ok = CrossZoom.fire(it, uidOf(param), param.thisObject, "QqShare")
                 SLog.r(
                     "XZoom",

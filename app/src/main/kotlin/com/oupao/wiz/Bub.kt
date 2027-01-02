@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -1551,12 +1553,14 @@ object Bub {
             private var text: String? = null
             private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-            private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val frostPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val innerShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val glintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val glazePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val specPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val iconEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val txtPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
             private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val box = RectF()
@@ -1569,14 +1573,22 @@ object Bub {
             private val regionClip = Region()
             private val sheenMatrix = Matrix()
             private val glowMatrix = Matrix()
-            private val ringBounds = RectF()
             private val locTmp = IntArray(2)
             private var fillShader: LinearGradient? = null
             private var rimShader: LinearGradient? = null
             private var sheenShader: LinearGradient? = null
             private var glowShader: RadialGradient? = null
+            private var glazeShader: LinearGradient? = null
+            private var specShader: LinearGradient? = null
             private var frostShader: BitmapShader? = null
             private var innerShadowShader: LinearGradient? = null
+            private var filterSrc: Bitmap? = null
+            private var iconFilter: ColorMatrixColorFilter? = null
+            /** 当前玻璃配色签名（自定义色 + 图标色）：变化时重建渐变 */
+            private var shaderColorSig = -1
+            /** 当前玻璃底色（不透明 RGB），供文字自动配色与图标边缘羽化取色 */
+            private var glassBaseRgb = 0xFFDEE1
+            private var glassShadowRgb = 0xB0535D
             private var glowTint = -1
             private var shaderCy = -1f
             private var tint = 0
@@ -1585,9 +1597,11 @@ object Bub {
             private var lastSlot = 1
             private var cacheMsg1: String? = null
             private var cacheAvail1 = 0
+            private var cacheCol1 = 0
             private var cacheLayout1: StaticLayout? = null
             private var cacheMsg2: String? = null
             private var cacheAvail2 = 0
+            private var cacheCol2 = 0
             private var cacheLayout2: StaticLayout? = null
 
             private var open = 0f
@@ -1647,9 +1661,9 @@ object Bub {
 
             /** 展开后泡体半径略小于收起时的圆：圆被拉长时上下收一点，像液体被拉伸。 */
             private val barInset = Ui.dp(ctx, 2).toFloat()
-            /** 收起时图标不铺满整颗圆，留一圈玻璃泡体。 */
+            /** 收起时图标嵌在玻璃里，四周留一圈玻璃壁。 */
             private val iconCollapsed = Ui.dp(ctx, 36).toFloat()
-            /** 展开后图标缩到这个尺寸，腾出的空间交给玻璃条。 */
+            /** 展开后图标缩进玻璃条里（玻璃内圈直径 42dp，上下各留 6dp）。 */
             private val iconSmall = Ui.dp(ctx, 30).toFloat()
             private val iconGap = Ui.dp(ctx, 6).toFloat()
             private val textPadEnd = Ui.dp(ctx, 6).toFloat()
@@ -1660,11 +1674,9 @@ object Bub {
                 txtPaint.color = 0xFF000000.toInt()
                 txtPaint.textSize = Ui.dp(ctx, 15).toFloat()
                 bmpPaint.isFilterBitmap = true
+                iconEdgePaint.isFilterBitmap = true
                 rimPaint.style = Paint.Style.STROKE
                 rimPaint.strokeWidth = Ui.dp(ctx, 1).toFloat().coerceAtLeast(1f)
-                ringPaint.style = Paint.Style.STROKE
-                ringPaint.strokeWidth = Ui.dp(ctx, 1).toFloat().coerceAtLeast(1f)
-                ringPaint.color = 0xFFFFFFFF.toInt()
                 innerShadowPaint.style = Paint.Style.STROKE
                 innerShadowPaint.strokeWidth = Ui.dp(ctx, 3).toFloat()
                 glintPaint.style = Paint.Style.STROKE
@@ -2095,11 +2107,13 @@ object Bub {
                     drawBubbleBg(c)
                     drawAvatar(c, avatar, 1f - p)
                     drawAvatar(c, prevBmp, p)
+                    drawGlassCover(c)
                     drawMsg(c, text, 1f - p)
                     drawMsg(c, prevText, p)
                 } else {
                     drawBubbleBg(c)
                     drawAvatar(c, avatar, 1f)
+                    drawGlassCover(c)
                     drawMsg(c, text, 1f)
                 }
                 c.restoreToCount(save0)
@@ -2132,13 +2146,47 @@ object Bub {
                 return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
             }
 
-            /** 玻璃填充、边缘高光、扫光只创建一次 */
+            /** 相对亮度（0~1，简化 sRGB 亮度），用于深色底自动切白字 */
+            private fun luminanceOf(rgb: Int): Float {
+                val r = ((rgb shr 16) and 0xFF) / 255f
+                val g = ((rgb shr 8) and 0xFF) / 255f
+                val b = (rgb and 0xFF) / 255f
+                return 0.299f * r + 0.587f * g + 0.114f * b
+            }
+
+            /** 当前气泡文字颜色：指定了自定义文字色就用它；auto 时默认粉保持黑字、自定义深色底切白字 */
+            private fun bubbleTextColor(): Int {
+                runCatching { Cfg.bubTextColorInt() }.getOrNull()?.let { return it }
+                if (!runCatching { Cfg.bubColorOn() }.getOrDefault(false)) return 0xFF000000.toInt()
+                return if (luminanceOf(glassBaseRgb) < 0.52f) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+            }
+
+            /** 玻璃填充、边缘高光、扫光：尺寸或配色变化时重建 */
             private fun ensureShaders(cy: Float) {
-                if (fillShader != null && shaderCy == cy) return
+                val custom = runCatching { Cfg.bubCustomColorInt() }.getOrNull()
+                val sig = (cy.toBits() * 31) xor (custom ?: 0) xor (tint * 131)
+                if (fillShader != null && shaderCy == cy && shaderColorSig == sig) return
                 shaderCy = cy
+                shaderColorSig = sig
                 val half = circle / 2f
-                val top = blendColor(0xFFFFDEE1.toInt(), tint, 0.03f)
-                val bottom = blendColor(0xFFFFC3C9.toInt(), tint, 0.02f)
+                val top: Int
+                val bottom: Int
+                if (custom != null) {
+                    val rgb = custom and 0xFFFFFF
+                    glassBaseRgb = rgb
+                    val lum = luminanceOf(rgb)
+                    // 深色底少提白保持饱和，浅色底微提亮出玻璃通透感
+                    val mixWTop = if (lum < 0.45f) 0.14f else 0.20f
+                    val mixWBot = if (lum < 0.45f) 0.02f else 0.05f
+                    top = blendColor(rgb, 0xFFFFFF, mixWTop)
+                    bottom = blendColor(rgb, 0xFFFFFF, mixWBot)
+                    glassShadowRgb = blendColor(rgb, 0x000000, 0.28f) and 0xFFFFFF
+                } else {
+                    top = blendColor(0xFFFFDEE1.toInt(), tint, 0.03f)
+                    bottom = blendColor(0xFFFFC3C9.toInt(), tint, 0.02f)
+                    glassBaseRgb = top and 0xFFFFFF
+                    glassShadowRgb = 0xB0535D
+                }
                 fillShader = LinearGradient(
                     0f, cy - half, 0f, cy + half,
                     intArrayOf(withAlpha(top, 0xEE), withAlpha(bottom, 0xE8)),
@@ -2149,9 +2197,14 @@ object Bub {
                     intArrayOf(0xB4FFFFFF.toInt(), 0x38FFFFFF, 0x10FFFFFF),
                     floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
                 )
+                val shadowColor = if (custom != null) {
+                    withAlpha(glassShadowRgb, 0x38)
+                } else {
+                    0x2AB0535D
+                }
                 innerShadowShader = LinearGradient(
                     0f, cy - half, 0f, cy + half,
-                    intArrayOf(0x00000000, 0x00000000, 0x2AB0535D),
+                    intArrayOf(0x00000000, 0x00000000, shadowColor),
                     floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP
                 )
                 bgPaint.shader = fillShader
@@ -2189,6 +2242,34 @@ object Bub {
                     )
                     glowPaint.shader = glowShader
                 }
+                // 玻璃表层：上半部凸面釉光（盖住图标顶部，产生厚度感）
+                if (glazeShader == null) {
+                    glazeShader = LinearGradient(
+                        0f, cy - half, 0f, cy + half,
+                        intArrayOf(0x5CFFFFFF, 0x24FFFFFF, 0x00FFFFFF, 0x10FFFFFF),
+                        floatArrayOf(0f, 0.28f, 0.52f, 1f), Shader.TileMode.CLAMP
+                    )
+                    glazePaint.shader = glazeShader
+                }
+                // 玻璃表层：斜向镜面反光带（固定在玻璃上，不随图标移动）
+                if (specShader == null) {
+                    val span = circle * 2.6f
+                    specShader = LinearGradient(
+                        0f, 0f, span, span * 0.62f,
+                        intArrayOf(
+                            0x00FFFFFF,
+                            0x38FFFFFF,
+                            0x52FFFFFF,
+                            0x14FFFFFF,
+                            0x00FFFFFF,
+                            0x16FFFFFF,
+                            0x00FFFFFF
+                        ),
+                        floatArrayOf(0f, 0.12f, 0.20f, 0.28f, 0.38f, 0.46f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    specPaint.shader = specShader
+                }
             }
 
             /** 泡体轮廓：左端圆盖 + 右端圆盖 + 两条直边；extra=0 时两盖重合就是正圆 */
@@ -2209,19 +2290,43 @@ object Bub {
                 return extra
             }
 
+            /** 底层玻璃：底色渐变 + 霜面噪点 + 底部内阴影（图标下面的一层） */
             private fun drawBubbleBg(c: Canvas) {
                 val cy = height / 2f
                 val cx = circleCx()
                 ensureShaders(cy)
-                val extra = buildFluidPath()
-                val barR = barRadius()
+                buildFluidPath()
                 val save = c.save()
                 if (dir < 0) c.scale(-1f, 1f, cx, cy)
                 c.drawPath(fluidPath, bgPaint)
                 c.drawPath(fluidPath, frostPaint)
+                val innerSave = c.save()
+                c.clipPath(fluidPath)
+                c.drawPath(fluidPath, innerShadowPaint)
+                c.restoreToCount(innerSave)
+                c.restoreToCount(save)
+            }
+
+            /**
+             * 上层玻璃盖：画在图标之上、文字之下，让图标真正被封在玻璃里面。
+             * 图标透过这层看到凸面釉光、斜向镜面反光、展开扫光和外沿 rim/glint。
+             */
+            private fun drawGlassCover(c: Canvas) {
+                val cy = height / 2f
+                val cx = circleCx()
+                val extra = drawExtra()
+                val barR = barRadius()
+                val save = c.save()
+                if (dir < 0) c.scale(-1f, 1f, cx, cy)
+
                 glowMatrix.setTranslate(cx, cy)
                 glowShader?.setLocalMatrix(glowMatrix)
                 c.drawPath(fluidPath, glowPaint)
+
+                c.save()
+                c.clipPath(fluidPath)
+                c.drawPath(fluidPath, glazePaint)
+                c.drawRect(circleBounds.left - barR, cy - barR * 2f, endBounds.right + barR, cy + barR * 2f, specPaint)
                 if (extra > Ui.dp(context, 3)) {
                     val band = Ui.dp(context, 64).toFloat()
                     val left = cx - barR
@@ -2232,18 +2337,23 @@ object Bub {
                     sheenShader?.setLocalMatrix(sheenMatrix)
                     c.drawPath(fluidPath, sheenPaint)
                 }
+                c.restore()
+                c.restoreToCount(save)
+
+                // rim 和左上高光属于玻璃外表面，不跟着 dir 镜像翻转，保持受光方向一致
                 c.drawPath(fluidPath, rimPaint)
-                val innerSave = c.save()
-                c.clipPath(fluidPath)
-                c.drawPath(fluidPath, innerShadowPaint)
-                c.restoreToCount(innerSave)
                 glintBounds.set(circleBounds)
                 val gi = Ui.dp(context, 2).toFloat()
                 glintBounds.inset(gi, gi)
                 c.drawArc(glintBounds, 202f, 62f, false, glintPaint)
-                c.restoreToCount(save)
             }
 
+            /**
+             * 玻璃里的图标：不做贴纸式不透明圆裁+白圈，而是
+             * ① 饱和度降到 0.84 并略提亮、alpha 0.88，让底层粉玻璃微微透上来；
+             * ② 外沿一圈粉雾羽化环，把图标边缘揉进玻璃底色；
+             * ③ 尺寸略小于玻璃圆，由上层 drawGlassCover 再盖一层玻璃反光。
+             */
             private fun drawAvatar(c: Canvas, bmp: Bitmap?, alphaMul: Float) {
                 if (bmp == null || alphaMul <= 0.01f) return
                 val s = iconSize()
@@ -2256,19 +2366,55 @@ object Bub {
                 val icx = cx + shift
                 box.set(icx - halfW, cy - halfH, icx + halfW, cy + halfH)
 
+                if (filterSrc != bmp || iconFilter == null) {
+                    filterSrc = bmp
+                    val cm = ColorMatrix().apply { setSaturation(0.92f) }
+                    // 极轻微提亮 (+2)，保留图标本色，只靠玻璃盖反光做包裹感
+                    cm.postConcat(ColorMatrix(floatArrayOf(
+                        1f, 0f, 0f, 0f, 2f,
+                        0f, 1f, 0f, 0f, 2f,
+                        0f, 0f, 1f, 0f, 2f,
+                        0f, 0f, 0f, 1f, 0f
+                    )))
+                    iconFilter = ColorMatrixColorFilter(cm)
+                }
+
                 iconClip.reset()
                 iconClip.addOval(box, Path.Direction.CW)
                 val save = c.save()
                 c.clipPath(iconClip)
-                bmpPaint.alpha = (alphaMul * 255).toInt().coerceIn(0, 255)
+                val iconAlpha = (alphaMul * 0.94f * 255f).toInt().coerceIn(0, 255)
+                bmpPaint.alpha = iconAlpha
+                bmpPaint.colorFilter = iconFilter
                 runCatching { c.drawBitmap(bmp, null, box, bmpPaint) }
+                bmpPaint.colorFilter = null
                 bmpPaint.alpha = 255
-                c.restoreToCount(save)
 
-                ringPaint.alpha = ((0x38 + 0x18 * eased()) * alphaMul).toInt().coerceIn(0, 255)
-                val rr = Ui.dp(context, 1).toFloat()
-                ringBounds.set(icx - halfW - rr, cy - halfH - rr, icx + halfW + rr, cy + halfH + rr)
-                c.drawOval(ringBounds, ringPaint)
+                // 只柔化最外圈 14% 半径的切口（86% 以内完全不动，不吃头像内容）
+                val customOn = runCatching { Cfg.bubColorOn() }.getOrDefault(false)
+                val c0: Int
+                val c1: Int
+                val c2: Int
+                if (customOn) {
+                    val base = glassBaseRgb
+                    c0 = 0x00000000 or base
+                    c1 = (0x42 shl 24) or base
+                    c2 = (0x7A shl 24) or base
+                } else {
+                    c0 = 0x00FFD8DD
+                    c1 = 0x42F6CBD0
+                    c2 = 0x7AF5C2C8
+                }
+                val fadeR = maxOf(halfW, halfH)
+                iconEdgePaint.shader = RadialGradient(
+                    icx, cy, fadeR,
+                    intArrayOf(c0, c0, c1, c2),
+                    floatArrayOf(0f, 0.86f, 0.95f, 1f), Shader.TileMode.CLAMP
+                )
+                iconEdgePaint.alpha = (alphaMul * 255).toInt().coerceIn(0, 255)
+                c.drawCircle(icx, cy, fadeR, iconEdgePaint)
+                iconEdgePaint.alpha = 255
+                c.restoreToCount(save)
             }
 
             /** 圆心（view 坐标），给缩放动画当 pivot */
@@ -2306,6 +2452,9 @@ object Bub {
             ) {
                 if (avail <= 0 || clipRight <= clipLeft) return
                 val a0 = txtPaint.alpha
+                val c0 = txtPaint.color
+                val targetC = bubbleTextColor()
+                if (targetC != c0) txtPaint.color = targetC
                 if (alphaMul < 1f) txtPaint.alpha = (a0 * alphaMul).toInt().coerceIn(0, 255)
                 val layout = layoutFor(msg, avail)
                 val save = c.save()
@@ -2314,13 +2463,15 @@ object Bub {
                 c.translate(x, cy - layout.height / 2f)
                 layout.draw(c)
                 c.restoreToCount(save)
+                txtPaint.color = c0
                 txtPaint.alpha = a0
             }
 
             /** 双槽布局缓存：命中必须**文字和宽度都一致**，否则会串（之前就是这里串了） */
             private fun layoutFor(msg: String, avail: Int): StaticLayout {
-                cacheLayout1?.let { if (cacheMsg1 == msg && cacheAvail1 == avail) return it }
-                cacheLayout2?.let { if (cacheMsg2 == msg && cacheAvail2 == avail) return it }
+                val col = txtPaint.color
+                cacheLayout1?.let { if (cacheMsg1 == msg && cacheAvail1 == avail && cacheCol1 == col) return it }
+                cacheLayout2?.let { if (cacheMsg2 == msg && cacheAvail2 == avail && cacheCol2 == col) return it }
                 val built = StaticLayout.Builder
                     .obtain(msg, 0, msg.length, txtPaint, avail)
                     .setMaxLines(2)
@@ -2329,9 +2480,9 @@ object Bub {
                     .setIncludePad(false)
                     .build()
                 if (lastSlot == 2) {
-                    cacheMsg1 = msg; cacheAvail1 = avail; cacheLayout1 = built; lastSlot = 1
+                    cacheMsg1 = msg; cacheAvail1 = avail; cacheCol1 = col; cacheLayout1 = built; lastSlot = 1
                 } else {
-                    cacheMsg2 = msg; cacheAvail2 = avail; cacheLayout2 = built; lastSlot = 2
+                    cacheMsg2 = msg; cacheAvail2 = avail; cacheCol2 = col; cacheLayout2 = built; lastSlot = 2
                 }
                 return built
             }

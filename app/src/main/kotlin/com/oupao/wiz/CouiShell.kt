@@ -9,6 +9,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -587,7 +588,9 @@ private fun HomePage() {
             Divider(startIndent = CouiPageDefaults.rowPadding, endIndent = 0.dp, color = colors.divider)
             CouiSwitchRow(
                 title = "电源菜单软重启",
-                summary = if (!powerSupported) Caps.NO_SUPPORT else "长按电源键的关机界面显示「软重启」按钮",
+                summary = if (!powerSupported) Caps.NO_SUPPORT
+                    else if (!powerSoftReboot) "当前未开启：开启后长按电源键才会在关机界面显示「软重启」按钮"
+                    else "已开启：长按电源键在关机界面点击「软重启」（走 ksud soft-reboot 完整重载模块，同 KernelSU 管理器）",
                 checked = powerSoftReboot && powerSupported,
                 enabled = powerSupported,
                 onCheckedChange = {
@@ -858,12 +861,75 @@ private fun FeatureDirectory() {
                     ) {
                         CouiText(feature.title, kind = CouiTextKind.ItemTitle, color = colors.title)
                     }
-                    if (index < features.lastIndex) {
+                    if (feature.page == 12) {
+                        // 紧跟「通知气泡」下方的无开关入口：气泡颜色子页
+                        Divider(startIndent = 16.dp + 30.dp + 16.dp, endIndent = 0.dp, color = colors.divider)
+                        BubColorEntryRow()
+                    } else if (index < features.lastIndex) {
                         Divider(startIndent = 16.dp + 30.dp + 16.dp, endIndent = 0.dp, color = colors.divider)
                     }
                 }
             }
         }
+    }
+}
+
+/** 功能页「通知气泡」下方的「气泡颜色」入口选项（无开关，点击进入子页调色） */
+@Composable
+private fun BubColorEntryRow() {
+    val colors = rememberPageColors()
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    var rev by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) rev++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val customArgb = remember(rev) { Cfg.bubCustomColorInt() }
+    val dotColor = Color(customArgb ?: 0xFFFFD8DD.toInt())
+    val label = if (customArgb == null) "默认粉" else String.format("#%06X", customArgb and 0xFFFFFF)
+
+    Item(
+        icon = {
+            androidx.compose.foundation.Canvas(Modifier.size(28.dp)) {
+                val w = size.width
+                val h = size.height
+                val cy = h / 2f
+                val r = h * 0.40f
+                val cx = w * 0.34f
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(cx, cy - r)
+                    lineTo(w * 0.66f, cy - r * 0.86f)
+                    arcTo(
+                        androidx.compose.ui.geometry.Rect(w * 0.66f - r * 0.86f, cy - r * 0.86f, w * 0.66f + r * 0.86f, cy + r * 0.86f),
+                        -90f, 180f, false,
+                    )
+                    lineTo(cx, cy + r)
+                    arcTo(
+                        androidx.compose.ui.geometry.Rect(cx - r, cy - r, cx + r, cy + r),
+                        90f, 180f, false,
+                    )
+                    close()
+                }
+                drawPath(path, dotColor)
+                drawPath(path, Color.White.copy(alpha = 0.75f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f))
+                drawCircle(Color(0xFF62B5F0), radius = r * 0.52f, center = androidx.compose.ui.geometry.Offset(cx, cy))
+            }
+        },
+        iconSize = 30.dp,
+        summary = { CouiText("自定义通知气泡的玻璃颜色与文字配色", kind = CouiTextKind.ItemSummary, color = colors.summary, maxLines = 1) },
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(16.dp).clip(CircleShape).background(dotColor).border(1.dp, colors.divider, CircleShape))
+                CouiText(label, kind = CouiTextKind.ItemValue, color = colors.summary)
+                CouiIcon(CouiIcons.Filled.Next, colors.disabled, 18.dp)
+            }
+        },
+        onClick = { MainActivity.navTo(17) },
+    ) {
+        CouiText("气泡颜色", kind = CouiTextKind.ItemTitle, color = colors.title)
     }
 }
 
